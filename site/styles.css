@@ -1525,3 +1525,66 @@ body.handoff-page {
     color: var(--accent);
   }
 }
+
+/* ── Support Band & Buy Me a Malt CTA ──────────────────────────────────────── */
+
+.malt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 11px 20px;
+  background: #75452d;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 4px;
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.15s ease;
+}
+
+.malt-btn:hover {
+  background: #5f3723;
+}
+
+.support-band {
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  padding-block: 36px;
+}
+
+.support-band-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.support-band h3 {
+  margin: 0 0 4px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.support-band p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14.5px;
+  max-width: 58ch;
+}
+
+.docs-support {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.docs-support p {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
