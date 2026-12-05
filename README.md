@@ -14,14 +14,18 @@ pip install aetherml
 pip install "aetherml[onnx,sklearn]"
 ```
 
-From a checkout with the example pipelines:
+From a clean folder or checkout:
 
 ```bash
+# Scaffold a starter project (train.py + app.py)
+aether init my_project --runtime onnx --kind tabular
+
+# Or run the bundled examples
 python -m examples.train_models
-aether serve examples/delivery_time.py
+aether serve examples/delivery_time.py --watch
 ```
 
-`aether serve` checks mobile compatibility, verifies desktop reference examples, packages a temporary `.aether` bundle, starts a pinned local HTTPS server, and prints the QR code in your terminal.
+`aether serve` checks mobile compatibility, verifies desktop reference examples, packages a temporary `.aether` bundle, starts a pinned local HTTPS server, and prints the QR code in your terminal (add `--watch` to auto-reload on code or model edits).
 
 - **With an install/handoff web link for first-time phone users:**
   ```bash
@@ -33,7 +37,7 @@ aether serve examples/delivery_time.py
   aether package examples/delivery_time.py -o .work/delivery.aether
   ```
 
-In **AetherML** on Android, scan the QR (or open a saved `project-qr.png`) and confirm the download. Once installed, the project runs 100% offline, compares reference examples against desktop expectations, measures cold vs. warm step and model latency, and exports JSON run reports without raw inputs.
+In **AetherML** on Android, scan the Camera2 QR scanner (or open a saved `project-qr.png`) and confirm the download. Once installed, the project runs 100% offline, compares reference examples against desktop expectations, supports configurable thread counts and CPU/NNAPI delegates, runs single-tap `Benchmark (20×)` percentiles (`cold`, `min`, `median p50`, `p95`, `max`), captures live camera test photos or image/WAV inputs, draws object detection bounding-box overlays (`DetectBoxes` / `view="boxes"`), records peak RSS memory & SoC telemetry, and exports JSON run reports without raw inputs.
 
 ## Examples
 
@@ -60,6 +64,9 @@ python -m unittest discover -s tests -v
 
 # Android APK build & lint (requires Android SDK 35 + Gradle 8.11.1)
 gradle -p android assembleDebug lintDebug
+
+# Optional: include x86_64 emulator ABI alongside arm64-v8a
+gradle -p android assembleDebug -PaetherAbis=arm64-v8a,x86_64
 ```
 
 Python pipeline definitions execute on your computer when loaded (`aether check`, `aether package`, `aether serve`). Only load `.py` definitions you trust, or inspect an untrusted `.aether` archive as data with `aether check project.aether --json`.

@@ -57,7 +57,7 @@
             <a href="#cli">CLI Reference (8 commands)</a>
             <a href="#sdk-core">Pipeline, Input, Output, Example</a>
             <a href="#sdk-models">OnnxModel &amp; LiteRTModel</a>
-            <a href="#native-ops">Native Pre/Post Ops (7 ops)</a>
+            <a href="#native-ops">Native Pre/Post Ops (10 ops)</a>
           </nav>
 
           <div class="docs-toc-label">Android &amp; Contract</div>
@@ -213,8 +213,12 @@ step = OnnxModel.from_sklearn(
             <h2>All <code>aether</code> CLI Commands &amp; Arguments</h2>
             <p>Entry point: <code>aether &lt;subcommand&gt; ...</code> (or <code>python -m aether &lt;subcommand&gt; ...</code>). Exit code is <code>0</code> on success, <code>1</code> on error or failed compatibility check (printing structured JSON to <code>stderr</code> on errors), or <code>130</code> on interrupt.</p>
 
+            <h3><code>aether init</code> &mdash; Scaffold a starter pipeline project</h3>
+            <div class="api-sig">aether init [DIRECTORY] [--runtime onnx|litert] [--kind tabular|image] [--force]</div>
+            <p>Creates runnable <code>train.py</code>, <code>app.py</code>, and <code>README.md</code> templates in <code>DIRECTORY</code> (defaults to current working directory). Pass <code>--force</code> to overwrite existing template files.</p>
+
             <h3><code>aether serve</code> &mdash; Check, package, serve over pinned TLS, and print terminal QR</h3>
-            <div class="api-sig">aether serve PROJECT [--target android-0.8] [--host HOST] [--port 8765] [--seconds 300] [--qr-dir DIR] [--app-url URL] [--install-url URL] [--no-terminal-qr]</div>
+            <div class="api-sig">aether serve PROJECT [--target android-0.8] [--host HOST] [--port 8765] [--seconds 300] [--qr-dir DIR] [--app-url URL] [--install-url URL] [--no-terminal-qr] [--watch]</div>
             <div class="table-wrap">
               <table class="param-table">
                 <thead><tr><th>Argument</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
@@ -228,6 +232,7 @@ step = OnnxModel.from_sklearn(
                   <tr><td><code>--app-url</code></td><td><code>str | None</code></td><td><code>$AETHER_APP_URL</code></td><td>Optional HTTPS handoff page URL (no credentials or <code>#fragment</code>). Wraps payload as <code>&lt;app-url&gt;#aether://import?...</code> so first-time users can download the APK before opening the project.</td></tr>
                   <tr><td><code>--install-url</code></td><td><code>str | None</code></td><td><code>None</code></td><td>Optional HTTPS APK download page URL written as a separate <code>install-qr.png</code> when <code>--qr-dir</code> is set.</td></tr>
                   <tr><td><code>--no-terminal-qr</code></td><td>flag</td><td><code>False</code></td><td>Suppress printing the QR matrix to stdout (still prints listening address).</td></tr>
+                  <tr><td><code>--watch</code></td><td>flag</td><td><code>False</code></td><td>Poll the <code>.py</code> definition and referenced model/example assets; rebuild and reprint a fresh QR whenever files change.</td></tr>
                 </tbody>
               </table>
             </div>
@@ -305,12 +310,12 @@ step = OnnxModel.from_sklearn(
                 <thead><tr><th>Parameter</th><th>Allowed / Type</th><th>Default</th><th>Notes</th></tr></thead>
                 <tbody>
                   <tr><td><code>name</code></td><td>Python identifier <code>str</code></td><td>required</td><td>Variable key referenced by steps and examples.</td></tr>
-                  <tr><td><code>kind</code></td><td><code>"image"</code>, <code>"integer"</code> (<code>int</code>), <code>"number"</code> (<code>float</code>), <code>"choice"</code>, <code>"toggle"</code> (<code>bool</code>), <code>"text"</code> (<code>str</code>)</td><td><code>"choice"</code> if <code>choices</code> given</td><td>Determines generated Android UI control (image picker, numeric box, dropdown, switch, text field) and strict input validation.</td></tr>
+                  <tr><td><code>kind</code></td><td><code>"image"</code>, <code>"audio"</code>, <code>"integer"</code> (<code>int</code>), <code>"number"</code> (<code>float</code>), <code>"choice"</code>, <code>"toggle"</code> (<code>bool</code>), <code>"text"</code> (<code>str</code>)</td><td><code>"choice"</code> if <code>choices</code> given</td><td>Determines generated Android UI control (gallery/camera image picker, WAV audio picker, numeric box, dropdown, switch, text field) and strict input validation.</td></tr>
                   <tr><td><code>label</code> / <code>unit</code> / <code>description</code></td><td>non-empty <code>str | None</code></td><td><code>None</code></td><td>UI display label, trailing unit badge (e.g. <code>"m"</code>, <code>"USD"</code>), and helper caption.</td></tr>
-                  <tr><td><code>default</code> / <code>required</code></td><td>matching value / <code>bool</code></td><td><code>MISSING</code> / <code>True</code></td><td>Pre-populated form default (disallowed on <code>image</code>; use <code>Example</code> + <code>Asset</code> instead).</td></tr>
+                  <tr><td><code>default</code> / <code>required</code></td><td>matching value / <code>bool</code></td><td><code>MISSING</code> / <code>True</code></td><td>Pre-populated form default (disallowed on <code>image</code> and <code>audio</code>; use <code>Example</code> + <code>Asset</code> instead).</td></tr>
                   <tr><td><code>minimum</code> / <code>maximum</code></td><td>finite <code>int | float | None</code></td><td><code>None</code></td><td>Numeric bounds enforced on both desktop and Android before inference starts.</td></tr>
                   <tr><td><code>choices</code></td><td><code>tuple | list[str]</code></td><td><code>()</code></td><td>Non-empty unique options when <code>kind="choice"</code>.</td></tr>
-                  <tr><td><code>formats</code> / <code>orientation</code></td><td><code>("jpeg", "png")</code> / <code>"preserve" | "exif"</code></td><td><code>("jpeg","png")</code> / <code>"preserve"</code></td><td>For <code>image</code> inputs: allowed image containers and whether EXIF orientation tag 274 should auto-rotate pixels identically on desktop &amp; phone.</td></tr>
+                  <tr><td><code>formats</code> / <code>orientation</code></td><td><code>("jpeg", "png")</code> or <code>("wav",)</code> / <code>"preserve" | "exif"</code></td><td><code>("jpeg","png")</code> / <code>"preserve"</code></td><td>For <code>image</code> / <code>audio</code> inputs: allowed media formats (WAV defaults to <code>("wav",)</code>) and EXIF auto-rotation mode on images.</td></tr>
                 </tbody>
               </table>
             </div>
@@ -322,7 +327,7 @@ Example(name: str, inputs: Mapping, expected: Mapping | None = None, tolerance: 
 Asset(path: str)
 read_manifest(bundle, *, max_bytes=134217728)</div>
             <ul>
-              <li><strong><code>Output.view</code> choices:</strong> <code>"label"</code> (class name), <code>"score"</code> (formatted scalar + optional <code>unit</code>), <code>"scores"</code> (class probability list + bar chart; expects <code>scores_output</code> from <code>Classify</code>), <code>"text"</code>, or <code>"json"</code>.</li>
+              <li><strong><code>Output.view</code> choices:</strong> <code>"label"</code> (class name), <code>"score"</code> (formatted scalar + optional <code>unit</code>), <code>"scores"</code> (class probability list + bar chart; expects <code>scores_output</code> from <code>Classify</code>), <code>"boxes"</code> (object detection box list + Android image overlay; expects <code>DetectBoxes</code>), <code>"text"</code>, or <code>"json"</code>.</li>
               <li><strong><code>Example</code>:</strong> Supplies reference test inputs (referencing bundled files with <code>Asset("sample.png")</code>), expected output dictionary, and relative/absolute floating-point comparison tolerance (default <code>1e-4</code>).</li>
               <li><strong><code>Step</code> &amp; <code>SklearnModel</code>:</strong> Desktop-only stages. They run cleanly with <code>aether run</code> and <code>aether package --target desktop</code>, but <code>aether check</code> rejects them for Android (<code>python.desktop_only</code> / <code>model.adapter_unsupported</code>).</li>
               <li><strong><code>PipelineError</code>:</strong> Raised on validation, packaging, compatibility, or execution failures, carrying <code>.events</code>, <code>.report</code>, and <code>.compatibility_code</code>.</li>
@@ -398,6 +403,18 @@ OnnxModel.from_sklearn(estimator, path, initial_types, *, root=None, target_opse
             <h3>7. <code>ExtractScalar</code></h3>
             <div class="api-sig">ExtractScalar(input, output='value', *, index=0, name='extract_scalar', label=None)</div>
             <p>Flattens tensor <code>input</code> and extracts the scalar float at <code>index</code> (default <code>0</code>) into <code>output</code>.</p>
+
+            <h3>8. <code>DetectBoxes</code></h3>
+            <div class="api-sig">DetectBoxes(input='detections', labels=(), *, output='boxes', box_format='xyxy', score_threshold=0.25, iou_threshold=0.45, max_detections=20, score_mode='auto', name='detect_boxes', label=None)</div>
+            <p>Decodes 2D/3D object detection tensors (<code>[N, 6]</code> <code>score_class</code> or <code>[N, 4+C]</code> <code>class_scores</code>) in <code>xyxy</code> or <code>cxcywh</code> coordinates, applies greedy per-class NMS sorted by confidence, and outputs box records rendered by <code>Output(..., "boxes")</code> + Android image bounding-box overlays.</p>
+
+            <h3>9. <code>TextTokenize</code></h3>
+            <div class="api-sig">TextTokenize(input='text', vocab=None, *, output='input_ids', mask_output=None, max_length=64, lowercase=True, mode='wordpiece', unk_token='[UNK]', pad_id=0, cls_id=None, sep_id=None, dtype='int64', name='text_tokenize', label=None)</div>
+            <p>Deterministic WordPiece (<code>##</code> subwords + ASCII punctuation isolation) or whitespace tokenizer producing fixed <code>[1, max_length]</code> <code>int64</code>/<code>int32</code> token IDs and optional <code>attention_mask</code> for both ONNX and LiteRT text pipelines.</p>
+
+            <h3>10. <code>AudioPreprocess</code></h3>
+            <div class="api-sig">AudioPreprocess(input='audio', output='spectrogram', *, sample_rate=16000, max_samples=16000, frame_length=256, frame_step=128, n_mels=32, log_offset=1e-6, layout='NTC', name='audio_preprocess', label=None)</div>
+            <p>Decodes 16-bit PCM WAV files (mono or multi-channel averaged, with linear resampling), applies a periodic Hann window and radix-2 FFT, and computes linear magnitude (<code>n_mels=None</code>) or HTK log-mel spectrograms in <code>[1, frames, bins]</code> (<code>NTC</code>) or <code>[1, frames, bins, 1]</code> (<code>NHWC</code>) layout.</p>
           </section>
 
           <!-- 8. ANDROID APP & BUILDING -->
@@ -406,14 +423,18 @@ OnnxModel.from_sklearn(estimator, path, initial_types, *, root=None, target_opse
             <h2>Companion App Behavior, Deep-Links &amp; Building</h2>
             <ul>
               <li><strong>Home Screen Hardware Strip:</strong> Reads and displays device SoC chip (via Android 12+ <code>Build.SOC_MANUFACTURER</code> / <code>Build.SOC_MODEL</code> or <code>/proc/cpuinfo</code> fallback), core count, total RAM (via <code>ActivityManager.MemoryInfo</code>), and ABI right below the <strong>AetherML</strong> title.</li>
-              <li><strong>Importing Projects:</strong> Use <strong>Scan project QR</strong>, <strong>Open QR image</strong>, or open an <code>aether://import?...</code> deep-link directly. Wrapped URLs (<code>https://.../open.html#aether://import?...</code>) are automatically unwrapped both in browser JS and in <code>Pairing.java</code>.</li>
+              <li><strong>Importing Projects:</strong> Use the <code>Camera2</code>-backed <strong>Scan project QR</strong> scanner, <strong>Open QR image</strong>, or open an <code>aether://import?...</code> deep-link directly. Wrapped URLs (<code>https://.../open.html#aether://import?...</code>) are automatically unwrapped both in browser JS and in <code>Pairing.java</code>.</li>
+              <li><strong>Multi-Model Chaining &amp; Live Photo Capture:</strong> Pipelines can chain multiple ONNX models or multiple LiteRT models sequentially. Image pipelines include both a gallery chooser and <strong>Take photo</strong> (<code>FileProvider</code> camera capture), and detection models render labeled bounding boxes over the tested image.</li>
+              <li><strong>Runtime Tuning, Memory &amp; 20&times; Benchmark Mode:</strong> Tap <strong>Runtime</strong> on Home to configure thread count (<code>1</code>, <code>2</code>, <code>4</code>, <code>Auto</code>) and accelerator (<code>CPU</code> or <code>NNAPI</code> delegate with safe CPU fallback). Tap <strong>Benchmark (20&times;)</strong> to measure cold latency plus 20 warm runs (<code>median p50</code>, <code>p95</code>, <code>min</code>, <code>max</code>, throughput <code>inf/s</code>) alongside per-run process <code>VmRSS</code> / <code>VmHWM</code> peak memory deltas.</li>
               <li><strong>Atomic Verification:</strong> Every download verifies TLS cert SHA-256 + bundle SHA-256, validates strict JSON + <code>CompatibilityChecker</code>, extracts assets safely, and executes all bundled <code>Example</code> items on-device before replacing the active project.</li>
-              <li><strong>Repeat Testing UX:</strong> Once tested, tap <strong>Edit inputs</strong> to keep form values and measure warm runs immediately, <strong>New test</strong> to reset defaults, or <strong>Try an example</strong> to run a bundled fixture.</li>
               <li><strong>Building Locally &amp; Signing:</strong>
                 <div class="code-panel">
-                  <div class="code-chrome"><span>Gradle Build &amp; Signing Env Vars</span><span>android/build.gradle</span></div>
-                  <pre class="code-body"><code># Debug APK + Android Lint
+                  <div class="code-chrome"><span>Gradle Build, Emulator ABIs &amp; Signing Env Vars</span><span>android/build.gradle</span></div>
+                  <pre class="code-body"><code># Debug APK + Android Lint (arm64-v8a)
 gradle -p android assembleDebug lintDebug
+
+# Include x86_64 ABI for Android Emulator testing
+gradle -p android assembleDebug -PaetherAbis=arm64-v8a,x86_64
 
 # Signed Release APK (set all 4 env vars before running)
 export AETHER_KEYSTORE_PATH=/path/to/release.keystore

@@ -15,8 +15,8 @@ aether package examples/delivery_time.py -o .work/delivery.aether
 
 | Runtime ID | Version | Model and pipeline path |
 | --- | --- | --- |
-| `onnx` | `1.20.0` | Generic ONNX Runtime (`.onnx`), including `ai.onnx.ml` pipelines exported from scikit-learn (`skl2onnx` with `options={"zipmap": False}`), XGBoost/LightGBM (`onnxmltools`), and PyTorch (`torch.onnx.export`). Supports `float32`, `int32`, `int64`, `uint8`, `int8`, and `string` tensors. Supports `image`, `integer`, `number`, `choice`, `toggle`, and `text` inputs. |
-| `litert` | `1.4.2` | Generic Google LiteRT (`.tflite`) for TensorFlow, Keras, and `ai-edge-torch` models. Supports `float32`, `uint8`, `int8`, `int32`, and `int64` tensors. Supports `image`, `integer`, `number`, `choice`, and `toggle` inputs. |
+| `onnx` | `1.20.0` | Generic ONNX Runtime (`.onnx`), including `ai.onnx.ml` pipelines exported from scikit-learn (`skl2onnx` with `options={"zipmap": False}`), XGBoost/LightGBM (`onnxmltools`), and PyTorch (`torch.onnx.export`). Supports `float32`, `int32`, `int64`, `uint8`, `int8`, and `string` tensors. Supports `image`, `audio`, `integer`, `number`, `choice`, `toggle`, and `text` inputs, plus chained ONNX models. |
+| `litert` | `1.4.2` | Generic Google LiteRT (`.tflite`) for TensorFlow, Keras, and `ai-edge-torch` models. Supports `float32`, `uint8`, `int8`, `int32`, and `int64` tensors. Supports `image`, `audio`, `integer`, `number`, `choice`, `toggle`, and `text` inputs, plus chained LiteRT models. |
 | `executorch` | Unavailable | Reserved for a future runtime. The app reports a requirement for it as unsupported. |
 
 The APK is ARM64 (`arm64-v8a`) targeting Android API 24 or newer. Android 0.8 runs **native ONNX Runtime and LiteRT with pure-Java preprocessing/postprocessing** — there is no embedded Python runtime in the APK.
@@ -26,14 +26,17 @@ The APK is ARM64 (`arm64-v8a`) targeting Android API 24 or newer. Android 0.8 ru
 | Step | Capability ID | Purpose |
 | --- | --- | --- |
 | `ImagePreprocess` | `image-preprocess` | Decode JPEG/PNG (`preserve` or `exif` orientation, max 12 MP), convert `rgb`/`grayscale`, deterministic `bilinear`/`nearest` resize, `NHWC`/`NCHW` layout, `scale`, `mean`/`std` normalization, `float32`/`uint8`/`int8` cast. |
+| `AudioPreprocess` | `audio-preprocess` | Decode 16-bit PCM WAV (`mono`/channel-averaged, linear resample), Hann window + radix-2 FFT magnitude or HTK log-mel spectrogram in `NTC`/`NHWC` layout. |
 | `TabularFeatures` | `tabular-features` | Pack numeric/toggle fields into a 1D or 2D `float32`/`int32`/`int64` tensor. |
 | `AffineValues` | `affine-values` | Linear `x * scale + offset` (converts toggles to `0`/`1`, or scales output units). |
 | `MathTransform` | `math-transform` | Scalar `log`, `log1p`, `sqrt`, `abs`, and `clip` with domain checks. |
 | `OneHotEncode` | `one-hot-encode` | Map a `choice` string into `0.0`/`1.0` outputs (full or drop-first). |
+| `TextTokenize` | `text-tokenize` | WordPiece (`##`) or whitespace tokenization into `[1, max_length]` `int64`/`int32` IDs + optional attention mask. |
 | `Classify` | `classify` | Optional softmax, deterministic argmax, class `label`, and optional `scores` vector. |
+| `DetectBoxes` | `detect-boxes` | Parse `xyxy`/`cxcywh` detection tensors (`[N, 6]` or `[N, 4+C]`) with greedy per-class NMS for `Output(..., "boxes")`. |
 | `ExtractScalar` | `extract-scalar` | Extract a scalar value from a model output tensor by index. |
-| `OnnxModel` | `onnx-inference` | Execute any `.onnx` model matching declared tensor specs. |
-| `LiteRTModel` | `litert-inference` | Execute any `.tflite` model matching declared tensor specs. |
+| `OnnxModel` | `onnx-inference` | Execute one or more `.onnx` models matching declared tensor specs. |
+| `LiteRTModel` | `litert-inference` | Execute one or more `.tflite` models matching declared tensor specs. |
 
 ## Python execution boundaries
 
@@ -54,6 +57,5 @@ Custom Python functions (`Step`) and `SklearnModel` pickle/joblib objects run on
 Run the offline host and JVM parity tests:
 
 ```powershell
-python -m unittest discover -s phase1/tests -v
 python -m unittest discover -s tests -v
 ```
