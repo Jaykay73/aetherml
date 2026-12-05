@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Documentation — AetherML CLI, Python SDK, Native Ops &amp; Android App</title>
+  <meta name="description" content="Complete reference documentation for AetherML 0.8: installation, exporting ONNX and LiteRT models, CLI flags, Python SDK parameters, native ops, Android runtime, and JSON schema." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..500;1,9..144,300..400&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="docs-hero">
+    <canvas id="docs-wave" aria-hidden="true"></canvas>
+    <div class="hero-scrim" aria-hidden="true"></div>
+
+    <nav class="site-nav" aria-label="Primary">
+      <div class="container site-nav-inner">
+        <a class="brand" href="index.html">
+          <span>AetherML</span>
+          <span class="brand-tag">v0.8.0</span>
+        </a>
+        <div class="nav-links">
+          <a href="index.html">Home</a>
+          <a href="#cli">CLI</a>
+          <a href="#sdk-core">Python SDK</a>
+          <a href="#native-ops">Native Ops</a>
+          <a class="nav-keep" href="https://github.com/Jaykay73/aetherml">GitHub &#8599;</a>
+          <a class="nav-cta" href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk">Download APK</a>
+        </div>
+      </div>
+    </nav>
+
+    <div class="docs-hero-body">
+      <div class="container">
+        <p class="hero-kicker" style="margin-bottom: 10px;">AETHERML 0.8 &middot; COMPLETE REFERENCE</p>
+        <h1>Documentation &amp; API Reference</h1>
+        <p>Every part of AetherML&mdash;from exporting PyTorch, Keras, and scikit-learn models to CLI flags, Python SDK parameters, native Java/NumPy ops, and Android hardware benchmarks.</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="docs-main">
+    <div class="container">
+      <div class="docs-shell">
+        <aside class="docs-sidebar" aria-label="Table of contents">
+          <div class="docs-toc-label">Getting Started</div>
+          <nav class="docs-toc">
+            <a href="#overview">Overview &amp; Structure</a>
+            <a href="#quickstart">Install &amp; Quickstart</a>
+            <a href="#exporting">Exporting Models</a>
+          </nav>
+
+          <div class="docs-toc-label">Command Line &amp; SDK</div>
+          <nav class="docs-toc">
+            <a href="#cli">CLI Reference (8 commands)</a>
+            <a href="#sdk-core">Pipeline, Input, Output, Example</a>
+            <a href="#sdk-models">OnnxModel &amp; LiteRTModel</a>
+            <a href="#native-ops">Native Pre/Post Ops (7 ops)</a>
+          </nav>
+
+          <div class="docs-toc-label">Android &amp; Contract</div>
+          <nav class="docs-toc">
+            <a href="#android-app">Android App, QR &amp; Building</a>
+            <a href="#run-schema">Exported Run JSON Schema</a>
+            <a href="#compatibility">Limits &amp; Error Codes</a>
+          </nav>
+        </aside>
+
+        <article class="docs-article">
+          <!-- 1. OVERVIEW -->
+          <section id="overview" class="docs-section">
+            <span class="section-num">01 / OVERVIEW</span>
+            <h2>How AetherML Works &amp; Project Structure</h2>
+            <p>
+              <strong>AetherML</strong> lets ML engineers test exported <strong>ONNX (<code>.onnx</code>)</strong> and <strong>LiteRT (<code>.tflite</code>)</strong> models
+              on real Android hardware using pure Python declarations on a laptop&mdash;no Android Studio, no Gradle edits between models, and <strong>zero embedded Python</strong> on the phone.
+            </p>
+            <ol>
+              <li><strong>Export</strong> your trained PyTorch, Keras, or scikit-learn model (including supported preprocessing graphs like <code>ColumnTransformer</code>) to <code>.onnx</code> or <code>.tflite</code>.</li>
+              <li><strong>Declare</strong> screen controls (<code>Input</code>, <code>Output</code>), native pre/post-processing steps, the model file, and verification <code>Example</code> pairs in a Python file defining <code>pipeline = Pipeline(...)</code>.</li>
+              <li><strong>Serve</strong> with <code>aether serve app.py</code>. AetherML checks Android compatibility, runs desktop reference checks, bundles a self-contained <code>.aether</code> archive, starts a local pinned HTTPS server, and renders a QR code in your terminal.</li>
+              <li><strong>Run offline</strong> inside the Android companion app. The phone validates the TLS pin, bundle SHA-256, and contract compatibility, runs every reference example for numerical parity, and benchmarks cold vs. warm step latencies with SoC chip and RAM telemetry.</li>
+            </ol>
+
+            <h3>Repository Layout</h3>
+            <div class="table-wrap">
+              <table class="param-table">
+                <thead>
+                  <tr><th>Path</th><th>Role</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>aether/</code></td><td>Python package: declarative schema (<code>schema.py</code>, <code>pipeline.py</code>), model adapters (<code>models.py</code>), NumPy reference native ops (<code>native_ops.py</code>), compatibility checker (<code>compatibility.py</code>, <code>android_compatibility.json</code>), bundler (<code>bundle.py</code>), local TLS QR server (<code>preview.py</code>), and CLI (<code>cli.py</code>).</td></tr>
+                  <tr><td><code>android/</code></td><td>Native Android companion app (API 24+, <code>arm64-v8a</code>): bundles ONNX Runtime <code>1.20.0</code>, Google LiteRT <code>1.4.2</code>, ZXing QR scanning, pure-Java <code>NativeOps</code>, <code>CompatibilityChecker</code>, <code>DeviceSpecs</code> (SoC + RAM), atomic project storage, and SQLite run history.</td></tr>
+                  <tr><td><code>examples/</code></td><td><code>train_models.py</code> plus 4 end-to-end runnable pipelines: <code>delivery_time.py</code>, <code>customer_tier_onnx.py</code>, <code>shapes_onnx.py</code>, and <code>shapes_litert.py</code>.</td></tr>
+                  <tr><td><code>site/</code></td><td>Static GitHub Pages website: landing page (<code>index.html</code>), complete documentation (<code>docs.html</code>), WebGL liquid-wave shader (<code>wave.js</code>), and client-side QR handoff (<code>open.html</code>).</td></tr>
+                  <tr><td><code>tests/</code></td><td>SDK unit tests (<code>test_sdk.py</code>, <code>test_native_sdk.py</code>), cross-language JVM parity tests (<code>test_java_parity.py</code>), and physical ADB verification (<code>verify_phone.py</code>).</td></tr>
+                  <tr><td><code>COMPATIBILITY.md</code> / <code>SECURITY.md</code></td><td>Target contract matrix (<code>android-0.8</code>) and security/performance architecture specification.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- 2. QUICKSTART -->
+          <section id="quickstart" class="docs-section">
+            <span class="section-num">02 / QUICKSTART</span>
+            <h2>Installation &amp; Quickstart</h2>
+            <p>Requires <strong>Python 3.11+</strong> on your computer and an <strong>ARM64 Android 7.0+ (API 24+)</strong> phone.</p>
+
+            <h3>Python Optional Extras</h3>
+            <div class="table-wrap">
+              <table class="param-table">
+                <thead>
+                  <tr><th>Extra</th><th>Installs</th><th>When Needed</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>base (<code>aetherml</code>)</td><td><code>packaging>=23</code></td><td>Schema, bundler, compatibility checks, inspection, and CLI.</td></tr>
+                  <tr><td><code>[preview]</code></td><td><code>qrcode[pil]>=7.4</code>, <code>cryptography>=42</code></td><td>Terminal QR / PNG QR generation and local ephemeral HTTPS server (<code>aether serve</code>, <code>aether preview</code>).</td></tr>
+                  <tr><td><code>[onnx]</code></td><td><code>onnxruntime>=1.19</code>, <code>numpy>=1.26</code></td><td>Inspecting, validating, and running <code>.onnx</code> pipelines on desktop.</td></tr>
+                  <tr><td><code>[litert]</code></td><td><code>numpy>=1.26</code> (pair with <code>tensorflow</code> or <code>ai-edge-litert</code>)</td><td>Inspecting and running <code>.tflite</code> pipelines on desktop.</td></tr>
+                  <tr><td><code>[sklearn]</code></td><td><code>scikit-learn>=1.5</code>, <code>skl2onnx>=1.17</code></td><td>Converting scikit-learn estimators &amp; pipelines via <code>OnnxModel.from_sklearn(...)</code>.</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="code-panel">
+              <div class="code-chrome"><span>Terminal &mdash; Local Install &amp; First Serve</span><span>bash / powershell</span></div>
+              <pre class="code-body"><code>git clone https://github.com/Jaykay73/aetherml.git
+cd aetherml
+python -m pip install -e ".[preview,onnx,sklearn]"
+python -m examples.train_models
+aether serve examples/delivery_time.py</code></pre>
+              <div class="code-footer">
+                <span>$ aether serve examples/delivery_time.py</span>
+                <button type="button" class="copy-btn" data-copy="aether serve examples/delivery_time.py">Copy</button>
+              </div>
+            </div>
+
+            <div class="callout">
+              <strong>One-time phone setup:</strong> Install <a href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk"><code>AetherML.apk</code></a> (~23.4 MB) once on your Android phone, or build locally from <code>android/</code>. Once installed, you never rebuild or reinstall the APK between model experiments.
+            </div>
+          </section>
+
+          <!-- 3. EXPORTING MODELS -->
+          <section id="exporting" class="docs-section">
+            <span class="section-num">03 / MODEL EXPORT</span>
+            <h2>Preparing &amp; Exporting Models</h2>
+            <p>
+              Every mobile-compatible pipeline must run without arbitrary Python on Android. Keep custom math/feature transforms inside the exported graph where possible, and use AetherML's deterministic <a href="#native-ops">Native Ops</a> for everything outside the graph.
+            </p>
+
+            <h3>PyTorch &rarr; ONNX (<code>.onnx</code>)</h3>
+            <div class="code-panel">
+              <div class="code-chrome"><span>PyTorch NCHW export</span><span>torch.onnx.export</span></div>
+              <pre class="code-body"><code>import torch
+
+dummy = torch.zeros(1, 3, 32, 32, dtype=torch.float32)
+torch.onnx.export(
+    model.eval(),
+    dummy,
+    "shapes_cnn.onnx",
+    input_names=["image"],
+    output_names=["logits"],
+    opset_version=17,
+    dynamic_axes={"image": {0: "batch"}, "logits": {0: "batch"}},
+)</code></pre>
+            </div>
+
+            <h3>TensorFlow / Keras &rarr; LiteRT (<code>.tflite</code>)</h3>
+            <div class="code-panel">
+              <div class="code-chrome"><span>Keras NHWC export</span><span>TFLiteConverter</span></div>
+              <pre class="code-body"><code>import tensorflow as tf
+from pathlib import Path
+
+converter = tf.lite.TFLiteConverter.from_keras_model(keras_model)
+Path("shapes_cnn.tflite").write_bytes(converter.convert())</code></pre>
+            </div>
+
+            <h3>scikit-learn &rarr; ONNX (<code>OnnxModel.from_sklearn</code>)</h3>
+            <div class="code-panel">
+              <div class="code-chrome"><span>scikit-learn Pipeline + ColumnTransformer</span><span>skl2onnx (zipmap=False)</span></div>
+              <pre class="code-body"><code>from skl2onnx.common.data_types import FloatTensorType, Int64TensorType, StringTensorType
+from aether import OnnxModel
+
+step = OnnxModel.from_sklearn(
+    fitted_pipeline,
+    "customer_tier_rf.onnx",
+    initial_types=[
+        ("country", StringTensorType([None, 1])),
+        ("plan", StringTensorType([None, 1])),
+        ("age", Int64TensorType([None, 1])),
+        ("monthly_spend", FloatTensorType([None, 1])),
+    ],
+    root=MODELS_DIR,
+    inputs={"country": "country", "plan": "plan", "age": "age", "monthly_spend": "monthly_spend"},
+    outputs={"probabilities": "probs"},
+)</code></pre>
+            </div>
+            <div class="callout callout--warn">
+              <strong>Important for scikit-learn classifiers:</strong> <code>OnnxModel.from_sklearn</code> automatically passes <code>options={"zipmap": False}</code> when <code>predict_proba</code> exists so ONNX outputs a numeric probability tensor (typically named <code>"probabilities"</code>) instead of an unsupported Python <code>seq(map(...))</code> ZipMap.
+            </div>
+          </section>
+
+          <!-- 4. CLI REFERENCE -->
+          <section id="cli" class="docs-section">
+            <span class="section-num">04 / CLI REFERENCE</span>
+            <h2>All <code>aether</code> CLI Commands &amp; Arguments</h2>
+            <p>Entry point: <code>aether &lt;subcommand&gt; ...</code> (or <code>python -m aether &lt;subcommand&gt; ...</code>). Exit code is <code>0</code> on success, <code>1</code> on error or failed compatibility check (printing structured JSON to <code>stderr</code> on errors), or <code>130</code> on interrupt.</p>
+
+            <h3><code>aether serve</code> &mdash; Check, package, serve over pinned TLS, and print terminal QR</h3>
+            <div class="api-sig">aether serve PROJECT [--target android-0.8] [--host HOST] [--port 8765] [--seconds 300] [--qr-dir DIR] [--app-url URL] [--install-url URL] [--no-terminal-qr]</div>
+            <div class="table-wrap">
+              <table class="param-table">
+                <thead><tr><th>Argument</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+                <tbody>
+                  <tr><td><code>project</code></td><td><code>Path</code> (positional)</td><td>required</td><td>Path to a <code>.py</code> pipeline definition (defining <code>pipeline</code>) or a pre-built <code>.aether</code> bundle.</td></tr>
+                  <tr><td><code>--target</code></td><td><code>str</code></td><td><code>android-0.8</code></td><td>Installed Android target to validate against before serving.</td></tr>
+                  <tr><td><code>--host</code></td><td><code>str</code></td><td>active private IPv4</td><td>Laptop private LAN or loopback IPv4 address (<code>10/8</code>, <code>172.16/12</code>, <code>192.168/16</code>, <code>127/8</code>). Public IPs are rejected.</td></tr>
+                  <tr><td><code>--port</code></td><td><code>int</code></td><td><code>8765</code></td><td>HTTPS port (<code>0</code> chooses an ephemeral open port, valid <code>0..65535</code>).</td></tr>
+                  <tr><td><code>--seconds</code></td><td><code>int</code></td><td><code>300</code></td><td>How long the one-time server stays alive waiting for the phone download (<code>1..1800</code> seconds).</td></tr>
+                  <tr><td><code>--qr-dir</code></td><td><code>Path | None</code></td><td><code>None</code></td><td>Optional directory to also write <code>project-qr.png</code> (and <code>install-qr.png</code> if <code>--install-url</code> is given).</td></tr>
+                  <tr><td><code>--app-url</code></td><td><code>str | None</code></td><td><code>$AETHER_APP_URL</code></td><td>Optional HTTPS handoff page URL (no credentials or <code>#fragment</code>). Wraps payload as <code>&lt;app-url&gt;#aether://import?...</code> so first-time users can download the APK before opening the project.</td></tr>
+                  <tr><td><code>--install-url</code></td><td><code>str | None</code></td><td><code>None</code></td><td>Optional HTTPS APK download page URL written as a separate <code>install-qr.png</code> when <code>--qr-dir</code> is set.</td></tr>
+                  <tr><td><code>--no-terminal-qr</code></td><td>flag</td><td><code>False</code></td><td>Suppress printing the QR matrix to stdout (still prints listening address).</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3><code>aether preview</code> &mdash; Serve a PNG QR bundle</h3>
+            <div class="api-sig">aether preview PROJECT [--target android-0.8] [--host HOST] [--port 8765] [--qr-dir .] [--seconds 300] [--install-url URL] [--app-url URL] [--terminal-qr]</div>
+            <p>Shares the same validation and TLS server as <code>aether serve</code>, except <code>--qr-dir</code> defaults to <code>.</code> (writing <code>project-qr.png</code>) and terminal QR printing is opt-in via <code>--terminal-qr</code>.</p>
+
+            <h3><code>aether check</code> &mdash; Validate compatibility &amp; desktop reference examples</h3>
+            <div class="api-sig">aether check PROJECT [--target android-0.8] [--json] [--static-only] [--device-api LEVEL] [--device-abi ABI ...]</div>
+            <div class="table-wrap">
+              <table class="param-table">
+                <thead><tr><th>Argument</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+                <tbody>
+                  <tr><td><code>project</code></td><td><code>Path</code> (positional)</td><td>required</td><td><code>.py</code> definition (executes top-level Python) or <code>.aether</code> bundle (inspected safely as data without running Python).</td></tr>
+                  <tr><td><code>--target</code></td><td><code>str</code></td><td><code>android-0.8</code></td><td>Target contract ID (<code>android-0.8</code>).</td></tr>
+                  <tr><td><code>--json</code></td><td>flag</td><td><code>False</code></td><td>Emit a machine-readable JSON compatibility report (redirects any top-level stdout noise to stderr).</td></tr>
+                  <tr><td><code>--static-only</code></td><td>flag</td><td><code>False</code></td><td>Skip running desktop reference <code>Example</code> checks (only inspects declared contract, ops, and model tensor specs).</td></tr>
+                  <tr><td><code>--device-api</code></td><td><code>int</code> (<code>1..999</code>)</td><td><code>None</code></td><td>Optional simulated phone Android API level (must be paired with at least one <code>--device-abi</code>).</td></tr>
+                  <tr><td><code>--device-abi</code></td><td>repeatable <code>str</code></td><td><code>[]</code></td><td>Optional simulated phone ABI(s), e.g. <code>--device-abi arm64-v8a</code>.</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3>Other Commands</h3>
+            <div class="table-wrap">
+              <table class="param-table">
+                <thead><tr><th>Command</th><th>Flags</th><th>Behavior</th></tr></thead>
+                <tbody>
+                  <tr><td><code>aether package DEFINITION</code></td><td><code>-o/--output PATH</code>, <code>--target TARGET</code> (default <code>android-0.8</code>; pass <code>desktop</code> for legacy non-Android archive)</td><td>Runs reference examples (unless target is mobile-exempted legacy), verifies compatibility, hashes assets, and writes a <code>.aether</code> ZIP archive (default <code>&lt;stem&gt;.aether</code>).</td></tr>
+                  <tr><td><code>aether run DEFINITION --input JSON_PATH</code></td><td><code>--input PATH</code> (required)</td><td>Executes <code>pipeline.run(inputs)</code> on desktop and prints outputs + monotonic step timings as JSON.</td></tr>
+                  <tr><td><code>aether inspect BUNDLE</code></td><td><code>bundle</code> positional path</td><td>Verifies bundle zip/size/checksum integrity and prints the parsed <code>manifest.json</code>.</td></tr>
+                  <tr><td><code>aether preflight PROJECT</code></td><td><code>--target TARGET</code> (default <code>android-0.8</code>)</td><td>Checks packaging/preflight against an Android app release target and prints the preflight report JSON.</td></tr>
+                  <tr><td><code>aether capabilities</code></td><td>none</td><td>Prints the full bundled <code>android_compatibility.json</code> registry as formatted JSON.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- 5. PYTHON SDK CORE -->
+          <section id="sdk-core" class="docs-section">
+            <span class="section-num">05 / PYTHON SDK CORE</span>
+            <h2>Pipeline, Input, Output, Example &amp; Error Classes</h2>
+            <p>All public symbols are exported directly from <code>aether</code> (<code>from aether import Pipeline, Input, Output, ...</code>).</p>
+
+            <h3><code>Pipeline(*steps, inputs, outputs, ...)</code></h3>
+            <div class="api-sig">Pipeline(*steps, inputs, outputs, name='Model', version='1', project_id=None, root=None, sources=(), requirements=(), requires_python='>=3.11', examples=(), runtime=None, runtime_version='', capabilities=(), min_android_api=None, android_abis=())</div>
+            <div class="table-wrap">
+              <table class="param-table">
+                <thead><tr><th>Parameter</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+                <tbody>
+                  <tr><td><code>*steps</code></td><td>positional step objects / callables</td><td>required (&ge; 1)</td><td>Sequential pipeline stages: <code>OnnxModel</code>, <code>LiteRTModel</code>, native ops, or desktop-only <code>Step</code>/<code>SklearnModel</code>/functions. Step inputs bind automatically to <code>Input</code> names or earlier step output names.</td></tr>
+                  <tr><td><code>inputs</code></td><td><code>Sequence[Input]</code></td><td>required (&ge; 1)</td><td>UI controls &amp; validation rules rendered on the Android test screen and validated before every run.</td></tr>
+                  <tr><td><code>outputs</code></td><td><code>Sequence[Output]</code></td><td>required (&ge; 1)</td><td>Named output views shown after inference completes. Every output name must be produced by a step.</td></tr>
+                  <tr><td><code>name</code></td><td><code>str</code></td><td><code>"Model"</code></td><td>Human-readable project title displayed on Android and QR confirmation dialogs.</td></tr>
+                  <tr><td><code>version</code></td><td><code>str</code></td><td><code>"1"</code></td><td>Version string displayed in Projects and Run History.</td></tr>
+                  <tr><td><code>project_id</code></td><td><code>str | None</code></td><td>deterministic UUID5 hex</td><td>Slug matching <code>[a-z0-9]+(?:[-_][a-z0-9]+)*</code>. Used by Android to group/replace updates cleanly.</td></tr>
+                  <tr><td><code>root</code></td><td><code>str | Path | None</code></td><td><code>Path.cwd()</code></td><td>Base directory for resolving model, asset, and source paths safely inside the project tree.</td></tr>
+                  <tr><td><code>examples</code></td><td><code>Sequence[Example]</code></td><td><code>()</code></td><td>Bundled reference inputs and expected outputs verified both on desktop and atomically on Android upon import.</td></tr>
+                  <tr><td><code>runtime</code></td><td><code>str | None</code></td><td>inferred from steps</td><td>Explicit runtime ID (<code>"onnx"</code> or <code>"litert"</code>). Required if multiple model families exist in desktop pipelines.</td></tr>
+                  <tr><td><code>runtime_version</code></td><td><code>str</code></td><td><code>""</code></td><td>Minimum runtime version constraint (e.g. <code>"1.20.0"</code>).</td></tr>
+                  <tr><td><code>capabilities</code></td><td><code>str | Sequence[str]</code></td><td><code>()</code></td><td>Extra required capability specs checked against the Android contract (e.g. <code>image-preprocess&gt;=1.0</code>).</td></tr>
+                  <tr><td><code>min_android_api</code></td><td><code>int | None</code></td><td><code>None</code></td><td>Override minimum required Android API level (must be &ge; 24 when targeting <code>android-0.8</code>).</td></tr>
+                  <tr><td><code>android_abis</code></td><td><code>str | Sequence[str]</code></td><td><code>()</code></td><td>Restrict allowed CPU ABIs (e.g. <code>("arm64-v8a",)</code>).</td></tr>
+                  <tr><td><code>sources</code> / <code>requirements</code> / <code>requires_python</code></td><td>legacy desktop metadata</td><td><code>()</code> / <code>()</code> / <code>"&gt;=3.11"</code></td><td>Retained for desktop archiving (<code>target=None</code>). Non-empty <code>requirements</code> are flagged unsupported for native mobile targets.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p><strong>Methods:</strong> <code>pipeline.run(inputs) &rarr; dict</code> (outputs, timing, events), <code>pipeline.check() &rarr; list[dict]</code> (runs every <code>Example</code> and compares with tolerances), <code>pipeline.package(output, *, target="android-0.8") &rarr; Path</code>.</p>
+
+            <h3><code>Input(name, kind=None, ...)</code></h3>
+            <div class="api-sig">Input(name: str, kind=None, label=None, default=MISSING, required=True, minimum=None, maximum=None, choices=(), formats=('jpeg', 'png'), orientation='preserve', unit=None, description=None)</div>
+            <div class="table-wrap">
+              <table class="param-table">
+                <thead><tr><th>Parameter</th><th>Allowed / Type</th><th>Default</th><th>Notes</th></tr></thead>
+                <tbody>
+                  <tr><td><code>name</code></td><td>Python identifier <code>str</code></td><td>required</td><td>Variable key referenced by steps and examples.</td></tr>
+                  <tr><td><code>kind</code></td><td><code>"image"</code>, <code>"integer"</code> (<code>int</code>), <code>"number"</code> (<code>float</code>), <code>"choice"</code>, <code>"toggle"</code> (<code>bool</code>), <code>"text"</code> (<code>str</code>)</td><td><code>"choice"</code> if <code>choices</code> given</td><td>Determines generated Android UI control (image picker, numeric box, dropdown, switch, text field) and strict input validation.</td></tr>
+                  <tr><td><code>label</code> / <code>unit</code> / <code>description</code></td><td>non-empty <code>str | None</code></td><td><code>None</code></td><td>UI display label, trailing unit badge (e.g. <code>"m"</code>, <code>"USD"</code>), and helper caption.</td></tr>
+                  <tr><td><code>default</code> / <code>required</code></td><td>matching value / <code>bool</code></td><td><code>MISSING</code> / <code>True</code></td><td>Pre-populated form default (disallowed on <code>image</code>; use <code>Example</code> + <code>Asset</code> instead).</td></tr>
+                  <tr><td><code>minimum</code> / <code>maximum</code></td><td>finite <code>int | float | None</code></td><td><code>None</code></td><td>Numeric bounds enforced on both desktop and Android before inference starts.</td></tr>
+                  <tr><td><code>choices</code></td><td><code>tuple | list[str]</code></td><td><code>()</code></td><td>Non-empty unique options when <code>kind="choice"</code>.</td></tr>
+                  <tr><td><code>formats</code> / <code>orientation</code></td><td><code>("jpeg", "png")</code> / <code>"preserve" | "exif"</code></td><td><code>("jpeg","png")</code> / <code>"preserve"</code></td><td>For <code>image</code> inputs: allowed image containers and whether EXIF orientation tag 274 should auto-rotate pixels identically on desktop &amp; phone.</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3><code>Output(name, view='json', ...)</code>, <code>Example</code> &amp; <code>Asset</code></h3>
+            <div class="api-sig">Output(name: str, view: str = 'json', label=None, unit=None, description=None)
+Output.label(name: str, label=None) -&gt; Output
+Example(name: str, inputs: Mapping, expected: Mapping | None = None, tolerance: float = 1e-4)
+Asset(path: str)
+read_manifest(bundle, *, max_bytes=134217728)</div>
+            <ul>
+              <li><strong><code>Output.view</code> choices:</strong> <code>"label"</code> (class name), <code>"score"</code> (formatted scalar + optional <code>unit</code>), <code>"scores"</code> (class probability list + bar chart; expects <code>scores_output</code> from <code>Classify</code>), <code>"text"</code>, or <code>"json"</code>.</li>
+              <li><strong><code>Example</code>:</strong> Supplies reference test inputs (referencing bundled files with <code>Asset("sample.png")</code>), expected output dictionary, and relative/absolute floating-point comparison tolerance (default <code>1e-4</code>).</li>
+              <li><strong><code>Step</code> &amp; <code>SklearnModel</code>:</strong> Desktop-only stages. They run cleanly with <code>aether run</code> and <code>aether package --target desktop</code>, but <code>aether check</code> rejects them for Android (<code>python.desktop_only</code> / <code>model.adapter_unsupported</code>).</li>
+              <li><strong><code>PipelineError</code>:</strong> Raised on validation, packaging, compatibility, or execution failures, carrying <code>.events</code>, <code>.report</code>, and <code>.compatibility_code</code>.</li>
+            </ul>
+          </section>
+
+          <!-- 6. MODEL ADAPTERS -->
+          <section id="sdk-models" class="docs-section">
+            <span class="section-num">06 / MODEL ADAPTERS</span>
+            <h2><code>OnnxModel</code> &amp; <code>LiteRTModel</code></h2>
+            <p>Both adapters inspect the real exported model binary during packaging, validate every bound tensor name/rank/shape/dtype, and run identically in ORT / LiteRT on desktop and Android.</p>
+
+            <h3><code>OnnxModel</code></h3>
+            <div class="api-sig">OnnxModel(path, input=None, output=None, *, inputs=None, outputs=None, name='onnx_model', label=None)
+OnnxModel.from_sklearn(estimator, path, initial_types, *, root=None, target_opset=17, input=None, output=None, inputs=None, outputs=None, name='onnx_model', label=None)</div>
+            <ul>
+              <li><strong>Single-tensor shorthand:</strong> pass positional <code>input="pixels", output="logits"</code> when the ONNX graph has 1 input and 1 output.</li>
+              <li><strong>Multi-tensor binding:</strong> pass <code>inputs={"model_input_a": "var_a", "model_input_b": "var_b"}</code> mapping exact ONNX graph tensor names to pipeline variable names, and <code>outputs={"probabilities": "probs"}</code> mapping ONNX output tensor names to exported step variables.</li>
+              <li><strong>Supported ONNX dtypes:</strong> <code>float32</code>, <code>int32</code>, <code>int64</code>, <code>uint8</code>, <code>int8</code>, <code>string</code>. Dynamic batch dim (<code>None</code> / symbolic) is allowed. Sequences and maps (<code>ZipMap</code>) are rejected with <code>model.unsupported_output</code>.</li>
+            </ul>
+
+            <h3><code>LiteRTModel</code></h3>
+            <div class="api-sig">LiteRTModel(path, input=None, output=None, *, inputs=None, outputs=None, name='litert_model', label=None)</div>
+            <ul>
+              <li>Accepts exported <code>.tflite</code> flatbuffers (verified for the <code>TFL3</code> magic header and bounded size).</li>
+              <li><strong>Supported LiteRT dtypes:</strong> <code>float32</code>, <code>uint8</code>, <code>int8</code>, <code>int32</code>, <code>int64</code> (multi-input and multi-output supported via <code>inputs</code>/<code>outputs</code> dicts or positional single bindings).</li>
+            </ul>
+          </section>
+
+          <!-- 7. NATIVE OPS -->
+          <section id="native-ops" class="docs-section">
+            <span class="section-num">07 / NATIVE OPS</span>
+            <h2>Deterministic Pre &amp; Post-Processing Ops</h2>
+            <p>Every native op shares a single declarative JSON spec validated symmetrically on Python and implemented byte-accurately in NumPy (desktop) and <code>NativeOps.java</code> / <code>AndroidImageDecoder.java</code> (Android).</p>
+
+            <h3>1. <code>ImagePreprocess</code></h3>
+            <div class="api-sig">ImagePreprocess(input='image', output='pixels', *, size, color='rgb', resize='bilinear', layout='NHWC', scale=1.0, mean=None, std=None, dtype='float32', name='image_preprocess', label=None)</div>
+            <div class="table-wrap">
+              <table class="param-table">
+                <thead><tr><th>Parameter</th><th>Allowed / Type</th><th>Default</th><th>Details</th></tr></thead>
+                <tbody>
+                  <tr><td><code>size</code></td><td><code>(width, height)</code> ints &gt; 0</td><td>required</td><td>Target resize dimensions. Uses deterministic half-pixel center <code>float32</code> bilinear or nearest resampling matching exactly across Pillow and Android Bitmap.</td></tr>
+                  <tr><td><code>color</code></td><td><code>"rgb" | "grayscale"</code></td><td><code>"rgb"</code></td><td>3 channels or 1-channel luminance (<code>0.299R + 0.587G + 0.114B</code>).</td></tr>
+                  <tr><td><code>resize</code></td><td><code>"bilinear" | "nearest"</code></td><td><code>"bilinear"</code></td><td>Resampling kernel.</td></tr>
+                  <tr><td><code>layout</code></td><td><code>"NHWC" | "NCHW"</code></td><td><code>"NHWC"</code></td><td><code>[1, H, W, C]</code> (typical for Keras/LiteRT) or <code>[1, C, H, W]</code> (typical for PyTorch/ONNX).</td></tr>
+                  <tr><td><code>scale</code></td><td>finite <code>float</code></td><td><code>1.0</code></td><td>Multiplies raw <code>[0..255]</code> pixel values before subtracting <code>mean</code> (e.g. <code>1/255.0</code>).</td></tr>
+                  <tr><td><code>mean</code> / <code>std</code></td><td><code>tuple[float, ...]</code> (len 1 or C)</td><td><code>None</code></td><td>Computes <code>(x * scale - mean) / std</code> per channel (e.g. ImageNet <code>mean=(0.485,0.456,0.406), std=(0.229,0.224,0.225)</code>).</td></tr>
+                  <tr><td><code>dtype</code></td><td><code>"float32" | "uint8" | "int8"</code></td><td><code>"float32"</code></td><td>Output tensor dtype (round + clamp for integer quantized models).</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3>2. <code>TabularFeatures</code></h3>
+            <div class="api-sig">TabularFeatures(fields, *, output='features', dtype='float32', rank=2, name='tabular_features', label=None)</div>
+            <p>Packs scalar variables <code>fields</code> into a tensor of shape <code>[1, len(fields)]</code> (<code>rank=2</code>) or <code>[len(fields)]</code> (<code>rank=1</code>). Allowed <code>dtype</code>: <code>"float32"</code>, <code>"float64"</code>, <code>"int32"</code>, <code>"int64"</code>. Booleans cast cleanly to <code>1</code> / <code>0</code>.</p>
+
+            <h3>3. <code>AffineValues</code></h3>
+            <div class="api-sig">AffineValues(name, transforms, *, label=None)</div>
+            <p>Applies linear transforms per output variable: <code>transforms = {"out_var": ("in_var", scale, offset)}</code> &rarr; computes <code>float(in_var) * scale + offset</code> (great for unit conversions like meters&rarr;km, seconds&rarr;minutes, or z-score scaling).</p>
+
+            <h3>4. <code>MathTransform</code></h3>
+            <div class="api-sig">MathTransform(name, transforms, *, label=None)</div>
+            <p>Applies elementwise scalar math functions per variable: <code>transforms = {"out_var": ("in_var", op, *args)}</code>. Supported ops: <code>"log"</code> (requires &gt; 0), <code>"log1p"</code> (requires &gt; -1), <code>"sqrt"</code> (requires &ge; 0), <code>"abs"</code>, and <code>("in_var", "clip", min_val, max_val)</code>.</p>
+
+            <h3>5. <code>OneHotEncode</code></h3>
+            <div class="api-sig">OneHotEncode(input, choices, outputs, *, name=None, label=None)</div>
+            <p>Encodes string category <code>input</code> against <code>choices</code>. Pass <code>len(outputs) == len(choices)</code> for full encoding or <code>len(outputs) == len(choices) - 1</code> for drop-first encoding (comparing against <code>choices[1:]</code>).</p>
+
+            <h3>6. <code>Classify</code></h3>
+            <div class="api-sig">Classify(input, labels, *, output='prediction', scores_output=None, softmax=False, name='classify', label=None)</div>
+            <p>Takes 1D/2D model output scores/logits, optionally applies numerically stable <code>softmax</code>, selects the winning class label by deterministic first-maximum <code>argmax</code> into <code>output</code>, and (when <code>scores_output</code> is set) emits the float probability vector matching <code>Output(..., "scores")</code>.</p>
+
+            <h3>7. <code>ExtractScalar</code></h3>
+            <div class="api-sig">ExtractScalar(input, output='value', *, index=0, name='extract_scalar', label=None)</div>
+            <p>Flattens tensor <code>input</code> and extracts the scalar float at <code>index</code> (default <code>0</code>) into <code>output</code>.</p>
+          </section>
+
+          <!-- 8. ANDROID APP & BUILDING -->
+          <section id="android-app" class="docs-section">
+            <span class="section-num">08 / ANDROID APP</span>
+            <h2>Companion App Behavior, Deep-Links &amp; Building</h2>
+            <ul>
+              <li><strong>Home Screen Hardware Strip:</strong> Reads and displays device SoC chip (via Android 12+ <code>Build.SOC_MANUFACTURER</code> / <code>Build.SOC_MODEL</code> or <code>/proc/cpuinfo</code> fallback), core count, total RAM (via <code>ActivityManager.MemoryInfo</code>), and ABI right below the <strong>AetherML</strong> title.</li>
+              <li><strong>Importing Projects:</strong> Use <strong>Scan project QR</strong>, <strong>Open QR image</strong>, or open an <code>aether://import?...</code> deep-link directly. Wrapped URLs (<code>https://.../open.html#aether://import?...</code>) are automatically unwrapped both in browser JS and in <code>Pairing.java</code>.</li>
+              <li><strong>Atomic Verification:</strong> Every download verifies TLS cert SHA-256 + bundle SHA-256, validates strict JSON + <code>CompatibilityChecker</code>, extracts assets safely, and executes all bundled <code>Example</code> items on-device before replacing the active project.</li>
+              <li><strong>Repeat Testing UX:</strong> Once tested, tap <strong>Edit inputs</strong> to keep form values and measure warm runs immediately, <strong>New test</strong> to reset defaults, or <strong>Try an example</strong> to run a bundled fixture.</li>
+              <li><strong>Building Locally &amp; Signing:</strong>
+                <div class="code-panel">
+                  <div class="code-chrome"><span>Gradle Build &amp; Signing Env Vars</span><span>android/build.gradle</span></div>
+                  <pre class="code-body"><code># Debug APK + Android Lint
+gradle -p android assembleDebug lintDebug
+
+# Signed Release APK (set all 4 env vars before running)
+export AETHER_KEYSTORE_PATH=/path/to/release.keystore
+export AETHER_KEYSTORE_PASSWORD=...
+export AETHER_KEY_ALIAS=aetherml
+export AETHER_KEY_PASSWORD=...
+gradle -p android assembleRelease</code></pre>
+                </div>
+              </li>
+            </ul>
+          </section>
+
+          <!-- 9. RUN REPORT SCHEMA -->
+          <section id="run-schema" class="docs-section">
+            <span class="section-num">09 / EXPORT SCHEMA</span>
+            <h2>Saved Run &amp; JSON Export Format</h2>
+            <p>Every run is saved locally in SQLite (<code>databases/aether-runs.db</code>) and can be exported from <strong>Run history &rarr; Save result as JSON</strong>. Raw user inputs are excluded by default.</p>
+            <div class="code-panel">
+              <div class="code-chrome"><span>aether-run-example.json</span><span>schema_version: 2 &middot; timing_schema_version: 1</span></div>
+              <pre class="code-body"><code>{
+  "schema_version": 2,
+  "run_id": "7f3c9c80-...",
+  "timing_schema_version": 1,
+  "timing_state": "complete",
+  "total_pipeline_ms": 7.583,
+  "attempt_elapsed_ms": 8.102,
+  "model_state": "warm",
+  "step_timings": [
+    { "step_id": "image_preprocess", "display_name": "Resize &amp; scale NHWC", "operation": "image_preprocess", "duration_ms": 1.38, "status": "success" },
+    { "step_id": "litert_model", "display_name": "Run Keras LiteRT CNN", "operation": "litert", "duration_ms": 5.81, "status": "success" },
+    { "step_id": "classify", "display_name": "Select top shape", "operation": "classify", "duration_ms": 0.36, "status": "success" }
+  ],
+  "model_loads": [],
+  "project": { "id": "shapes-keras-litert", "name": "Shape classifier (LiteRT)", "version": "1", "content_sha256": "..." },
+  "status": "success",
+  "outputs": { "prediction": "green_circle", "scores": [0.002, 0.994, 0.004], "classes": ["red_square", "green_circle", "blue_stripes"] },
+  "device": {
+    "chip": "MediaTek MT6769", "soc_manufacturer": "MediaTek", "soc_model": "MT6769",
+    "hardware": "mt6768", "cpu_cores": 8, "ram_total_mb": 3743, "ram_available_mb": 1111,
+    "low_memory": false, "abi": "arm64-v8a", "android_version": "15", "android_api": 35,
+    "manufacturer": "TECNO", "model": "TECNO KM4k", "app_version": "0.8"
+  },
+  "runtime": { "id": "litert", "version": "1.4.2" }
+}</code></pre>
+            </div>
+          </section>
+
+          <!-- 10. COMPATIBILITY & ERRORS -->
+          <section id="compatibility" class="docs-section">
+            <span class="section-num">10 / CONTRACT &amp; ERRORS</span>
+            <h2>Contract Limits &amp; Compatibility Codes</h2>
+            <p>Target contract <code>android-0.8</code> (<code>contract_version: 2</code>, <code>bundle_schemas: [2]</code>) enforces strict structural and security boundaries on both desktop and phone:</p>
+            <ul>
+              <li><strong>Archive &amp; Manifest Bounds:</strong> Max bundle download <code>128 MiB</code> (<code>134,217,728</code> B), max <code>manifest.json</code> <code>1 MiB</code>, max expanded total <code>128 MiB</code>, max QR URI <code>2,048</code> chars (<code>2,560</code> chars when wrapped with <code>--app-url</code>).</li>
+              <li><strong>Strict JSON &amp; Image Guardrails:</strong> Duplicate keys, nesting depth &gt; <code>20</code>, and <code>NaN</code>/<code>Infinity</code> are rejected. Android image decoding bounds images to <code>12 MP</code> and <code>32 MiB</code> file size.</li>
+            </ul>
+
+            <div class="table-wrap">
+              <table class="param-table">
+                <thead><tr><th>Compatibility Code</th><th>Cause &amp; Fix</th></tr></thead>
+                <tbody>
+                  <tr><td><code>python.desktop_only</code></td><td>Pipeline includes a custom Python function / <code>Step</code>. Replace with native ops or bake logic inside ONNX/LiteRT.</td></tr>
+                  <tr><td><code>model.unsupported_output</code></td><td>ONNX model outputs a sequence or map (<code>ZipMap</code>). Re-export with <code>zipmap=False</code> or use <code>OnnxModel.from_sklearn</code>.</td></tr>
+                  <tr><td><code>model.shape_mismatch</code></td><td>Preprocessed step output shape/rank/dtype or tensor names differ from the model's declared inputs/outputs. Check <code>layout</code> (<code>NHWC</code> vs <code>NCHW</code>) and tensor names.</td></tr>
+                  <tr><td><code>runtime.ambiguous</code></td><td>Pipeline mixes <code>OnnxModel</code> and <code>LiteRTModel</code> without choosing a single runtime. Keep one runtime per mobile pipeline.</td></tr>
+                  <tr><td><code>capability.missing</code> / <code>runtime.unavailable</code></td><td>Pipeline requires an unavailable runtime (e.g. <code>executorch</code>) or capability not supported in <code>android-0.8</code>.</td></tr>
+                  <tr><td><code>android.api_conflict</code> / <code>android.abi_conflict</code></td><td><code>min_android_api</code> &lt; 24, or phone API/ABI doesn't satisfy declared requirements (supported: API 24+, <code>arm64-v8a</code>).</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </article>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong style="color: var(--dark-ink);">AetherML</strong> &middot; Apache-2.0 Open Source &middot; Native ONNX &amp; LiteRT Mobile Testing
+      </div>
+      <div class="footer-links">
+        <a href="index.html">Home</a>
+        <a href="docs.html">Docs</a>
+        <a href="https://github.com/Jaykay73/aetherml">GitHub</a>
+        <a href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk">Download APK</a>
+        <a href="open.html">QR Handoff</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="wave.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      if (window.initLiquidWave) {
+        window.initLiquidWave(document.getElementById("docs-wave"), { intensity: 0.9, initialTime: 5.5 });
+      }
+
+      document.querySelectorAll(".copy-btn[data-copy]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var text = btn.getAttribute("data-copy");
+          function markCopied() {
+            var prev = btn.textContent;
+            btn.textContent = "Copied";
+            btn.setAttribute("data-copied", "true");
+            setTimeout(function () {
+              btn.textContent = prev;
+              btn.removeAttribute("data-copied");
+            }, 1600);
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(markCopied, fallbackCopy);
+          } else {
+            fallbackCopy();
+          }
+          function fallbackCopy() {
+            var area = document.createElement("textarea");
+            area.value = text;
+            area.setAttribute("readonly", "");
+            area.style.position = "fixed";
+            area.style.opacity = "0";
+            document.body.appendChild(area);
+            area.select();
+            try {
+              document.execCommand("copy");
+              markCopied();
+            } catch (_) {}
+            document.body.removeChild(area);
+          }
+        });
+      });
+
+      var links = Array.prototype.slice.call(document.querySelectorAll(".docs-toc a[href^='#']"));
+      var sections = links.map(function (a) {
+        return document.getElementById(a.getAttribute("href").slice(1));
+      }).filter(Boolean);
+
+      function setActive(id) {
+        links.forEach(function (a) {
+          a.classList.toggle("is-active", a.getAttribute("href") === "#" + id);
+        });
+      }
+
+      if (sections.length && "IntersectionObserver" in window) {
+        var obs = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              setActive(entry.target.id);
+            }
+          });
+        }, { rootMargin: "-15% 0px -70% 0px", threshold: 0.01 });
+        sections.forEach(function (sec) { obs.observe(sec); });
+      }
+      if (sections[0]) setActive(sections[0].id);
+    })();
+  </script>
+</body>
+</html>

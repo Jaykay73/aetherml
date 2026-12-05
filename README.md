@@ -57,4 +57,4 @@ gradle -p android assembleDebug lintDebug
 
 Python pipeline definitions execute on your computer when loaded (`aether check`, `aether package`, `aether serve`). Only load `.py` definitions you trust, or inspect an untrusted `.aether` archive as data with `aether check project.aether --json`.
 
-See [COMPATIBILITY.md](COMPATIBILITY.md), [SECURITY.md](SECURITY.md), and [LICENSE](LICENSE) (Apache-2.0).
+See [Documentation](site/docs.html) ([online](https://jaykay73.github.io/aetherml/docs.html)), [COMPATIBILITY.md](COMPATIBILITY.md), [SECURITY.md](SECURITY.md), and [LICENSE](LICENSE) (Apache-2.0).
