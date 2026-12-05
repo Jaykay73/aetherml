@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=65"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aetherml"
+version = "0.8.0"
+description = "Package and serve ONNX and LiteRT ML pipelines for offline Android testing"
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Jaykay73" }]
+requires-python = ">=3.11"
+dependencies = ["packaging>=23"]
+
+[project.urls]
+Homepage = "https://github.com/Jaykay73/aetherml"
+Repository = "https://github.com/Jaykay73/aetherml"
+Issues = "https://github.com/Jaykay73/aetherml/issues"
+
+[project.optional-dependencies]
+preview = ["qrcode[pil]>=7.4", "cryptography>=42"]
+onnx = ["onnxruntime>=1.19", "numpy>=1.26"]
+litert = ["numpy>=1.26"]
+sklearn = ["scikit-learn>=1.5", "skl2onnx>=1.17"]
+
+[project.scripts]
+aether = "aether.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["aether"]
+
+[tool.setuptools.package-data]
+aether = ["android_compatibility.json"]

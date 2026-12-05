@@ -1,0 +1,16 @@
+__pycache__/
+*.egg-info/
+/build/
+/dist/
+.work/
+.ruff_cache/
+android/.gradle/
+android/build/
+android/local.properties
+project-qr.png
+install-qr.png
+*.jks
+*.keystore
+*.aether
+*.onnx
+*.tflite
