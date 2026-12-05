@@ -1,5 +1,6 @@
 """The controls and result views an engineer declares for a pipeline."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 import json
 import keyword
@@ -74,7 +75,7 @@ class Input:
     minimum: float | None = None
     maximum: float | None = None
     choices: tuple[str, ...] = ()
-    formats: tuple[str, ...] = ("jpeg", "png")
+    formats: tuple[str, ...] | None = None
     orientation: str = "preserve"
     unit: str | None = None
     description: str | None = None
@@ -95,7 +96,7 @@ class Input:
             if not self.choices:
                 raise PipelineError(f"Input '{self.name}' needs a type or at least one choice.")
             kind = "choice"
-        if kind not in ("image", "integer", "number", "text", "choice", "toggle"):
+        if kind not in ("image", "audio", "integer", "number", "text", "choice", "toggle"):
             raise PipelineError(f"Input '{self.name}' has an unsupported kind.")
         object.__setattr__(self, "kind", kind)
         if self.kind == "choice":
@@ -115,17 +116,28 @@ class Input:
         if self.minimum is not None and self.maximum is not None and self.minimum > self.maximum:
             raise PipelineError(f"Input '{self.name}' has a minimum above its maximum.")
         if self.kind == "image":
+            formats = ("jpeg", "png") if self.formats is None else self.formats
             if self.orientation not in ("preserve", "exif"):
                 raise PipelineError(f"Input '{self.name}' needs a preserve or exif orientation.")
-            if not isinstance(self.formats, (tuple, list)) or not self.formats or any(
-                fmt not in ("jpeg", "png") for fmt in self.formats
+            if not isinstance(formats, (tuple, list)) or not formats or any(
+                fmt not in ("jpeg", "png") for fmt in formats
             ):
                 raise PipelineError(f"Input '{self.name}' supports JPEG and PNG formats.")
             if self.default is not MISSING:
                 raise PipelineError(f"Use an example to supply an image for '{self.name}'.")
-            object.__setattr__(self, "formats", tuple(self.formats))
-        elif self.default is not MISSING:
-            self.validate(self.default)
+            object.__setattr__(self, "formats", tuple(formats))
+        elif self.kind == "audio":
+            formats = ("wav",) if self.formats is None else self.formats
+            if not isinstance(formats, (tuple, list)) or not formats or any(fmt != "wav" for fmt in formats):
+                raise PipelineError(f"Input '{self.name}' supports WAV audio.")
+            if self.default is not MISSING:
+                raise PipelineError(f"Use an example to supply audio for '{self.name}'.")
+            object.__setattr__(self, "formats", tuple(formats))
+        else:
+            if self.formats is not None:
+                object.__setattr__(self, "formats", tuple(self.formats))
+            if self.default is not MISSING:
+                self.validate(self.default)
 
     def manifest(self):
         result = {
@@ -142,6 +154,8 @@ class Input:
             result["choices"] = list(self.choices)
         if self.kind == "image":
             result.update(formats=list(self.formats), orientation=self.orientation)
+        elif self.kind == "audio":
+            result.update(formats=list(self.formats))
         if self.unit is not None:
             result["unit"] = self.unit
         if self.description is not None:
@@ -158,6 +172,7 @@ class Input:
             "text": lambda: isinstance(value, str),
             "toggle": lambda: type(value) is bool,
             "image": lambda: isinstance(value, (str, Path)),
+            "audio": lambda: isinstance(value, (str, Path)),
         }
         if not validators[self.kind]():
             raise PipelineError(f"Input '{self.name}' must be a valid {self.kind}.")
@@ -168,6 +183,11 @@ class Input:
 
     def prepare(self, value):
         self.validate(value)
+        if self.kind == "audio" and value is not None:
+            path = Path(value)
+            if not path.is_file():
+                raise PipelineError(f"Input '{self.name}' audio file was not found.")
+            return path
         if self.kind != "image" or value is None:
             return value
         try:
@@ -200,7 +220,7 @@ class Output:
         _check_label(self.label)
         _check_label(self.unit)
         _check_label(self.description)
-        if self.view not in ("label", "score", "scores", "text", "json"):
+        if self.view not in ("label", "score", "scores", "boxes", "text", "json"):
             raise PipelineError(f"Output '{self.name}' has an unsupported view.")
 
     def manifest(self):
@@ -217,6 +237,19 @@ class Output:
             not isinstance(value, (tuple, list)) or any(not finite_number(item) for item in value)
         ):
             raise PipelineError(f"Output '{self.name}' must be a list of finite scores.")
+        if self.view == "boxes":
+            if not isinstance(value, (tuple, list)):
+                raise PipelineError(f"Output '{self.name}' must be a list of detection objects.")
+            for item in value:
+                if (
+                    not isinstance(item, Mapping)
+                    or not isinstance(item.get("label"), str)
+                    or not finite_number(item.get("score"))
+                    or not isinstance(item.get("box"), (tuple, list))
+                    or len(item["box"]) != 4
+                    or any(not finite_number(coord) for coord in item["box"])
+                ):
+                    raise PipelineError(f"Each detection in '{self.name}' must have label, score, and 4 box coordinates.")
         check_json(value, f"Output '{self.name}'")
 
 

@@ -1,12 +1,14 @@
 """Comprehensive host tests for Aether 0.8 native ONNX + LiteRT SDK, bundle, and compatibility."""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from http.client import HTTPSConnection
 from io import StringIO
 from ipaddress import IPv4Address
 import json
+import math
 from pathlib import Path
 import ssl
+import struct
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from time import monotonic
@@ -25,14 +27,14 @@ import torch
 from torch import nn
 
 from aether import (
-    AffineValues, Classify, Example, ExtractScalar, ImagePreprocess, Input,
+    AffineValues, AudioPreprocess, Classify, DetectBoxes, Example, ExtractScalar, ImagePreprocess, Input,
     LiteRTModel, MathTransform, OneHotEncode, OnnxModel, Output, Pipeline,
-    PipelineError, TabularFeatures, read_manifest,
+    PipelineError, TabularFeatures, TextTokenize, read_manifest,
 )
 from aether.android_profile import parse_manifest
 from aether.cli import main
 from aether.compatibility import TARGET, load_contract
-from aether.preview import _PreviewServer, _certificate, _requests, render_terminal_qr, serve
+from aether.preview import _PreviewServer, _certificate, _requests, collect_watch_paths, render_terminal_qr, serve
 from aether.targets import check_bundle, check_pipeline
 
 
@@ -485,3 +487,182 @@ class NativeModelAndPackagingTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertNotIn("Project QR:", cli_buf.getvalue())
             self.assertIn("Listening on 127.0.0.1:", cli_buf.getvalue())
+
+    def test_multimodel_chaining_and_mixed_runtime_rejected(self):
+        from skl2onnx.common.data_types import FloatTensorType
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            clf1 = LogisticRegression().fit([[0.0, 1.0], [2.0, 3.0]], [0, 1])
+            clf2 = LogisticRegression().fit([[0.9, 0.1], [0.1, 0.9]], [0, 1])
+            s1 = OnnxModel.from_sklearn(
+                clf1, "stage1.onnx", [("features", FloatTensorType([None, 2]))],
+                root=root, name="stage1", inputs={"features": "features"}, outputs={"probabilities": "s1_probs"},
+            )
+            s2 = OnnxModel.from_sklearn(
+                clf2, "stage2.onnx", [("features", FloatTensorType([None, 2]))],
+                root=root, name="stage2", inputs={"features": "s1_probs"}, outputs={"probabilities": "s2_probs"},
+            )
+            chained = Pipeline(
+                TabularFeatures(("a", "b")),
+                s1,
+                s2,
+                Classify("s2_probs", ("neg", "pos"), scores_output="scores"),
+                name="Chained", project_id="chained-test", version="1", root=root,
+                inputs=[Input("a", float, default=0.0), Input("b", float, default=1.0)],
+                outputs=[Output.label("prediction"), Output("scores", "scores")],
+            )
+            res = chained.run({"a": 0.0, "b": 1.0})
+            self.assertIn(res["outputs"]["prediction"], ("neg", "pos"))
+            report = check_pipeline(chained)
+            self.assertTrue(report["compatible"], report)
+            self.assertEqual(len([s for s in read_manifest(chained.package(root / "c.aether"))["steps"] if s["kind"] == "onnx"]), 2)
+
+            # Mixing LiteRT and ONNX models in one pipeline must be rejected cleanly.
+            inp = tf.keras.Input(shape=(2,), dtype=tf.float32)
+            out = tf.keras.layers.Dense(2)(inp)
+            (root / "m.tflite").write_bytes(tf.lite.TFLiteConverter.from_keras_model(tf.keras.Model(inp, out)).convert())
+            mixed = Pipeline(
+                TabularFeatures(("a", "b")),
+                s1,
+                LiteRTModel("m.tflite", inputs="s1_probs", outputs="logits", name="stage_tflite"),
+                Classify("logits", ("neg", "pos")),
+                name="Mixed", project_id="mixed-test", version="1", root=root,
+                inputs=[Input("a", float, default=0.0), Input("b", float, default=1.0)],
+                outputs=[Output.label("prediction")],
+            )
+            mixed_report = check_pipeline(mixed)
+            self.assertFalse(mixed_report["compatible"])
+
+    def test_detect_boxes_text_tokenize_and_audio_preprocess_pipelines(self):
+        class TinyDetector(nn.Module):
+            def forward(self, x):
+                mean = x.mean() * 0.0
+                return torch.tensor([[
+                    [0.1, 0.1, 0.5, 0.5, 0.92, 0.0],
+                    [0.12, 0.12, 0.52, 0.52, 0.70, 0.0],
+                    [0.6, 0.6, 0.9, 0.9, 0.81, 1.0],
+                ]], dtype=torch.float32) + mean
+
+        class TinyTokenClassifier(nn.Module):
+            def forward(self, ids, mask):
+                score = (ids.to(torch.float32) * mask.to(torch.float32)).sum(dim=1, keepdim=True)
+                return torch.cat([score * 0.1, score * -0.1 + 1.0], dim=1)
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. DetectBoxes end-to-end
+            Image.new("RGB", (8, 8), (10, 200, 30)).save(root / "img.png")
+            torch.onnx.export(
+                TinyDetector().eval(), torch.zeros(1, 3, 8, 8), str(root / "det.onnx"),
+                input_names=["image"], output_names=["boxes_raw"], opset_version=17,
+            )
+            det_pipe = Pipeline(
+                ImagePreprocess("image", "pixels", size=(8, 8), layout="NCHW", scale=1 / 255.0),
+                OnnxModel("det.onnx", inputs="pixels", outputs="boxes_raw"),
+                DetectBoxes("boxes_raw", ("person", "bicycle"), score_threshold=0.5, iou_threshold=0.5, output="detections"),
+                name="Tiny Detector", project_id="tiny-detector", version="1", root=root,
+                inputs=[Input("image", "image")],
+                outputs=[Output("detections", "boxes")],
+                examples=[Example("ex", {"image": "img.png"}, {
+                    "detections": [
+                        {"label": "person", "score": 0.92, "box": [0.1, 0.1, 0.5, 0.5]},
+                        {"label": "bicycle", "score": 0.81, "box": [0.6, 0.6, 0.9, 0.9]},
+                    ]
+                }, tolerance=1e-3)],
+            )
+            self.assertTrue(check_pipeline(det_pipe)["compatible"])
+            self.assertTrue(det_pipe.check()[0]["passed"])
+            self.assertIn("detect-boxes", [c["id"] for c in read_manifest(det_pipe.package(root / "det.aether"))["compatibility"]["capabilities"]])
+
+            # 2. TextTokenize end-to-end
+            torch.onnx.export(
+                TinyTokenClassifier().eval(),
+                (torch.zeros(1, 6, dtype=torch.int64), torch.ones(1, 6, dtype=torch.int64)),
+                str(root / "tok.onnx"),
+                input_names=["input_ids", "attention_mask"],
+                output_names=["logits"],
+                opset_version=17,
+            )
+            vocab = {"[PAD]": 0, "[UNK]": 1, "[CLS]": 2, "[SEP]": 3, "good": 4, "bad": 5}
+            tok_pipe = Pipeline(
+                TextTokenize("text", vocab, output="input_ids", mask_output="attention_mask", max_length=6, cls_id=2, sep_id=3),
+                OnnxModel("tok.onnx", inputs={"input_ids": "input_ids", "attention_mask": "attention_mask"}, outputs="logits"),
+                Classify("logits", ("positive", "negative"), softmax=True),
+                name="Tiny NLP", project_id="tiny-nlp", version="1", root=root,
+                inputs=[Input("text", str, default="good")],
+                outputs=[Output.label("prediction")],
+                examples=[Example("ex", {"text": "good"}, {"prediction": "positive"})],
+            )
+            self.assertTrue(check_pipeline(tok_pipe)["compatible"])
+            self.assertTrue(tok_pipe.check()[0]["passed"])
+            self.assertIn("text-tokenize", [c["id"] for c in read_manifest(tok_pipe.package(root / "tok.aether"))["compatibility"]["capabilities"]])
+
+            # 3. AudioPreprocess + Input(..., "audio") end-to-end on LiteRT
+            pcm = struct.pack("<" + "h" * 512, *[int(12000 * math.sin(2.0 * math.pi * 440.0 * n / 16000.0)) for n in range(512)])
+            wav_bytes = (
+                b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVE"
+                + b"fmt " + struct.pack("<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16)
+                + b"data" + struct.pack("<I", len(pcm)) + pcm
+            )
+            (root / "tone.wav").write_bytes(wav_bytes)
+            aud_in = tf.keras.Input(shape=(3, 8, 1), batch_size=1, dtype=tf.float32)
+            aud_out = tf.keras.layers.Dense(2)(tf.keras.layers.GlobalAveragePooling2D()(aud_in))
+            (root / "aud.tflite").write_bytes(tf.lite.TFLiteConverter.from_keras_model(tf.keras.Model(aud_in, aud_out)).convert())
+            audio_pipe = Pipeline(
+                AudioPreprocess("audio", "spec", sample_rate=16000, max_samples=512, frame_length=256, frame_step=128, n_mels=8, layout="NHWC"),
+                LiteRTModel("aud.tflite", inputs="spec", outputs="logits"),
+                Classify("logits", ("tone_a", "tone_b"), softmax=True),
+                name="Tiny Audio", project_id="tiny-audio", version="1", root=root,
+                inputs=[Input("audio", "audio")],
+                outputs=[Output.label("prediction")],
+                examples=[Example("tone", {"audio": "tone.wav"})],
+            )
+            self.assertTrue(check_pipeline(audio_pipe)["compatible"])
+            aud_res = audio_pipe.run({"audio": root / "tone.wav"})
+            self.assertIn(aud_res["outputs"]["prediction"], ("tone_a", "tone_b"))
+            self.assertIn("audio-preprocess", [c["id"] for c in read_manifest(audio_pipe.package(root / "aud.aether"))["compatibility"]["capabilities"]])
+
+    def test_cli_init_and_watch_helpers(self):
+        with TemporaryDirectory() as tmp:
+            project_dir = Path(tmp) / "starter_proj"
+            buf = StringIO()
+            with redirect_stdout(buf):
+                self.assertEqual(main(["init", str(project_dir), "--runtime", "onnx", "--kind", "tabular"]), 0)
+            self.assertTrue((project_dir / "train.py").is_file())
+            self.assertTrue((project_dir / "app.py").is_file())
+            self.assertTrue((project_dir / "README.md").is_file())
+            compile((project_dir / "train.py").read_text(encoding="utf-8"), "train.py", "exec")
+            compile((project_dir / "app.py").read_text(encoding="utf-8"), "app.py", "exec")
+
+            # Refuses to overwrite existing template without --force.
+            err_buf = StringIO()
+            with redirect_stderr(err_buf):
+                self.assertEqual(main(["init", str(project_dir)]), 1)
+            self.assertEqual(main(["init", str(project_dir), "--runtime", "litert", "--kind", "image", "--force"]), 0)
+            self.assertIn("LiteRTModel", (project_dir / "app.py").read_text(encoding="utf-8"))
+
+            # Verify collect_watch_paths & serve(..., stop_event=...) early stop.
+            watched = collect_watch_paths(project_dir / "app.py")
+            self.assertIn((project_dir / "app.py").resolve(), watched)
+
+            from skl2onnx.common.data_types import FloatTensorType
+            reg = DecisionTreeRegressor(max_depth=1, random_state=0).fit([[1.0], [2.0]], [10.0, 20.0])
+            step = OnnxModel.from_sklearn(
+                reg, "watch.onnx", [("features", FloatTensorType([None, 1]))],
+                root=project_dir, input="features", output="pred",
+            )
+            pipe = Pipeline(
+                TabularFeatures(("x",)), step, ExtractScalar("pred", "y"),
+                root=project_dir, inputs=[Input("x", float, default=1.0)], outputs=[Output("y", "score")],
+            )
+            watched_full = collect_watch_paths(project_dir / "app.py", pipe)
+            self.assertIn((project_dir / "watch.onnx").resolve(), watched_full)
+            bundle = pipe.package(project_dir / "watch.aether")
+            stop = Event()
+            stop.set()
+            start_t = monotonic()
+            with redirect_stdout(StringIO()):
+                finished = serve(bundle, "127.0.0.1", 0, None, 30, stop_event=stop)
+            self.assertFalse(finished)
+            self.assertLess(monotonic() - start_t, 2.0)

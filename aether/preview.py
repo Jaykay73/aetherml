@@ -12,8 +12,8 @@ import socket
 import ssl
 import sys
 from tempfile import TemporaryDirectory
-from threading import Event, Lock
-from time import monotonic
+from threading import Event, Lock, Thread
+from time import monotonic, sleep
 from urllib.parse import quote, urlencode, urlsplit
 
 from .compatibility import TARGET
@@ -206,6 +206,7 @@ def serve(
     *,
     terminal_qr=False,
     app_url=None,
+    stop_event=None,
 ):
     try:
         import qrcode
@@ -279,6 +280,109 @@ def serve(
                 )
                 print(render_terminal_qr(qr_payload), flush=True)
                 print("Scan with your phone camera or AetherML -> Projects -> Scan project QR.", flush=True)
-            while not completed.is_set() and monotonic() < expires:
+            while not completed.is_set() and (stop_event is None or not stop_event.is_set()) and monotonic() < expires:
                 server.handle_request()
-        print("Download finished." if completed.is_set() else "Project QR expired.", flush=True)
+        if stop_event is not None and stop_event.is_set():
+            print("File change detected; reloading bundle...", flush=True)
+        else:
+            print("Download finished." if completed.is_set() else "Project QR expired.", flush=True)
+    return completed.is_set()
+
+
+def collect_watch_paths(project_path, pipeline=None):
+    """Return existing files (.py definition + referenced models/examples) to watch for changes."""
+    root_file = Path(project_path).resolve()
+    paths = {root_file}
+    if pipeline is not None:
+        base = pipeline.root
+        for index, bound in enumerate(pipeline._steps):
+            step = bound.step
+            artifact_fn = getattr(step, "artifact", None)
+            if callable(artifact_fn):
+                candidate = base / artifact_fn(index)
+                if candidate.is_file():
+                    paths.add(candidate.resolve())
+        for example in pipeline.examples:
+            for item in pipeline.inputs:
+                if item.kind in ("image", "audio"):
+                    val = example.inputs.get(item.name)
+                    if val is not None:
+                        rel = val.path if hasattr(val, "path") else str(val)
+                        candidate = base / rel
+                        if candidate.is_file():
+                            paths.add(candidate.resolve())
+    return sorted(paths)
+
+
+def _snapshot_mtimes(paths):
+    snap = {}
+    for path in paths:
+        try:
+            st = path.stat()
+            snap[path] = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            snap[path] = None
+    return snap
+
+
+def serve_watch(
+    project_path,
+    load_pipeline_fn,
+    host,
+    port,
+    qr_dir=None,
+    seconds=300,
+    install_url=None,
+    target=TARGET,
+    *,
+    terminal_qr=True,
+    app_url=None,
+    poll_interval=0.75,
+):
+    """Rebuild and re-serve automatically whenever the project definition or assets change."""
+    source_path = Path(project_path).resolve()
+    while True:
+        watched = [source_path]
+        pipeline = None
+        bundle_dir = None
+        stop_event = Event()
+        reloaded = Event()
+        try:
+            if source_path.suffix.lower() == ".py":
+                pipeline = load_pipeline_fn(source_path)
+                watched = collect_watch_paths(source_path, pipeline)
+                bundle_dir = TemporaryDirectory()
+                bundle = pipeline.package(Path(bundle_dir.name) / "project.aether", target=None if target == "desktop" else target)
+            else:
+                bundle = source_path
+            initial = _snapshot_mtimes(watched)
+
+            def _monitor():
+                while not stop_event.is_set():
+                    sleep(poll_interval)
+                    if _snapshot_mtimes(watched) != initial:
+                        reloaded.set()
+                        stop_event.set()
+                        return
+
+            watcher = Thread(target=_monitor, daemon=True)
+            watcher.start()
+            try:
+                serve(
+                    bundle, host, port, qr_dir, seconds, install_url, target,
+                    terminal_qr=terminal_qr, app_url=app_url, stop_event=stop_event,
+                )
+            finally:
+                stop_event.set()
+                watcher.join(timeout=1.5)
+            if not reloaded.is_set():
+                return
+        except (PipelineError, OSError, ImportError, ValueError, SyntaxError) as error:
+            print(f"[watch] Build/serve error: {error}", flush=True)
+            print("[watch] Waiting for file changes...", flush=True)
+            baseline = _snapshot_mtimes(watched)
+            while _snapshot_mtimes(watched) == baseline:
+                sleep(poll_interval)
+        finally:
+            if bundle_dir is not None:
+                bundle_dir.cleanup()

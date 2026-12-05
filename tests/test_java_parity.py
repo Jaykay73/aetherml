@@ -1,10 +1,13 @@
 """Cross-language JVM parity tests for StrictJson, CanonicalJson, CompatibilityChecker, and NativeOps."""
 
+import base64
 import copy
 import json
+import math
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -15,10 +18,11 @@ from sklearn.linear_model import LogisticRegression
 import tensorflow as tf
 
 from aether import (
-    AffineValues, Classify, ExtractScalar, ImagePreprocess, Input,
+    AffineValues, AudioPreprocess, Classify, DetectBoxes, ExtractScalar, ImagePreprocess, Input,
     LiteRTModel, MathTransform, OneHotEncode, OnnxModel, Output, Pipeline,
-    TabularFeatures, read_manifest,
+    TabularFeatures, TextTokenize, read_manifest,
 )
+from aether.native_ops import preprocess_audio_bytes
 from aether.android_profile import content_fingerprint
 from aether.compatibility import load_contract
 
@@ -59,6 +63,7 @@ class JavaParityTests(unittest.TestCase):
             java_files = [
                 android_src / "main/java/dev/aether/mobile/StrictJson.java",
                 android_src / "main/java/dev/aether/mobile/CanonicalJson.java",
+                android_src / "main/java/dev/aether/mobile/BenchmarkStats.java",
                 android_src / "main/java/dev/aether/mobile/CompatibilityChecker.java",
                 android_src / "main/java/dev/aether/mobile/DeviceSpecFormat.java",
                 android_src / "main/java/dev/aether/mobile/TensorValue.java",
@@ -67,6 +72,7 @@ class JavaParityTests(unittest.TestCase):
                 android_src / "main/java/dev/aether/mobile/ProjectActivation.java",
                 android_src / "main/java/dev/aether/mobile/RunTiming.java",
                 android_src / "test/java/dev/aether/mobile/StrictJsonAndContractTest.java",
+                android_src / "test/java/dev/aether/mobile/BenchmarkStatsTest.java",
                 android_src / "test/java/dev/aether/mobile/DeviceSpecFormatTest.java",
                 android_src / "test/java/dev/aether/mobile/NativeOpsParityTest.java",
                 android_src / "test/java/dev/aether/mobile/NumericTextTest.java",
@@ -109,6 +115,26 @@ class JavaParityTests(unittest.TestCase):
             )
             litert_manifest = read_manifest(litert_pipe.package(work / "litert.aether"))
 
+            # Chained two-model ONNX manifest (Linear/Logistic -> Logistic).
+            stage1_step = OnnxModel.from_sklearn(
+                clf, "stage1.onnx", [("features", FloatTensorType([None, 2]))],
+                root=work, name="stage1", inputs={"features": "features"}, outputs={"probabilities": "s1_probs"},
+            )
+            stage2_step = OnnxModel.from_sklearn(
+                clf, "stage2.onnx", [("features", FloatTensorType([None, 2]))],
+                root=work, name="stage2", inputs={"features": "s1_probs"}, outputs={"probabilities": "s2_probs"},
+            )
+            chained_pipe = Pipeline(
+                TabularFeatures(("a", "b")),
+                stage1_step,
+                stage2_step,
+                Classify("s2_probs", ("no", "yes")),
+                name="Chained ONNX", project_id="chained-onnx", version="1", root=work,
+                inputs=[Input("a", float, default=1.0), Input("b", float, default=2.0)],
+                outputs=[Output.label("prediction")],
+            )
+            chained_manifest = read_manifest(chained_pipe.package(work / "chained.aether"))
+
             tricky = {
                 "zero": 0.0, "neg_zero": -0.0, "small": 1e-4, "sci_small": 1e-5,
                 "inv255": 1.0 / 255.0, "norm": 0.485, "mid": 1e12, "large": 1e16,
@@ -128,6 +154,7 @@ class JavaParityTests(unittest.TestCase):
                 "valid_manifests": [
                     {"manifest_json": json.dumps(onnx_manifest), "fingerprint": content_fingerprint(onnx_manifest), "runtime": "onnx"},
                     {"manifest_json": json.dumps(litert_manifest), "fingerprint": content_fingerprint(litert_manifest), "runtime": "litert"},
+                    {"manifest_json": json.dumps(chained_manifest), "fingerprint": content_fingerprint(chained_manifest), "runtime": "onnx"},
                 ],
                 "rejected_manifests": [
                     {"manifest_json": json.dumps(rejected_schema), "code": "bundle.schema_unsupported", "api": 35, "abis": ["arm64-v8a"]},
@@ -170,6 +197,65 @@ class JavaParityTests(unittest.TestCase):
             cls_tie = Classify("logits", ["cat", "dog", "bird"], softmax=False)
             ex_op = ExtractScalar("tensor", "val", index=2)
 
+            box_op_sc = DetectBoxes(
+                "det", ("person", "car", "dog"),
+                box_format="xyxy", score_threshold=0.3, iou_threshold=0.5, max_detections=5, score_mode="score_class",
+            )
+            box_tensor_sc = np.array([[
+                [10.0, 10.0, 50.0, 50.0, 0.90, 0.0],
+                [12.0, 12.0, 52.0, 52.0, 0.80, 0.0],   # high IoU with above -> suppressed
+                [12.0, 12.0, 52.0, 52.0, 0.75, 1.0],   # different class -> kept
+                [0.0, 0.0, 5.0, 5.0, 0.10, 2.0],       # below threshold -> skipped
+            ]], dtype=np.float32)
+
+            box_op_cs = DetectBoxes(
+                "det", ("box_a", "box_b"),
+                box_format="cxcywh", score_threshold=0.4, iou_threshold=0.5, max_detections=3, score_mode="class_scores",
+            )
+            box_tensor_cs = np.array([
+                [0.5, 0.5, 0.4, 0.4, 0.85, 0.10],
+                [0.52, 0.5, 0.4, 0.4, 0.60, 0.72],
+            ], dtype=np.float32)
+
+            wp_vocab = {
+                "[PAD]": 0, "[UNK]": 1, "[CLS]": 2, "[SEP]": 3,
+                "aether": 4, "run": 5, "##s": 6, "!": 7, "fast": 8,
+            }
+            tok_wp = TextTokenize(
+                "text", wp_vocab, output="ids", mask_output="mask",
+                max_length=8, lowercase=True, mode="wordpiece", cls_id=2, sep_id=3, dtype="int64",
+            )
+            tok_ws = TextTokenize(
+                "text", wp_vocab, output="ids",
+                max_length=6, lowercase=False, mode="whitespace", dtype="int32",
+            )
+
+            # Build synthetic PCM16 16kHz and stereo 8kHz (resampled) WAV buffers.
+            t_16k = [int(16000 * math.sin(2.0 * math.pi * 440.0 * n / 16000.0)) for n in range(1024)]
+            pcm_mono = struct.pack("<" + "h" * len(t_16k), *t_16k)
+            wav_16k = (
+                b"RIFF" + struct.pack("<I", 36 + len(pcm_mono)) + b"WAVE"
+                + b"fmt " + struct.pack("<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16)
+                + b"data" + struct.pack("<I", len(pcm_mono)) + pcm_mono
+            )
+            t_8k_stereo = []
+            for n in range(512):
+                s = int(12000 * math.cos(2.0 * math.pi * 880.0 * n / 8000.0))
+                t_8k_stereo.extend((s, s // 2))
+            pcm_stereo = struct.pack("<" + "h" * len(t_8k_stereo), *t_8k_stereo)
+            wav_8k_stereo = (
+                b"RIFF" + struct.pack("<I", 36 + len(pcm_stereo)) + b"WAVE"
+                + b"fmt " + struct.pack("<IHHIIHH", 16, 1, 2, 8000, 32000, 4, 16)
+                + b"data" + struct.pack("<I", len(pcm_stereo)) + pcm_stereo
+            )
+
+            audio_mel = AudioPreprocess(
+                sample_rate=16000, max_samples=1024, frame_length=256, frame_step=128, n_mels=16, layout="NTC",
+            )
+            audio_lin = AudioPreprocess(
+                sample_rate=16000, max_samples=1024, frame_length=256, frame_step=256, n_mels=None, log_offset=None, layout="NHWC",
+            )
+
             vectors = {
                 "images": image_vectors,
                 "tabular_features": {
@@ -203,11 +289,61 @@ class JavaParityTests(unittest.TestCase):
                     "step": ex_op.manifest(), "tensor": [1.5, 2.5, 7.25],
                     "expected": ex_op.execute({"value": np.array([[1.5, 2.5, 7.25]], dtype=np.float32)}),
                 },
+                "detect_boxes": [
+                    {
+                        "name": "score_class_xyxy",
+                        "step": box_op_sc.manifest(),
+                        "shape": list(box_tensor_sc.shape),
+                        "tensor": box_tensor_sc.reshape(-1).tolist(),
+                        "expected": box_op_sc.execute({"value": box_tensor_sc}),
+                    },
+                    {
+                        "name": "class_scores_cxcywh",
+                        "step": box_op_cs.manifest(),
+                        "shape": list(box_tensor_cs.shape),
+                        "tensor": box_tensor_cs.reshape(-1).tolist(),
+                        "expected": box_op_cs.execute({"value": box_tensor_cs}),
+                    },
+                ],
+                "text_tokenize": [
+                    {
+                        "name": "wordpiece_mask",
+                        "step": tok_wp.manifest(),
+                        "args": {"text": "Aether runs! unknown"},
+                        "expected_ids": tok_wp.execute({"text": "Aether runs! unknown"})["ids"].reshape(-1).tolist(),
+                        "expected_mask": tok_wp.execute({"text": "Aether runs! unknown"})["mask"].reshape(-1).tolist(),
+                    },
+                    {
+                        "name": "whitespace_no_mask",
+                        "step": tok_ws.manifest(),
+                        "args": {"text": "fast aether"},
+                        "expected_ids": tok_ws.execute({"text": "fast aether"}).reshape(-1).tolist(),
+                    },
+                ],
+                "audio_preprocess": [
+                    {
+                        "name": "mono_log_mel_ntc",
+                        "step": audio_mel.manifest(),
+                        "wav_b64": base64.b64encode(wav_16k).decode("ascii"),
+                        "expected_flat": preprocess_audio_bytes(
+                            wav_16k, sample_rate=16000, max_samples=1024, frame_length=256, frame_step=128, n_mels=16, layout="NTC"
+                        ).reshape(-1).tolist(),
+                    },
+                    {
+                        "name": "stereo_resampled_linear_nhwc",
+                        "step": audio_lin.manifest(),
+                        "wav_b64": base64.b64encode(wav_8k_stereo).decode("ascii"),
+                        "expected_flat": preprocess_audio_bytes(
+                            wav_8k_stereo, sample_rate=16000, max_samples=1024, frame_length=256, frame_step=256, n_mels=None, log_offset=None, layout="NHWC"
+                        ).reshape(-1).tolist(),
+                    },
+                ],
             }
             (work / "vectors.json").write_text(json.dumps(vectors), encoding="utf-8")
 
             subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.StrictJsonAndContractTest", str(work)], check=True)
             subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.NativeOpsParityTest", str(work)], check=True)
+            subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.BenchmarkStatsTest"], check=True)
             subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.NumericTextTest"], check=True)
             subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.DeviceSpecFormatTest"], check=True)
             subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.RunTimingTest"], check=True)

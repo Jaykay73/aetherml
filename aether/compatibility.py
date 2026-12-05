@@ -261,6 +261,15 @@ class Assessment:
                 n = len(step["order"])
                 shape = [1, n] if step.get("rank", 2) == 2 else [n]
                 produced_tensors[step["outputs"][0]] = {"shape": shape, "dtype": step["dtype"]}
+            elif operation == "text_tokenize" and step.get("outputs"):
+                shape = [1, step["max_length"]]
+                for out_var in step["outputs"]:
+                    produced_tensors[out_var] = {"shape": shape, "dtype": step["dtype"]}
+            elif operation == "audio_preprocess" and len(step.get("outputs", [])) == 1:
+                frames = 1 + (step["max_samples"] - step["frame_length"]) // step["frame_step"]
+                bins = step.get("n_mels") if step.get("n_mels") is not None else (step["frame_length"] // 2 + 1)
+                shape = [1, frames, bins, 1] if step["layout"] == "NHWC" else [1, frames, bins]
+                produced_tensors[step["outputs"][0]] = {"shape": shape, "dtype": "float32"}
 
             if "format" in support:
                 name = support["format"]
@@ -304,6 +313,8 @@ class Assessment:
                                     "Align your preprocessing size, layout, and dtype with the model input signature.",
                                     f"{spec['shape']} {spec['dtype']}", f"{upstream['shape']} {upstream['dtype']}",
                                 )
+                    for out_var, spec in zip(step.get("outputs", []), step.get("output_specs", [])):
+                        produced_tensors[out_var] = {"shape": list(spec["shape"]), "dtype": spec["dtype"]}
 
         available = {rule["capability"] for rule in operations.values()}
         available.update(adapter["optional_capabilities"] if adapter else ())

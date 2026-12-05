@@ -234,7 +234,7 @@ def _verify_references(manifest, inventory):
                 raise ValueError
             for control in inputs:
                 value = values[control.name]
-                if control.kind == "image" and value is not None:
+                if control.kind in ("image", "audio") and value is not None:
                     if value.keys() != {"asset"} or not value["asset"].startswith("assets/") or value["asset"] not in inventory:
                         raise ValueError
                 else:

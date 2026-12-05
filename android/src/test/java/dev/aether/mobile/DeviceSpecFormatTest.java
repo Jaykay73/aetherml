@@ -26,6 +26,13 @@ public final class DeviceSpecFormatTest {
         String home = DeviceSpecFormat.summaryLine("MediaTek MT6789", 8, 8192, -1, "arm64-v8a", "");
         assertEq("MediaTek MT6789 \u00b7 8 cores \u00b7 8.0 GB RAM \u00b7 arm64-v8a", home);
 
+        String procStatus = "Name:\tdev.aether\nVmHWM:\t   98304 kB\nVmRSS:\t   86016 kB\nThreads:\t12\n";
+        assertEq(98304L, DeviceSpecFormat.parseStatusKb(procStatus, "VmHWM"));
+        assertEq(86016L, DeviceSpecFormat.parseStatusKb(procStatus, "VmRSS"));
+        assertEq(-1L, DeviceSpecFormat.parseStatusKb(procStatus, "VmMissing"));
+        assertEq("RSS 84 MB \u00b7 Peak 96 MB \u00b7 +12 MB", DeviceSpecFormat.formatMemoryLine(84L, 96L, 12L));
+        assertEq("RSS 84 MB \u00b7 Peak 96 MB \u00b7 -2 MB", DeviceSpecFormat.formatMemoryLine(84L, 96L, -2L));
+
         System.out.println("DeviceSpecFormatTest passed.");
     }
 

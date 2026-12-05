@@ -13,8 +13,8 @@ from uuid import NAMESPACE_URL, uuid5
 from .compatibility import TARGET
 from .models import LiteRTModel, OnnxModel, SklearnModel
 from .native_ops import (
-    NATIVE_EXECUTION, AffineValues, Classify, ExtractScalar, ImagePreprocess,
-    MathTransform, OneHotEncode, TabularFeatures, native_input_values,
+    NATIVE_EXECUTION, AffineValues, AudioPreprocess, Classify, DetectBoxes, ExtractScalar, ImagePreprocess,
+    MathTransform, OneHotEncode, TabularFeatures, TextTokenize, native_input_values,
 )
 from .schema import (
     Input, MISSING, Output, PipelineError, check_json, check_key,
@@ -23,8 +23,8 @@ from .schema import (
 
 
 NATIVE_OPS = (
-    ImagePreprocess, TabularFeatures, AffineValues, MathTransform,
-    OneHotEncode, Classify, ExtractScalar,
+    ImagePreprocess, AudioPreprocess, TabularFeatures, AffineValues, MathTransform,
+    OneHotEncode, TextTokenize, Classify, DetectBoxes, ExtractScalar,
 )
 NATIVE_MODELS = (LiteRTModel, OnnxModel)
 
@@ -252,7 +252,7 @@ class Pipeline:
                 except ValueError as error:
                     raise PipelineError(str(error)) from error
                 for control in self.inputs:
-                    if control.kind == "image":
+                    if control.kind in ("image", "audio"):
                         values[control.name] = control.prepare(values[control.name])
             else:
                 values = {control.name: control.prepare(inputs[control.name]) for control in self.inputs}
@@ -305,9 +305,9 @@ class Pipeline:
         values = self._input_values(example.inputs)
         for item in self.inputs:
             value = values[item.name]
-            if item.kind == "image" and value is not None:
+            if item.kind in ("image", "audio") and value is not None:
                 reference = value if isinstance(value, Asset) else Asset(value)
-                path = local_file(self.root, reference.path, "Example image")
+                path = local_file(self.root, reference.path, f"Example {item.kind}")
                 if assets is None:
                     values[item.name] = path
                 else:

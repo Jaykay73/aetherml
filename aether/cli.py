@@ -147,10 +147,23 @@ def main(argv=None):
     )
     serve_cmd.add_argument("--install-url", help="Optional HTTPS app installation page when --qr-dir is set.")
     serve_cmd.add_argument("--no-terminal-qr", action="store_true", help="Do not print the QR code to stdout.")
+    serve_cmd.add_argument("--watch", action="store_true", help="Rebuild and reprint the QR when files change.")
+    init_cmd = subcommands.add_parser("init", help="Create a starter train.py and app.py project template.")
+    init_cmd.add_argument("directory", nargs="?", type=Path, default=Path("."), help="Target folder (defaults to current directory).")
+    init_cmd.add_argument("--runtime", choices=("onnx", "litert"), default="onnx", help="Target mobile runtime.")
+    init_cmd.add_argument("--kind", choices=("tabular", "image"), default="tabular", help="Starter pipeline template kind.")
+    init_cmd.add_argument("--force", action="store_true", help="Overwrite existing template files.")
     args = parser.parse_args(argv)
     try:
         if args.command == "capabilities":
             print(json.dumps(load_contract(), indent=2))
+            return 0
+        if args.command == "init":
+            from .scaffold import init_project
+
+            created = init_project(args.directory, runtime=args.runtime, kind=args.kind, force=args.force)
+            for path in created:
+                print(path)
             return 0
         if args.command == "check":
             if args.json:
@@ -162,6 +175,22 @@ def main(argv=None):
             return int(not report["compatible"])
         if args.command == "inspect":
             print(json.dumps(read_manifest(args.bundle), indent=2))
+            return 0
+        if args.command == "serve" and args.watch:
+            from .preview import serve_watch
+
+            serve_watch(
+                args.project,
+                _load_pipeline,
+                args.host,
+                args.port,
+                args.qr_dir,
+                args.seconds,
+                args.install_url,
+                args.target,
+                terminal_qr=not args.no_terminal_qr,
+                app_url=args.app_url,
+            )
             return 0
         if args.command in ("preflight", "preview", "serve"):
             with _project_bundle(args.project, args.target) as bundle:

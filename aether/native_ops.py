@@ -2,7 +2,9 @@
 
 from collections.abc import Mapping
 import math
+from pathlib import Path
 import re
+import struct
 
 import numpy as np
 
@@ -18,8 +20,18 @@ MAX_IMAGE_PIXELS = 12_000_000
 MAX_IMAGE_DIM = 4096
 MAX_NUMBER = 1e12
 MIN_INTEGER, MAX_INTEGER = -(2**31), 2**31 - 1
+MAX_VOCAB = 8192
+MAX_SEQ_LENGTH = 512
+MAX_AUDIO_BYTES = 32 * 1024 * 1024
+MAX_AUDIO_SAMPLES = 480_000
+MAX_DETECTIONS = 200
 SUPPORTED_TENSOR_DTYPES = ("float32", "int32", "int64", "uint8", "int8", "string")
 MATH_OPS = ("log", "log1p", "sqrt", "abs", "clip")
+BOX_FORMATS = ("xyxy", "cxcywh")
+SCORE_MODES = ("auto", "score_class", "class_scores")
+TOKENIZE_MODES = ("wordpiece", "whitespace")
+AUDIO_LAYOUTS = ("NTC", "NHWC")
+_ASCII_PUNCTUATION = set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
 
 
 def _text(value, limit=80):
@@ -92,7 +104,7 @@ def native_input_values(fields, values, from_form=False):
     for field in fields:
         name = field["name"]
         value = values.get(name)
-        if field["type"] == "image":
+        if field["type"] in ("image", "audio"):
             result[name] = value
         else:
             result[name] = _input_value(field, value, from_form)
@@ -571,6 +583,515 @@ class ExtractScalar:
         raise ValueError(f"Unsupported scalar type {type(item).__name__}.")
 
 
+def _box_iou(a, b):
+    ix1 = max(a[0], b[0])
+    iy1 = max(a[1], b[1])
+    ix2 = min(a[2], b[2])
+    iy2 = min(a[3], b[3])
+    inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+    if inter <= 0.0:
+        return 0.0
+    area_a = max(0.0, a[2] - a[0]) * max(0.0, a[3] - a[1])
+    area_b = max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+    union = area_a + area_b - inter
+    return inter / union if union > 0.0 else 0.0
+
+
+def detect_boxes_from_tensor(
+    raw, labels, *, box_format="xyxy", score_threshold=0.25, iou_threshold=0.45,
+    max_detections=20, score_mode="auto",
+):
+    """Filter object detection tensors by confidence and run deterministic per-class NMS."""
+    arr = np.asarray(raw, dtype=np.float64)
+    if arr.ndim == 3 and arr.shape[0] == 1:
+        arr = arr[0]
+    elif arr.ndim != 2:
+        raise ValueError("DetectBoxes expects a 2D [N, M] or 3D [1, N, M] detection tensor.")
+    rows, cols = arr.shape
+    num_classes = len(labels)
+    if score_mode == "score_class":
+        if cols != 6:
+            raise ValueError("DetectBoxes score_class mode expects 6 columns [box(4), score, class_id].")
+        mode = "score_class"
+    elif score_mode == "class_scores":
+        if cols != 4 + num_classes:
+            raise ValueError(f"DetectBoxes class_scores mode expects {4 + num_classes} columns.")
+        mode = "class_scores"
+    else:
+        if num_classes != 2 and cols == 4 + num_classes:
+            mode = "class_scores"
+        elif cols == 6:
+            mode = "score_class"
+        elif cols == 4 + num_classes:
+            mode = "class_scores"
+        else:
+            raise ValueError(
+                f"DetectBoxes expected 6 columns or {4 + num_classes} class-score columns, got {cols}."
+            )
+
+    candidates = []
+    cand_order = 0
+    for r in range(rows):
+        row = arr[r]
+        if not np.all(np.isfinite(row)):
+            raise ValueError("Detection tensor contains non-finite values.")
+        b0, b1, b2, b3 = float(row[0]), float(row[1]), float(row[2]), float(row[3])
+        if box_format == "cxcywh":
+            x1, y1, x2, y2 = b0 - b2 * 0.5, b1 - b3 * 0.5, b0 + b2 * 0.5, b1 + b3 * 0.5
+        else:
+            x1, y1, x2, y2 = b0, b1, b2, b3
+        box = [x1, y1, x2, y2]
+        if mode == "score_class":
+            score = float(row[4])
+            if score < score_threshold:
+                continue
+            cid_raw = float(row[5])
+            cid = round(cid_raw)
+            if abs(cid_raw - cid) > 1e-3 or not 0 <= cid < num_classes:
+                raise ValueError(f"DetectBoxes class index {cid_raw} out of range for {num_classes} labels.")
+            candidates.append((score, cid, box, cand_order))
+            cand_order += 1
+        else:
+            for cid in range(num_classes):
+                score = float(row[4 + cid])
+                if score >= score_threshold:
+                    candidates.append((score, cid, box, cand_order))
+                    cand_order += 1
+
+    candidates.sort(key=lambda item: (-item[0], item[3]))
+    kept_by_class = {}
+    results = []
+    for score, cid, box, _ in candidates:
+        prior = kept_by_class.setdefault(cid, [])
+        if any(_box_iou(box, prev) > iou_threshold for prev in prior):
+            continue
+        prior.append(box)
+        results.append({
+            "label": labels[cid],
+            "score": float(score),
+            "box": [float(box[0]), float(box[1]), float(box[2]), float(box[3])],
+        })
+        if len(results) >= max_detections:
+            break
+    return results
+
+
+class DetectBoxes:
+    """Decode object detection tensors and run deterministic per-class NMS."""
+
+    def __init__(
+        self, input="detections", labels=(), *, output="boxes", box_format="xyxy",
+        score_threshold=0.25, iou_threshold=0.45, max_detections=20, score_mode="auto",
+        name="detect_boxes", label=None,
+    ):
+        check_key(input)
+        check_key(output)
+        check_key(name)
+        if not isinstance(labels, (list, tuple)) or not 1 <= len(labels) <= MAX_CLASSES:
+            raise PipelineError(f"DetectBoxes needs 1 to {MAX_CLASSES} class labels.")
+        if any(not _text(item, 160) for item in labels) or len(set(labels)) != len(labels):
+            raise PipelineError("DetectBoxes labels must be unique non-empty strings.")
+        if box_format not in BOX_FORMATS:
+            raise PipelineError("DetectBoxes box_format must be 'xyxy' or 'cxcywh'.")
+        if score_mode not in SCORE_MODES:
+            raise PipelineError("DetectBoxes score_mode must be 'auto', 'score_class', or 'class_scores'.")
+        if not finite_number(score_threshold) or not 0.0 <= score_threshold <= MAX_NUMBER:
+            raise PipelineError("DetectBoxes score_threshold must be nonnegative and finite.")
+        if not finite_number(iou_threshold) or not 0.0 < iou_threshold <= 1.0:
+            raise PipelineError("DetectBoxes iou_threshold must be between 0 and 1.")
+        if type(max_detections) is not int or not 1 <= max_detections <= MAX_DETECTIONS:
+            raise PipelineError(f"DetectBoxes max_detections must be between 1 and {MAX_DETECTIONS}.")
+        self.input = input
+        self.labels = tuple(labels)
+        self.output = output
+        self.box_format = box_format
+        self.score_threshold = float(score_threshold)
+        self.iou_threshold = float(iou_threshold)
+        self.max_detections = max_detections
+        self.score_mode = score_mode
+        self.name = name
+        self.label = label
+
+    def manifest(self):
+        entry = {
+            "kind": "detect_boxes",
+            "name": self.name,
+            "inputs": {"value": {"value": self.input}},
+            "outputs": [self.output],
+            "labels": list(self.labels),
+            "box_format": self.box_format,
+            "score_threshold": self.score_threshold,
+            "iou_threshold": self.iou_threshold,
+            "max_detections": self.max_detections,
+            "score_mode": self.score_mode,
+        }
+        if self.label is not None:
+            entry["display_name"] = self.label
+        return entry
+
+    def execute(self, values):
+        return detect_boxes_from_tensor(
+            values["value"], self.labels,
+            box_format=self.box_format,
+            score_threshold=self.score_threshold,
+            iou_threshold=self.iou_threshold,
+            max_detections=self.max_detections,
+            score_mode=self.score_mode,
+        )
+
+
+def _split_basic_tokens(text, mode):
+    if mode == "whitespace":
+        return text.split()
+    tokens = []
+    for chunk in text.split():
+        buf = []
+        for ch in chunk:
+            if ch in _ASCII_PUNCTUATION:
+                if buf:
+                    tokens.append("".join(buf))
+                    buf = []
+                tokens.append(ch)
+            else:
+                buf.append(ch)
+        if buf:
+            tokens.append("".join(buf))
+    return tokens
+
+
+def tokenize_text_array(
+    text, vocab, *, max_length=64, lowercase=True, mode="wordpiece",
+    unk_token="[UNK]", pad_id=0, cls_id=None, sep_id=None, dtype="int64",
+):
+    """Deterministically tokenize text into fixed-length [1, max_length] ID and mask arrays."""
+    if not isinstance(text, str):
+        raise ValueError("TextTokenize input must be text.")
+    cleaned = text.lower() if lowercase else text
+    unk_id = vocab[unk_token]
+    ids = []
+    for basic in _split_basic_tokens(cleaned, mode):
+        if mode == "whitespace":
+            ids.append(vocab.get(basic, unk_id))
+            continue
+        if len(basic) > 100:
+            ids.append(unk_id)
+            continue
+        start = 0
+        sub_ids = []
+        bad = False
+        while start < len(basic):
+            end = len(basic)
+            found = None
+            while start < end:
+                sub = basic[start:end] if start == 0 else "##" + basic[start:end]
+                if sub in vocab:
+                    found = vocab[sub]
+                    break
+                end -= 1
+            if found is None:
+                bad = True
+                break
+            sub_ids.append(found)
+            start = end
+        if bad:
+            ids.append(unk_id)
+        else:
+            ids.extend(sub_ids)
+
+    reserve = (1 if cls_id is not None else 0) + (1 if sep_id is not None else 0)
+    limit = max(0, max_length - reserve)
+    ids = ids[:limit]
+    seq = []
+    if cls_id is not None and len(seq) < max_length:
+        seq.append(cls_id)
+    seq.extend(ids[: max_length - len(seq) - (1 if sep_id is not None else 0)])
+    if sep_id is not None and len(seq) < max_length:
+        seq.append(sep_id)
+    real_len = len(seq)
+    while len(seq) < max_length:
+        seq.append(pad_id)
+    np_dtype = np.int64 if dtype == "int64" else np.int32
+    id_arr = np.asarray(seq, dtype=np_dtype).reshape(1, max_length)
+    mask_arr = np.asarray([1 if i < real_len else 0 for i in range(max_length)], dtype=np_dtype).reshape(1, max_length)
+    return id_arr, mask_arr
+
+
+def _normalize_vocab(vocab):
+    if isinstance(vocab, Mapping):
+        if not 1 <= len(vocab) <= MAX_VOCAB:
+            raise PipelineError(f"TextTokenize vocab must have 1 to {MAX_VOCAB} tokens.")
+        normalized = {}
+        for tok, idx in vocab.items():
+            if not isinstance(tok, str) or not tok or len(tok) > 128:
+                raise PipelineError("TextTokenize vocab keys must be non-empty strings (<= 128 chars).")
+            if type(idx) is not int or not 0 <= idx <= MAX_INTEGER:
+                raise PipelineError("TextTokenize vocab IDs must be non-negative 32-bit integers.")
+            normalized[tok] = idx
+        return normalized
+    if isinstance(vocab, (list, tuple)):
+        if not 1 <= len(vocab) <= MAX_VOCAB:
+            raise PipelineError(f"TextTokenize vocab must have 1 to {MAX_VOCAB} tokens.")
+        normalized = {}
+        for idx, tok in enumerate(vocab):
+            if not isinstance(tok, str) or not tok or len(tok) > 128 or tok in normalized:
+                raise PipelineError("TextTokenize vocab list must contain unique non-empty strings.")
+            normalized[tok] = idx
+        return normalized
+    raise PipelineError("TextTokenize vocab must be a mapping or token list.")
+
+
+class TextTokenize:
+    """Tokenize a text input into fixed-shape integer token IDs and optional attention mask."""
+
+    def __init__(
+        self, input="text", vocab=None, *, output="input_ids", mask_output=None,
+        max_length=64, lowercase=True, mode="wordpiece", unk_token="[UNK]",
+        pad_id=0, cls_id=None, sep_id=None, dtype="int64", name="text_tokenize", label=None,
+    ):
+        check_key(input)
+        check_key(output)
+        check_key(name)
+        if mask_output is not None:
+            check_key(mask_output)
+            if mask_output == output:
+                raise PipelineError("TextTokenize output and mask_output must differ.")
+        norm_vocab = _normalize_vocab(vocab)
+        if not isinstance(unk_token, str) or unk_token not in norm_vocab:
+            raise PipelineError("TextTokenize unk_token must exist in vocab.")
+        if type(max_length) is not int or not 1 <= max_length <= MAX_SEQ_LENGTH:
+            raise PipelineError(f"TextTokenize max_length must be between 1 and {MAX_SEQ_LENGTH}.")
+        if type(lowercase) is not bool:
+            raise PipelineError("TextTokenize lowercase must be True or False.")
+        if mode not in TOKENIZE_MODES:
+            raise PipelineError("TextTokenize mode must be 'wordpiece' or 'whitespace'.")
+        if dtype not in ("int64", "int32"):
+            raise PipelineError("TextTokenize dtype must be 'int64' or 'int32'.")
+        for label_id, val in (("pad_id", pad_id), ("cls_id", cls_id), ("sep_id", sep_id)):
+            if label_id != "pad_id" and val is None:
+                continue
+            if type(val) is not int or not 0 <= val <= MAX_INTEGER:
+                raise PipelineError(f"TextTokenize {label_id} must be a non-negative 32-bit integer.")
+        self.input = input
+        self.vocab = norm_vocab
+        self.output = output
+        self.mask_output = mask_output
+        self.max_length = max_length
+        self.lowercase = lowercase
+        self.mode = mode
+        self.unk_token = unk_token
+        self.pad_id = pad_id
+        self.cls_id = cls_id
+        self.sep_id = sep_id
+        self.dtype = dtype
+        self.name = name
+        self.label = label
+
+    def output_shape(self):
+        return [1, self.max_length]
+
+    def manifest(self):
+        outputs = [self.output] if self.mask_output is None else [self.output, self.mask_output]
+        entry = {
+            "kind": "text_tokenize",
+            "name": self.name,
+            "inputs": {"text": {"value": self.input}},
+            "outputs": outputs,
+            "vocab": dict(self.vocab),
+            "max_length": self.max_length,
+            "lowercase": self.lowercase,
+            "mode": self.mode,
+            "unk_token": self.unk_token,
+            "pad_id": self.pad_id,
+            "dtype": self.dtype,
+        }
+        if self.cls_id is not None:
+            entry["cls_id"] = self.cls_id
+        if self.sep_id is not None:
+            entry["sep_id"] = self.sep_id
+        if self.label is not None:
+            entry["display_name"] = self.label
+        return entry
+
+    def execute(self, values):
+        ids, mask = tokenize_text_array(
+            values["text"], self.vocab,
+            max_length=self.max_length, lowercase=self.lowercase, mode=self.mode,
+            unk_token=self.unk_token, pad_id=self.pad_id, cls_id=self.cls_id,
+            sep_id=self.sep_id, dtype=self.dtype,
+        )
+        if self.mask_output is None:
+            return ids
+        return {self.output: ids, self.mask_output: mask}
+
+
+def decode_wav_pcm16(wav_bytes, target_sample_rate, max_samples):
+    """Decode an uncompressed PCM16 WAV buffer into mono float32 samples padded/cropped to max_samples."""
+    if len(wav_bytes) < 12 or wav_bytes[:4] != b"RIFF" or wav_bytes[8:12] != b"WAVE":
+        raise ValueError("Audio must be an uncompressed RIFF/WAVE file.")
+    offset = 12
+    fmt_info = None
+    data_chunk = None
+    while offset + 8 <= len(wav_bytes):
+        chunk_id = wav_bytes[offset:offset + 4]
+        chunk_size = struct.unpack_from("<I", wav_bytes, offset + 4)[0]
+        body_start = offset + 8
+        body_end = min(len(wav_bytes), body_start + chunk_size)
+        if chunk_id == b"fmt " and chunk_size >= 16 and body_start + 16 <= body_end:
+            audio_fmt, channels, src_rate, _, _, bits = struct.unpack_from("<HHIIHH", wav_bytes, body_start)
+            fmt_info = (audio_fmt, channels, src_rate, bits)
+        elif chunk_id == b"data":
+            data_chunk = wav_bytes[body_start:body_end]
+        offset = body_start + chunk_size + (chunk_size & 1)
+    if fmt_info is None or data_chunk is None:
+        raise ValueError("WAV file is missing fmt or data chunk.")
+    audio_fmt, channels, src_rate, bits = fmt_info
+    if audio_fmt != 1 or bits != 16 or channels < 1 or src_rate < 1:
+        raise ValueError("Only 16-bit PCM WAV audio is supported.")
+    frame_bytes = channels * 2
+    n_frames = len(data_chunk) // frame_bytes
+    if n_frames <= 0:
+        raise ValueError("WAV file contains no audio samples.")
+    pcm = np.frombuffer(data_chunk[: n_frames * frame_bytes], dtype="<i2").reshape(n_frames, channels)
+    mono = pcm.astype(np.float64).mean(axis=1) / 32768.0
+    if src_rate != target_sample_rate:
+        ratio = src_rate / float(target_sample_rate)
+        out_len = min(max_samples, max(1, int(round(n_frames * target_sample_rate / float(src_rate)))))
+        resampled = np.zeros(max_samples, dtype=np.float32)
+        for i in range(out_len):
+            pos = i * ratio
+            i0 = min(int(math.floor(pos)), n_frames - 1)
+            i1 = min(i0 + 1, n_frames - 1)
+            frac = pos - i0
+            resampled[i] = np.float32(mono[i0] * (1.0 - frac) + mono[i1] * frac)
+        return resampled
+    out = np.zeros(max_samples, dtype=np.float32)
+    take = min(n_frames, max_samples)
+    out[:take] = mono[:take].astype(np.float32)
+    return out
+
+
+def _mel_filterbank(sample_rate, frame_length, n_mels):
+    n_bins = frame_length // 2 + 1
+    mel_min = 0.0
+    mel_max = 2595.0 * math.log10(1.0 + (sample_rate * 0.5) / 700.0)
+    mel_points = [mel_min + (mel_max - mel_min) * i / (n_mels + 1) for i in range(n_mels + 2)]
+    hz_points = [700.0 * (10.0 ** (m / 2595.0) - 1.0) for m in mel_points]
+    bin_freqs = [k * (sample_rate / float(frame_length)) for k in range(n_bins)]
+    fb = np.zeros((n_bins, n_mels), dtype=np.float64)
+    for m in range(n_mels):
+        f_left, f_center, f_right = hz_points[m], hz_points[m + 1], hz_points[m + 2]
+        for k, f in enumerate(bin_freqs):
+            if f_left < f <= f_center and f_center > f_left:
+                fb[k, m] = (f - f_left) / (f_center - f_left)
+            elif f_center < f < f_right and f_right > f_center:
+                fb[k, m] = (f_right - f) / (f_right - f_center)
+    return fb
+
+
+def preprocess_audio_bytes(
+    wav_bytes, *, sample_rate=16000, max_samples=16000, frame_length=256, frame_step=128,
+    n_mels=32, log_offset=1e-6, layout="NTC",
+):
+    """Compute a deterministic STFT magnitude or log-mel spectrogram tensor from PCM16 WAV bytes."""
+    samples = decode_wav_pcm16(wav_bytes, sample_rate, max_samples)
+    num_frames = 1 + (max_samples - frame_length) // frame_step
+    window = np.asarray(
+        [0.5 * (1.0 - math.cos(2.0 * math.pi * n / frame_length)) for n in range(frame_length)],
+        dtype=np.float64,
+    )
+    frames = np.stack(
+        [samples[i * frame_step : i * frame_step + frame_length].astype(np.float64) * window for i in range(num_frames)],
+        axis=0,
+    )
+    mag = np.abs(np.fft.rfft(frames, axis=1))
+    if n_mels is not None:
+        spec = mag @ _mel_filterbank(sample_rate, frame_length, n_mels)
+    else:
+        spec = mag
+    if log_offset is not None:
+        spec = np.log(spec + log_offset)
+    arr = spec.astype(np.float32)[np.newaxis, ...]
+    if layout == "NHWC":
+        arr = arr[..., np.newaxis]
+    return np.ascontiguousarray(arr)
+
+
+class AudioPreprocess:
+    """Decode PCM16 WAV audio into a deterministic spectrogram or log-mel tensor."""
+
+    def __init__(
+        self, input="audio", output="spectrogram", *, sample_rate=16000, max_samples=16000,
+        frame_length=256, frame_step=128, n_mels=32, log_offset=1e-6, layout="NTC",
+        name="audio_preprocess", label=None,
+    ):
+        check_key(input)
+        check_key(output)
+        check_key(name)
+        if type(sample_rate) is not int or not 4000 <= sample_rate <= 48000:
+            raise PipelineError("AudioPreprocess sample_rate must be an integer between 4000 and 48000.")
+        if (type(frame_length) is not int or not 16 <= frame_length <= 2048
+                or (frame_length & (frame_length - 1)) != 0):
+            raise PipelineError("AudioPreprocess frame_length must be a power of 2 between 16 and 2048.")
+        if type(frame_step) is not int or frame_step < 1:
+            raise PipelineError("AudioPreprocess frame_step must be a positive integer.")
+        if type(max_samples) is not int or not frame_length <= max_samples <= MAX_AUDIO_SAMPLES:
+            raise PipelineError(
+                f"AudioPreprocess max_samples must be between frame_length ({frame_length}) and {MAX_AUDIO_SAMPLES}."
+            )
+        if n_mels is not None and (type(n_mels) is not int or not 8 <= n_mels <= 128):
+            raise PipelineError("AudioPreprocess n_mels must be None or between 8 and 128.")
+        if log_offset is not None and (not finite_number(log_offset) or log_offset <= 0):
+            raise PipelineError("AudioPreprocess log_offset must be None or positive finite.")
+        if layout not in AUDIO_LAYOUTS:
+            raise PipelineError("AudioPreprocess layout must be 'NTC' or 'NHWC'.")
+        self.input = input
+        self.output = output
+        self.sample_rate = sample_rate
+        self.max_samples = max_samples
+        self.frame_length = frame_length
+        self.frame_step = frame_step
+        self.n_mels = n_mels
+        self.log_offset = float(log_offset) if log_offset is not None else None
+        self.layout = layout
+        self.name = name
+        self.label = label
+
+    def output_shape(self):
+        frames = 1 + (self.max_samples - self.frame_length) // self.frame_step
+        bins = self.n_mels if self.n_mels is not None else (self.frame_length // 2 + 1)
+        return [1, frames, bins, 1] if self.layout == "NHWC" else [1, frames, bins]
+
+    def manifest(self):
+        entry = {
+            "kind": "audio_preprocess",
+            "name": self.name,
+            "inputs": {"audio": {"value": self.input}},
+            "outputs": [self.output],
+            "sample_rate": self.sample_rate,
+            "max_samples": self.max_samples,
+            "frame_length": self.frame_length,
+            "frame_step": self.frame_step,
+            "layout": self.layout,
+        }
+        if self.n_mels is not None:
+            entry["n_mels"] = self.n_mels
+        if self.log_offset is not None:
+            entry["log_offset"] = self.log_offset
+        if self.label is not None:
+            entry["display_name"] = self.label
+        return entry
+
+    def execute(self, values):
+        raw = Path(values["audio"]).read_bytes()
+        if len(raw) > MAX_AUDIO_BYTES:
+            raise ValueError("Choose a WAV file of 32 MiB or less.")
+        return preprocess_audio_bytes(
+            raw, sample_rate=self.sample_rate, max_samples=self.max_samples,
+            frame_length=self.frame_length, frame_step=self.frame_step,
+            n_mels=self.n_mels, log_offset=self.log_offset, layout=self.layout,
+        )
+
+
 def _check_fields(items, output=False):
     if not isinstance(items, list) or not 1 <= len(items) <= MAX_FIELDS:
         raise ValueError(f"Declare 1 to {MAX_FIELDS} {'output' if output else 'input'} fields.")
@@ -589,10 +1110,10 @@ def _check_fields(items, output=False):
                 or field["name"] in found):
             raise ValueError("Use unique field IDs and valid display labels, units, and descriptions.")
         if output:
-            if kind not in ("label", "score", "scores", "text", "json"):
+            if kind not in ("label", "score", "scores", "boxes", "text", "json"):
                 raise ValueError("Unsupported output view.")
         else:
-            if type(field.get("required")) is not bool or kind not in ("image", "integer", "number", "choice", "toggle", "text"):
+            if type(field.get("required")) is not bool or kind not in ("image", "audio", "integer", "number", "choice", "toggle", "text"):
                 raise ValueError("Unsupported input control type.")
             if kind == "image":
                 formats = field.get("formats", [])
@@ -600,6 +1121,11 @@ def _check_fields(items, output=False):
                         or not 1 <= len(formats) <= 2 or any(fmt not in ("jpeg", "png") for fmt in formats)
                         or field.get("orientation") not in ("preserve", "exif") or "default" in field):
                     raise ValueError("Image inputs require JPEG/PNG formats and preserve/exif orientation.")
+            elif kind == "audio":
+                formats = field.get("formats", [])
+                if (field.get("required") is not True or not isinstance(formats, list)
+                        or formats != ["wav"] or "default" in field):
+                    raise ValueError("Audio inputs require WAV format.")
             elif kind == "choice":
                 choices = field.get("choices")
                 if (not isinstance(choices, list) or not choices or any(not isinstance(c, str) for c in choices)
@@ -657,8 +1183,10 @@ def validate_native_manifest(manifest, *, inventory=None):
     if not isinstance(steps, list) or not 1 <= len(steps) <= MAX_STEPS:
         raise ValueError(f"Use an ordered sequence of 1 to {MAX_STEPS} steps.")
     model_steps = [step for step in steps if step.get("kind") in ("litert", "onnx")]
-    if len(model_steps) != 1:
-        raise ValueError("Declare exactly one LiteRT or ONNX model step per native pipeline.")
+    if not model_steps:
+        raise ValueError("Declare at least one LiteRT or ONNX model step per native pipeline.")
+    if len({step.get("kind") for step in model_steps}) != 1:
+        raise ValueError("Use either LiteRT (.tflite) or ONNX (.onnx) model steps per pipeline, not both.")
 
     for step in steps:
         if not isinstance(step, dict):
@@ -734,6 +1262,52 @@ def validate_native_manifest(manifest, *, inventory=None):
         elif kind == "extract_scalar":
             if list(bindings.keys()) != ["value"] or len(produced) != 1 or type(step.get("index")) is not int or step["index"] < 0:
                 raise ValueError("Invalid extract_scalar configuration.")
+        elif kind == "detect_boxes":
+            labels = step.get("labels")
+            if (list(bindings.keys()) != ["value"] or len(produced) != 1
+                    or not isinstance(labels, list) or not 1 <= len(labels) <= MAX_CLASSES
+                    or any(not _text(lbl, 160) for lbl in labels) or len(set(labels)) != len(labels)
+                    or step.get("box_format") not in BOX_FORMATS
+                    or step.get("score_mode") not in SCORE_MODES
+                    or not _number(step.get("score_threshold")) or step["score_threshold"] < 0
+                    or not _number(step.get("iou_threshold")) or not 0.0 < step["iou_threshold"] <= 1.0
+                    or type(step.get("max_detections")) is not int
+                    or not 1 <= step["max_detections"] <= MAX_DETECTIONS):
+                raise ValueError("Invalid detect_boxes configuration.")
+        elif kind == "text_tokenize":
+            vocab = step.get("vocab")
+            unk = step.get("unk_token")
+            if (list(bindings.keys()) != ["text"] or inputs.get(bindings["text"]["value"]) != "text"
+                    or not 1 <= len(produced) <= 2
+                    or not isinstance(vocab, dict) or not 1 <= len(vocab) <= MAX_VOCAB
+                    or any(not isinstance(k, str) or not k or len(k) > 128 or type(v) is not int or not 0 <= v <= MAX_INTEGER
+                           for k, v in vocab.items())
+                    or not isinstance(unk, str) or unk not in vocab
+                    or type(step.get("max_length")) is not int or not 1 <= step["max_length"] <= MAX_SEQ_LENGTH
+                    or type(step.get("lowercase")) is not bool
+                    or step.get("mode") not in TOKENIZE_MODES
+                    or step.get("dtype") not in ("int64", "int32")
+                    or type(step.get("pad_id")) is not int or not 0 <= step["pad_id"] <= MAX_INTEGER
+                    or ("cls_id" in step and (type(step["cls_id"]) is not int or not 0 <= step["cls_id"] <= MAX_INTEGER))
+                    or ("sep_id" in step and (type(step["sep_id"]) is not int or not 0 <= step["sep_id"] <= MAX_INTEGER))):
+                raise ValueError("Invalid text_tokenize configuration.")
+        elif kind == "audio_preprocess":
+            fl = step.get("frame_length")
+            fs = step.get("frame_step")
+            sr = step.get("sample_rate")
+            ms = step.get("max_samples")
+            nm = step.get("n_mels")
+            lo = step.get("log_offset")
+            if (list(bindings.keys()) != ["audio"] or len(produced) != 1
+                    or inputs.get(bindings["audio"]["value"]) != "audio"
+                    or type(sr) is not int or not 4000 <= sr <= 48000
+                    or type(fl) is not int or not 16 <= fl <= 2048 or (fl & (fl - 1)) != 0
+                    or type(fs) is not int or fs < 1
+                    or type(ms) is not int or not fl <= ms <= MAX_AUDIO_SAMPLES
+                    or (nm is not None and (type(nm) is not int or not 8 <= nm <= 128))
+                    or (lo is not None and (not _number(lo) or lo <= 0))
+                    or step.get("layout") not in AUDIO_LAYOUTS):
+                raise ValueError("Invalid audio_preprocess configuration.")
         elif kind in ("litert", "onnx"):
             model_path = step.get("model")
             if not isinstance(model_path, str) or model_path not in file_paths:
@@ -765,9 +1339,9 @@ def validate_native_manifest(manifest, *, inventory=None):
         seen_names.add(ename)
         for fname, fkind in inputs.items():
             val = einputs[fname]
-            if fkind == "image":
+            if fkind in ("image", "audio"):
                 if not isinstance(val, dict) or set(val) != {"asset"} or val["asset"] not in file_paths:
-                    raise ValueError("Example image asset is missing from the bundle.")
+                    raise ValueError(f"Example {fkind} asset is missing from the bundle.")
             else:
                 field_obj = next(item for item in manifest["inputs"] if item["name"] == fname)
                 _input_value(field_obj, val)
@@ -782,3 +1356,12 @@ def validate_native_manifest(manifest, *, inventory=None):
                     raise ValueError(f"Expected output '{out_name}' must be a finite number.")
                 elif view == "scores" and (not isinstance(val, list) or not all(_number(x) for x in val)):
                     raise ValueError(f"Expected output '{out_name}' must be a list of finite numbers.")
+                elif view == "boxes":
+                    if (not isinstance(val, list) or any(
+                        not isinstance(item, dict) or not isinstance(item.get("label"), str)
+                        or not _number(item.get("score"))
+                        or not isinstance(item.get("box"), list) or len(item["box"]) != 4
+                        or any(not _number(c) for c in item["box"])
+                        for item in val
+                    )):
+                        raise ValueError(f"Expected output '{out_name}' must be a list of detection boxes.")

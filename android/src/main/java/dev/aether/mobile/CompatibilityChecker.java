@@ -19,6 +19,10 @@ final class CompatibilityChecker {
     static final int MAX_EXAMPLES = 16;
     static final int MAX_IMAGE_DIM = 4096;
     static final int MAX_IMAGE_PIXELS = 12_000_000;
+    static final int MAX_VOCAB = 8192;
+    static final int MAX_SEQ_LENGTH = 512;
+    static final int MAX_AUDIO_SAMPLES = 480_000;
+    static final int MAX_DETECTIONS = 200;
     static final double MAX_NUMBER = 1e12;
     private static final Pattern REQ_PATTERN = Pattern.compile("^([A-Za-z0-9][A-Za-z0-9._-]*)\\s*(.*)$");
     private static final Pattern SPEC_PATTERN = Pattern.compile("^(<=|>=|!=|==|<|>)\\s*([0-9]+(?:\\.[0-9]+)*)$");
@@ -250,8 +254,12 @@ final class CompatibilityChecker {
 
             if ("image_preprocess".equals(kind)) {
                 validateImagePreprocess(step, bindings, produced, inputKinds, tensorShapes, tensorDtypes);
+            } else if ("audio_preprocess".equals(kind)) {
+                validateAudioPreprocess(step, bindings, produced, inputKinds, tensorShapes, tensorDtypes);
             } else if ("tabular_features".equals(kind)) {
                 validateTabularFeatures(step, bindings, produced, tensorShapes, tensorDtypes);
+            } else if ("text_tokenize".equals(kind)) {
+                validateTextTokenize(step, bindings, produced, inputKinds, tensorShapes, tensorDtypes);
             } else if ("affine_values".equals(kind)) {
                 validateAffineValues(step, bindings, produced);
             } else if ("math_transform".equals(kind)) {
@@ -260,6 +268,8 @@ final class CompatibilityChecker {
                 validateOneHotEncode(step, bindings, produced);
             } else if ("classify".equals(kind)) {
                 validateClassify(step, bindings, produced);
+            } else if ("detect_boxes".equals(kind)) {
+                validateDetectBoxes(step, bindings, produced);
             } else if ("extract_scalar".equals(kind)) {
                 if (!bindings.keySet().equals(Set.of("value")) || produced.size() != 1
                         || !(step.get("index") instanceof Long) || (Long) step.get("index") < 0) {
@@ -302,6 +312,18 @@ final class CompatibilityChecker {
                         }
                     }
                 }
+                for (int s = 0; s < outSpecs.size(); s++) {
+                    Map<String, Object> spec = asMap(outSpecs.get(s));
+                    String outVar = str(produced.get(s));
+                    List<Object> specShape = list(spec, "shape");
+                    int[] recordedShape = new int[specShape.size()];
+                    for (int d = 0; d < specShape.size(); d++) {
+                        Object dim = specShape.get(d);
+                        recordedShape[d] = dim instanceof Long ? ((Long) dim).intValue() : -1;
+                    }
+                    tensorShapes.put(outVar, recordedShape);
+                    tensorDtypes.put(outVar, str(spec.get("dtype")));
+                }
                 Map<String, Object> modelPlan = new HashMap<>();
                 modelPlan.put("step", (long) (i + 1));
                 modelPlan.put("format", fmt);
@@ -313,8 +335,8 @@ final class CompatibilityChecker {
                 knownValues.add((String) outObj);
             }
         }
-        if (modelCount != 1 || !knownValues.containsAll(outputViews.keySet())) {
-            throw fail("adapter.validation_failed", "Pipeline must include one model and produce all declared outputs.");
+        if (modelCount < 1 || !knownValues.containsAll(outputViews.keySet())) {
+            throw fail("adapter.validation_failed", "Pipeline must include at least one model and produce all declared outputs.");
         }
 
         // Validate capabilities against contract & compatibility plan.
@@ -364,10 +386,10 @@ final class CompatibilityChecker {
                 }
                 for (Map.Entry<String, String> inEntry : inputKinds.entrySet()) {
                     Object val = exIn.get(inEntry.getKey());
-                    if ("image".equals(inEntry.getValue())) {
+                    if ("image".equals(inEntry.getValue()) || "audio".equals(inEntry.getValue())) {
                         Map<String, Object> asset = asMap(val);
                         if (asset == null || !asset.keySet().equals(Set.of("asset")) || !filePaths.contains(asset.get("asset"))) {
-                            throw fail("adapter.validation_failed", "Example image asset missing.");
+                            throw fail("adapter.validation_failed", "Example " + inEntry.getValue() + " asset missing.");
                         }
                     }
                 }
@@ -464,6 +486,12 @@ final class CompatibilityChecker {
                 if (!"jpeg".equals(fmt) && !"png".equals(fmt)) {
                     throw fail("bundle.invalid_metadata", "Unsupported image format: " + fmt);
                 }
+            }
+        } else if ("audio".equals(kind)) {
+            List<Object> formats = list(field, "formats");
+            if (!Boolean.TRUE.equals(field.get("required")) || formats == null || formats.size() != 1
+                    || !"wav".equals(formats.get(0))) {
+                throw fail("bundle.invalid_metadata", "Invalid audio input field.");
             }
         } else if ("choice".equals(kind)) {
             List<Object> choices = list(field, "choices");
@@ -606,6 +634,119 @@ final class CompatibilityChecker {
                 throw fail("adapter.validation_failed", "Classify labels must be unique non-empty strings.");
             }
         }
+    }
+
+    private static void validateDetectBoxes(Map<String, Object> step, Map<String, Object> bindings, List<Object> produced)
+            throws IOException {
+        List<Object> labels = list(step, "labels");
+        String boxFormat = str(step.get("box_format"));
+        String scoreMode = str(step.get("score_mode"));
+        Object maxDet = step.get("max_detections");
+        if (!bindings.keySet().equals(Set.of("value")) || produced.size() != 1
+                || labels == null || labels.isEmpty() || labels.size() > MAX_CLASSES
+                || (!"xyxy".equals(boxFormat) && !"cxcywh".equals(boxFormat))
+                || (!"auto".equals(scoreMode) && !"score_class".equals(scoreMode) && !"class_scores".equals(scoreMode))
+                || !isBoundedNumber(step.get("score_threshold")) || doubleVal(step.get("score_threshold")) < 0
+                || !isBoundedNumber(step.get("iou_threshold"))
+                || doubleVal(step.get("iou_threshold")) <= 0.0 || doubleVal(step.get("iou_threshold")) > 1.0
+                || !(maxDet instanceof Long) || (Long) maxDet < 1 || (Long) maxDet > MAX_DETECTIONS) {
+            throw fail("adapter.validation_failed", "Invalid detect_boxes configuration.");
+        }
+        Set<String> seen = new HashSet<>();
+        for (Object lbl : labels) {
+            if (!isText(lbl, 160) || !seen.add((String) lbl)) {
+                throw fail("adapter.validation_failed", "DetectBoxes labels must be unique non-empty strings.");
+            }
+        }
+    }
+
+    private static void validateTextTokenize(Map<String, Object> step, Map<String, Object> bindings, List<Object> produced,
+            Map<String, String> inputKinds, Map<String, int[]> shapes, Map<String, String> dtypes) throws IOException {
+        if (!bindings.keySet().equals(Set.of("text")) || produced.size() < 1 || produced.size() > 2) {
+            throw fail("adapter.validation_failed", "Invalid text_tokenize bindings.");
+        }
+        String src = str(asMap(bindings.get("text")).get("value"));
+        if (!"text".equals(inputKinds.get(src))) {
+            throw fail("adapter.validation_failed", "text_tokenize must consume a text input.");
+        }
+        Map<String, Object> vocab = optMap(step, "vocab");
+        String unk = str(step.get("unk_token"));
+        String mode = str(step.get("mode"));
+        String dtype = str(step.get("dtype"));
+        Object maxLenObj = step.get("max_length");
+        Object padObj = step.get("pad_id");
+        if (vocab == null || vocab.isEmpty() || vocab.size() > MAX_VOCAB || !vocab.containsKey(unk)
+                || !(maxLenObj instanceof Long) || (Long) maxLenObj < 1 || (Long) maxLenObj > MAX_SEQ_LENGTH
+                || !(step.get("lowercase") instanceof Boolean)
+                || (!"wordpiece".equals(mode) && !"whitespace".equals(mode))
+                || (!"int64".equals(dtype) && !"int32".equals(dtype))
+                || !(padObj instanceof Long) || (Long) padObj < 0 || (Long) padObj > Integer.MAX_VALUE) {
+            throw fail("adapter.validation_failed", "Invalid text_tokenize configuration.");
+        }
+        for (Map.Entry<String, Object> e : vocab.entrySet()) {
+            if (e.getKey().isEmpty() || e.getKey().length() > 128
+                    || !(e.getValue() instanceof Long) || (Long) e.getValue() < 0 || (Long) e.getValue() > Integer.MAX_VALUE) {
+                throw fail("adapter.validation_failed", "Invalid text_tokenize vocab entry.");
+            }
+        }
+        if (step.containsKey("cls_id") && (!(step.get("cls_id") instanceof Long) || (Long) step.get("cls_id") < 0)) {
+            throw fail("adapter.validation_failed", "Invalid text_tokenize cls_id.");
+        }
+        if (step.containsKey("sep_id") && (!(step.get("sep_id") instanceof Long) || (Long) step.get("sep_id") < 0)) {
+            throw fail("adapter.validation_failed", "Invalid text_tokenize sep_id.");
+        }
+        int maxLen = ((Long) maxLenObj).intValue();
+        for (Object outObj : produced) {
+            String outName = str(outObj);
+            shapes.put(outName, new int[] {1, maxLen});
+            dtypes.put(outName, dtype);
+        }
+    }
+
+    private static void validateAudioPreprocess(Map<String, Object> step, Map<String, Object> bindings, List<Object> produced,
+            Map<String, String> inputKinds, Map<String, int[]> shapes, Map<String, String> dtypes) throws IOException {
+        if (!bindings.keySet().equals(Set.of("audio")) || produced.size() != 1) {
+            throw fail("adapter.validation_failed", "Invalid audio_preprocess bindings.");
+        }
+        String src = str(asMap(bindings.get("audio")).get("value"));
+        if (!"audio".equals(inputKinds.get(src))) {
+            throw fail("adapter.validation_failed", "audio_preprocess must consume an audio input.");
+        }
+        Object srObj = step.get("sample_rate");
+        Object msObj = step.get("max_samples");
+        Object flObj = step.get("frame_length");
+        Object fsObj = step.get("frame_step");
+        String layout = str(step.get("layout"));
+        if (!(srObj instanceof Long) || (Long) srObj < 4000 || (Long) srObj > 48000
+                || !(flObj instanceof Long) || (Long) flObj < 16 || (Long) flObj > 2048
+                || (((Long) flObj & ((Long) flObj - 1)) != 0)
+                || !(fsObj instanceof Long) || (Long) fsObj < 1
+                || !(msObj instanceof Long) || (Long) msObj < (Long) flObj || (Long) msObj > MAX_AUDIO_SAMPLES
+                || (!"NTC".equals(layout) && !"NHWC".equals(layout))) {
+            throw fail("adapter.validation_failed", "Invalid audio_preprocess configuration.");
+        }
+        int sr = ((Long) srObj).intValue();
+        int maxSamples = ((Long) msObj).intValue();
+        int frameLen = ((Long) flObj).intValue();
+        int frameStep = ((Long) fsObj).intValue();
+        int bins = frameLen / 2 + 1;
+        if (step.containsKey("n_mels") && step.get("n_mels") != null) {
+            Object nmObj = step.get("n_mels");
+            if (!(nmObj instanceof Long) || (Long) nmObj < 8 || (Long) nmObj > 128) {
+                throw fail("adapter.validation_failed", "Invalid audio_preprocess n_mels.");
+            }
+            bins = ((Long) nmObj).intValue();
+        }
+        if (step.containsKey("log_offset") && step.get("log_offset") != null) {
+            if (!isBoundedNumber(step.get("log_offset")) || doubleVal(step.get("log_offset")) <= 0) {
+                throw fail("adapter.validation_failed", "Invalid audio_preprocess log_offset.");
+            }
+        }
+        if (sr <= 0) throw fail("adapter.validation_failed", "Invalid audio sample rate.");
+        int frames = 1 + (maxSamples - frameLen) / frameStep;
+        String out = str(produced.get(0));
+        shapes.put(out, "NHWC".equals(layout) ? new int[] {1, frames, bins, 1} : new int[] {1, frames, bins});
+        dtypes.put(out, "float32");
     }
 
     private static void validateTensorSpecs(List<Object> specs, List<Object> allowedDtypes) throws IOException {
