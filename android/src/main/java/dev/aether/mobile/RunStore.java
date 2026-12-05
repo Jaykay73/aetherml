@@ -5,7 +5,6 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
-import android.os.Build;
 import android.os.SystemClock;
 import java.io.IOException;
 import java.text.DateFormat;
@@ -178,9 +177,7 @@ final class RunStore extends SQLiteOpenHelper {
         Record finish(Context context, Project project, JSONObject outputs, String error) throws JSONException, IOException {
             JSONObject identity = new JSONObject().put("id", project.id).put("name", project.name)
                     .put("version", project.version).put("content_sha256", project.contentFingerprint());
-            JSONObject device = new JSONObject().put("manufacturer", Build.MANUFACTURER).put("model", Build.MODEL)
-                    .put("android_version", Build.VERSION.RELEASE).put("android_api", Build.VERSION.SDK_INT)
-                    .put("abi", Build.SUPPORTED_ABIS[0]).put("app_version", BuildConfig.VERSION_NAME);
+            JSONObject device = DeviceSpecs.collect(context);
             JSONObject failure = error == null ? null : new JSONObject().put("message", error)
                     .put("code", failedStep != null ? "step.failed" : timing.totalMs == null ? "input.invalid" : "pipeline.failed")
                     .put("step_id", failedStep).put("stage", stage);
@@ -235,6 +232,10 @@ final class RunStore extends SQLiteOpenHelper {
         String date() {
             return DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM)
                     .format(new Date(json.optLong("started_at_epoch_ms")));
+        }
+
+        String deviceLine() {
+            return DeviceSpecs.formatFromJson(json.optJSONObject("device"));
         }
 
         String title() {

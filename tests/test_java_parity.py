@@ -60,12 +60,14 @@ class JavaParityTests(unittest.TestCase):
                 android_src / "main/java/dev/aether/mobile/StrictJson.java",
                 android_src / "main/java/dev/aether/mobile/CanonicalJson.java",
                 android_src / "main/java/dev/aether/mobile/CompatibilityChecker.java",
+                android_src / "main/java/dev/aether/mobile/DeviceSpecFormat.java",
                 android_src / "main/java/dev/aether/mobile/TensorValue.java",
                 android_src / "main/java/dev/aether/mobile/NativeOps.java",
                 android_src / "main/java/dev/aether/mobile/NumericText.java",
                 android_src / "main/java/dev/aether/mobile/ProjectActivation.java",
                 android_src / "main/java/dev/aether/mobile/RunTiming.java",
                 android_src / "test/java/dev/aether/mobile/StrictJsonAndContractTest.java",
+                android_src / "test/java/dev/aether/mobile/DeviceSpecFormatTest.java",
                 android_src / "test/java/dev/aether/mobile/NativeOpsParityTest.java",
                 android_src / "test/java/dev/aether/mobile/NumericTextTest.java",
                 android_src / "test/java/dev/aether/mobile/ProjectActivationTest.java",
@@ -207,6 +209,7 @@ class JavaParityTests(unittest.TestCase):
             subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.StrictJsonAndContractTest", str(work)], check=True)
             subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.NativeOpsParityTest", str(work)], check=True)
             subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.NumericTextTest"], check=True)
+            subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.DeviceSpecFormatTest"], check=True)
             subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.RunTimingTest"], check=True)
             act_dir = work / "activation"
             act_dir.mkdir()

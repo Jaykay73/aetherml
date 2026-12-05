@@ -208,6 +208,12 @@ public final class MainActivity extends Activity {
     private void render(String message) {
         LinearLayout page = page(HOME);
         page.addView(text("AetherML", 36, INK, true));
+        String hardwareSpec = DeviceSpecs.homeSummary(this);
+        if (!hardwareSpec.isEmpty()) {
+            TextView specLine = text(hardwareSpec, 13, MUTED, false);
+            specLine.setPadding(0, dp(2), 0, dp(6));
+            page.addView(specLine);
+        }
         LinearLayout shortcuts = new LinearLayout(this);
         shortcuts.setOrientation(LinearLayout.HORIZONTAL);
         page.addView(shortcuts);
@@ -766,6 +772,10 @@ public final class MainActivity extends Activity {
             detail.addView(text("Bundle SHA-256 " + fingerprint, 13, MUTED, false));
         }
         detail.addView(text(record.date(), 14, MUTED, false));
+        String deviceLine = record.deviceLine();
+        if (!deviceLine.isEmpty()) {
+            detail.addView(text(deviceLine, 14, MUTED, false));
+        }
         detail.addView(text(record.summary(), 18, INK, false));
         button(detail, "Save result as JSON", true, () -> chooseExportLocation(record));
         button(detail, "Delete run", false, () -> confirmDeleteRun(record));
