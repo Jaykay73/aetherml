@@ -25,6 +25,27 @@ android {
         ndk { abiFilters(*compatibility.platform.abis) }
     }
 
+    signingConfigs {
+        release {
+            def ksPath = System.getenv("AETHER_KEYSTORE_PATH")
+            if (ksPath) {
+                storeFile file(ksPath)
+                storePassword System.getenv("AETHER_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("AETHER_KEY_ALIAS")
+                keyPassword System.getenv("AETHER_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv("AETHER_KEYSTORE_PATH")) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
