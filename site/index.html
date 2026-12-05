@@ -3,84 +3,562 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AetherML — Offline Mobile ML Testing</title>
-  <style>
-    :root {
-      --bg: #f2f5fb;
-      --card: #ffffff;
-      --ink: #172239;
-      --muted: #4c5d76;
-      --accent: #174ca4;
-      --accent-ink: #ffffff;
-      --border: #d9e1ef;
-      --code-bg: #eef2fa;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--ink);
-      line-height: 1.55;
-      padding: 24px 16px 48px;
-    }
-    .wrap { max-width: 720px; margin: 0 auto; }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 24px;
-      margin-bottom: 16px;
-    }
-    h1 { margin: 0 0 8px; font-size: 32px; letter-spacing: -0.02em; }
-    h2 { margin: 0 0 12px; font-size: 20px; }
-    p { margin: 0 0 14px; color: var(--muted); }
-    .cta {
-      display: inline-block;
-      background: var(--accent);
-      color: var(--accent-ink);
-      text-decoration: none;
-      font-weight: 600;
-      padding: 13px 20px;
-      border-radius: 10px;
-      margin-top: 6px;
-    }
-    pre {
-      margin: 10px 0 0;
-      padding: 14px;
-      background: var(--code-bg);
-      border-radius: 10px;
-      overflow-x: auto;
-      font-size: 13.5px;
-      color: var(--ink);
-    }
-    ol { margin: 0; padding-left: 20px; color: var(--muted); }
-    li { margin-bottom: 8px; }
-    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  </style>
+  <title>AetherML — Run ONNX &amp; LiteRT Models Offline on Android</title>
+  <meta name="description" content="Export to ONNX or LiteRT, declare your screen and preprocessing in Python, scan one QR code, and benchmark real native mobile latency offline." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="wrap">
-    <div class="card">
-      <h1>AetherML</h1>
-      <p>Export your <code>.onnx</code> or <code>.tflite</code> model, declare your screen &amp; preprocessing in Python, scan a QR code, and benchmark real native mobile latency offline.</p>
-      <a id="apk-link" class="cta" href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk">Download AetherML for Android (.apk)</a>
-      <p style="margin-top:10px;font-size:13px;">Requires Android 7.0+ (API 24+, ARM64). Runs ONNX Runtime and LiteRT offline on-device.</p>
+  <header class="hero">
+    <canvas id="hero-wave" aria-hidden="true"></canvas>
+    <div class="hero-scrim" aria-hidden="true"></div>
+
+    <nav class="site-nav" aria-label="Primary">
+      <div class="container site-nav-inner">
+        <a class="brand" href="#">
+          <span>AetherML</span>
+          <span class="brand-tag">v0.8.0</span>
+        </a>
+        <div class="nav-links">
+          <a href="#walkthrough">Walkthrough</a>
+          <a href="#benchmarks">Benchmarks</a>
+          <a href="#architecture">Architecture</a>
+          <a href="#native-ops">Native Ops</a>
+          <a class="nav-keep" href="https://github.com/Jaykay73/aetherml">GitHub &#8599;</a>
+          <a class="nav-cta" href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk">Download APK</a>
+        </div>
+      </div>
+    </nav>
+
+    <div class="hero-body">
+      <div class="container">
+        <p class="hero-kicker">AETHERML 0.8 &middot; APACHE-2.0 &middot; ANDROID ARM64 (API 24+)</p>
+        <h1 class="hero-title">Run your models on<br /><em>real silicon, offline.</em></h1>
+        <p class="hero-lead">
+          Export any PyTorch, Keras, or scikit-learn model to <code>.onnx</code> or <code>.tflite</code>,
+          declare your inputs and deterministic preprocessing in Python, scan one QR code, and measure true on-device Android latency.
+        </p>
+
+        <div class="hero-actions">
+          <div class="cmd-bar">
+            <span class="cmd-prompt mono">$</span>
+            <code class="cmd-text">pip install aetherml</code>
+            <button type="button" class="copy-btn" data-copy="pip install aetherml">Copy</button>
+          </div>
+          <a id="hero-apk-btn" class="btn btn-primary" href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk">
+            Download Android APK (23.4 MB)
+          </a>
+          <a class="btn btn-ghost" href="https://github.com/Jaykay73/aetherml">Browse source &#8599;</a>
+        </div>
+      </div>
     </div>
 
-    <div class="card">
-      <h2>Quickstart on your laptop</h2>
-      <ol>
-        <li>Install the Python SDK: <code>pip install aetherml[preview,onnx]</code></li>
-        <li>Define your inputs, native preprocessing steps, exported model (<code>.onnx</code> or <code>.tflite</code>), outputs, and reference examples in <code>app.py</code>.</li>
-        <li>Serve over local pinned HTTPS and scan the terminal QR with your phone:</li>
-      </ol>
-      <pre><code>aether serve app.py --app-url https://jaykay73.github.io/aetherml/open.html</code></pre>
+    <div class="hero-telemetry">
+      <div class="container">
+        <div class="telemetry-grid">
+          <div class="telemetry-cell">
+            <span class="telemetry-label">ONNX Engine</span>
+            <span class="telemetry-value">ONNX Runtime 1.20.0</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-label">LiteRT Engine</span>
+            <span class="telemetry-value">Google LiteRT 1.4.2</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-label">Companion APK</span>
+            <span class="telemetry-value">23.4 MB signed ARM64</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-label">On-Device Python</span>
+            <span class="telemetry-value">0 KB (Zero Chaquopy)</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-label">Network During Run</span>
+            <span class="telemetry-value">0 requests &middot; 100% offline</span>
+          </div>
+        </div>
+      </div>
     </div>
-  </div>
+  </header>
+
+  <main>
+    <section id="walkthrough" class="spec-band">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-num">01 / WORKFLOW</span>
+          <div>
+            <h2 class="section-title">Write Python once. Inspect on real Android hardware.</h2>
+            <p class="section-desc">
+              Declare screen controls, deterministic preprocessing ops, your exported <code>.onnx</code> or <code>.tflite</code> graph, and reference checks in one file.
+              No Android Studio or APK rebuilds between experiments.
+            </p>
+          </div>
+        </div>
+
+        <div class="tabs-bar" role="tablist" aria-label="Example pipelines">
+          <button type="button" class="tab-btn" role="tab" aria-selected="true" data-tab="delivery">
+            Delivery estimator <span class="mono-sub">sklearn &rarr; .onnx</span>
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="customer">
+            Customer tier <span class="mono-sub">ColumnTransformer &rarr; .onnx</span>
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="shapes">
+            Shapes CNN <span class="mono-sub">PyTorch .onnx / Keras .tflite</span>
+          </button>
+        </div>
+
+        <div class="walkthrough-grid">
+          <div class="code-panel">
+            <div class="code-chrome">
+              <span id="code-filename">examples/delivery_time.py</span>
+              <span id="code-runtime">onnx@1.20.0</span>
+            </div>
+            <pre class="code-body"><code id="code-source"></code></pre>
+            <div class="code-footer">
+              <span>$ <span id="serve-cmd">aether serve examples/delivery_time.py</span></span>
+              <button type="button" id="serve-copy" class="copy-btn" data-copy="aether serve examples/delivery_time.py">Copy</button>
+            </div>
+          </div>
+
+          <aside class="phone-frame" aria-label="Generated Android screen preview">
+            <div class="phone-statusbar">
+              <span>TECNO KM4k &middot; Android 15</span>
+              <span>AIRPLANE MODE</span>
+            </div>
+            <div class="phone-screen">
+              <div class="phone-app-title">
+                <strong>AetherML</strong>
+                <span id="preview-runtime-pill">onnx@1.20.0</span>
+              </div>
+              <h3 class="phone-project-title" id="preview-project">Delivery time estimator</h3>
+              <div class="phone-meta" id="preview-meta">Version 1 &middot; Bundled reference verified</div>
+
+              <div class="phone-fields" id="preview-fields"></div>
+
+              <div class="phone-result">
+                <div class="phone-result-head">
+                  <span id="preview-out-label">Estimated travel time</span>
+                  <span>Status: Offline parity ok</span>
+                </div>
+                <div class="phone-result-main" id="preview-out-main">10.4 min</div>
+                <div id="preview-scores"></div>
+                <div class="phone-timings">
+                  <span id="preview-cold">Cold: 94.2 ms</span>
+                  <span id="preview-warm">Warm median: 2.5 ms</span>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section id="benchmarks" class="spec-band spec-band--alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-num">02 / BENCHMARKS</span>
+          <div>
+            <h2 class="section-title">Measured on physical silicon in airplane mode.</h2>
+            <p class="section-desc">
+              Every figure below comes directly from our automated end-to-end test suite on a physical
+              <strong>TECNO KM4k</strong> (Android 15, API 35, <code>arm64-v8a</code>) with Wi-Fi disabled and airplane mode active.
+            </p>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="bench-table">
+            <thead>
+              <tr>
+                <th>Example Pipeline</th>
+                <th>Framework &amp; Artifact</th>
+                <th>Runtime</th>
+                <th class="bench-num">Cold Start</th>
+                <th class="bench-num">Warm Median (3 runs)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>delivery</code></td>
+                <td>scikit-learn DecisionTreeRegressor &rarr; <code>.onnx</code></td>
+                <td><code>onnx 1.20.0</code></td>
+                <td class="bench-num">94.2 ms</td>
+                <td class="bench-num bench-highlight">2.5 ms</td>
+              </tr>
+              <tr>
+                <td><code>customer_tier</code></td>
+                <td>ColumnTransformer + RandomForestClassifier &rarr; <code>.onnx</code></td>
+                <td><code>onnx 1.20.0</code></td>
+                <td class="bench-num">108.0 ms</td>
+                <td class="bench-num bench-highlight">3.9 ms</td>
+              </tr>
+              <tr>
+                <td><code>shapes_onnx</code></td>
+                <td>PyTorch 32&times;32 CNN + NCHW ImagePreprocess &rarr; <code>.onnx</code></td>
+                <td><code>onnx 1.20.0</code></td>
+                <td class="bench-num">103.3 ms</td>
+                <td class="bench-num bench-highlight">10.5 ms</td>
+              </tr>
+              <tr>
+                <td><code>shapes_litert</code></td>
+                <td>Keras 32&times;32 CNN + NHWC ImagePreprocess &rarr; <code>.tflite</code></td>
+                <td><code>litert 1.4.2</code></td>
+                <td class="bench-num">72.1 ms</td>
+                <td class="bench-num bench-highlight">7.6 ms</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="footprint-compare">
+          <div class="footprint-item">
+            <label><span>Legacy Embedded Python APK (Chaquopy + wheels)</span><span class="mono">~109.3 MB</span></label>
+            <div class="footprint-track"><div class="footprint-bar" style="width: 100%;"></div></div>
+          </div>
+          <div class="footprint-item">
+            <label><span>AetherML 0.8 Native APK (ONNX Runtime + LiteRT)</span><span class="mono">23.4 MB</span></label>
+            <div class="footprint-track"><div class="footprint-bar footprint-bar--native" style="width: 21.4%;"></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture" class="spec-band">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-num">03 / ARCHITECTURE</span>
+          <div>
+            <h2 class="section-title">No remote servers. No pickle execution. No drift.</h2>
+            <p class="section-desc">
+              Bundles contain declarative JSON manifests, binary <code>.onnx</code> / <code>.tflite</code> graphs, and reference PNGs&mdash;validated identically before packaging and before activation.
+            </p>
+          </div>
+        </div>
+
+        <div class="arch-list">
+          <div class="arch-row">
+            <span class="arch-idx">01</span>
+            <h3 class="arch-title">Symmetric Laptop &amp; Phone Contract</h3>
+            <p class="arch-copy">
+              <code>aether check</code> on Python and <code>CompatibilityChecker</code> in pure Java enforce the exact same schema version,
+              capability registry, runtime version, and tensor shape/dtype rules&mdash;rejecting unsupported features like ONNX <code>ZipMap</code> before transfer.
+            </p>
+          </div>
+          <div class="arch-row">
+            <span class="arch-idx">02</span>
+            <h3 class="arch-title">Pinned Local Transfer, Private by Default</h3>
+            <p class="arch-copy">
+              <code>aether serve</code> binds a temporary self-signed TLS server whose certificate SHA-256 and bundle SHA-256 are pinned inside the QR URI.
+              Handoff uses URL <code>#fragments</code> purely client-side, raw test inputs are omitted from SQLite history and JSON exports, and Android cloud backup is disabled.
+            </p>
+          </div>
+          <div class="arch-row">
+            <span class="arch-idx">03</span>
+            <h3 class="arch-title">Atomic Install With Reference Parity</h3>
+            <p class="arch-copy">
+              Before swapping an installed project version, the phone runs every bundled reference example through <code>NativeOps</code> and the native inference session.
+              Failing reference checks or missing capabilities leave existing saved projects and run history intact.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="native-ops" class="spec-band spec-band--alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-num">04 / REFERENCE</span>
+          <div>
+            <h2 class="section-title">Supported runtimes &amp; deterministic native ops.</h2>
+            <p class="section-desc">
+              All pre- and post-processing executes identically in NumPy on desktop and in pure Java on Android&mdash;including exact half-pixel bilinear resize parity.
+            </p>
+          </div>
+        </div>
+
+        <div class="ops-grid">
+          <div class="ops-card">
+            <h3>Native Pre &amp; Post-Processing Ops</h3>
+            <ul class="ops-list">
+              <li><code>ImagePreprocess</code><span>RGB / gray, NHWC / NCHW, bilinear / nearest, f32 / u8 / i8</span></li>
+              <li><code>TabularFeatures</code><span>Assemble scalars into float32/64 or int32/64 tensor</span></li>
+              <li><code>AffineValues</code><span>Scale + offset transforms (unit &amp; bool conversion)</span></li>
+              <li><code>MathTransform</code><span>log, log1p, sqrt, abs, clip</span></li>
+              <li><code>OneHotEncode</code><span>Full or drop-first categorical encoding</span></li>
+              <li><code>Classify</code><span>Optional softmax, argmax label + class probabilities</span></li>
+              <li><code>ExtractScalar</code><span>Slice scalar prediction out of model tensor</span></li>
+            </ul>
+          </div>
+
+          <div class="ops-card">
+            <h3>Runtimes &amp; UI Primitives</h3>
+            <ul class="ops-list">
+              <li><code>OnnxModel</code><span>Multi-tensor ONNX Runtime 1.20.0 + sklearn converter</span></li>
+              <li><code>LiteRTModel</code><span>Multi-tensor LiteRT 1.4.2 (.tflite) + direct ByteBuffers</span></li>
+              <li><code>Input</code><span>image (EXIF/preserve), float, int, choice, bool, text</span></li>
+              <li><code>Output</code><span>label, scores bar chart, formatted scalar with unit, text</span></li>
+              <li><code>aether serve</code><span>Check + bundle + pinned HTTPS + terminal QR</span></li>
+              <li><code>Android Contract</code><span><a href="https://github.com/Jaykay73/aetherml/blob/main/COMPATIBILITY.md">COMPATIBILITY.md &#8599;</a></span></li>
+              <li><code>Security Architecture</code><span><a href="https://github.com/Jaykay73/aetherml/blob/main/SECURITY.md">SECURITY.md &#8599;</a></span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong style="color: var(--dark-ink);">AetherML</strong> &middot; Apache-2.0 Open Source &middot; Native ONNX &amp; LiteRT Mobile Testing
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/Jaykay73/aetherml">GitHub</a>
+        <a href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk">Download APK</a>
+        <a href="https://github.com/Jaykay73/aetherml/blob/main/COMPATIBILITY.md">Compatibility</a>
+        <a href="https://github.com/Jaykay73/aetherml/blob/main/SECURITY.md">Security</a>
+        <a href="open.html">QR Handoff</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="wave.js"></script>
   <script>
-    const APK_DOWNLOAD_URL = "https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk";
-    document.getElementById("apk-link").href = APK_DOWNLOAD_URL;
+    (function () {
+      "use strict";
+
+      if (window.initLiquidWave) {
+        window.initLiquidWave(document.getElementById("hero-wave"), { intensity: 1.0 });
+      }
+
+      function copyText(button, text) {
+        function markCopied() {
+          var prev = button.textContent;
+          button.textContent = "Copied";
+          button.setAttribute("data-copied", "true");
+          setTimeout(function () {
+            button.textContent = prev;
+            button.removeAttribute("data-copied");
+          }, 1600);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(markCopied, function () {
+            fallbackCopy(text, markCopied);
+          });
+        } else {
+          fallbackCopy(text, markCopied);
+        }
+      }
+
+      function fallbackCopy(text, done) {
+        var area = document.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        try {
+          document.execCommand("copy");
+          done();
+        } catch (_) {}
+        document.body.removeChild(area);
+      }
+
+      document.querySelectorAll(".copy-btn[data-copy]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          copyText(btn, btn.getAttribute("data-copy"));
+        });
+      });
+
+      var DEMOS = {
+        delivery: {
+          filename: "examples/delivery_time.py",
+          runtime: "onnx@1.20.0",
+          serve: "aether serve examples/delivery_time.py",
+          project: "Delivery time estimator",
+          meta: "Version 1 · DecisionTreeRegressor (.onnx)",
+          fields: [
+            ["Route distance", "2250.0 m"],
+            ["Stops", "1"],
+            ["Rush hour", "True"]
+          ],
+          outLabel: "Estimated travel time",
+          outMain: "10.4 min",
+          scores: [],
+          cold: "Cold: 94.2 ms",
+          warm: "Warm median: 2.5 ms",
+          lines: [
+            "pipeline = Pipeline(",
+            "    AffineValues(\"prep\", {",
+            "        \"distance_km\": (\"distance_m\", 0.001, 0.0),",
+            "        \"rush_flag\": (\"rush_hour\", 1.0, 0.0),",
+            "    }),",
+            "    TabularFeatures((\"distance_km\", \"stops\", \"rush_flag\")),",
+            "    OnnxModel(\"delivery_tree.onnx\", \"features\", \"raw_seconds\"),",
+            "    ExtractScalar(\"raw_seconds\", \"estimated_seconds\"),",
+            "    AffineValues(\"to_min\", {\"estimated_minutes\": (\"estimated_seconds\", 1 / 60.0, 0.0)}),",
+            "    inputs=[Input(\"distance_m\", float), Input(\"stops\", int), Input(\"rush_hour\", bool)],",
+            "    outputs=[Output(\"estimated_minutes\", \"score\", unit=\"min\")],",
+            ")"
+          ]
+        },
+        customer: {
+          filename: "examples/customer_tier_onnx.py",
+          runtime: "onnx@1.20.0",
+          serve: "aether serve examples/customer_tier_onnx.py",
+          project: "Customer tier classifier",
+          meta: "Version 1 · ColumnTransformer + RandomForest (.onnx)",
+          fields: [
+            ["Country", "Germany"],
+            ["Plan", "Pro"],
+            ["Age", "48"],
+            ["Monthly spend", "420.0 USD"]
+          ],
+          outLabel: "Customer tier",
+          outMain: "Enterprise",
+          scores: [
+            ["Enterprise", 0.94],
+            ["Standard", 0.05],
+            ["Basic", 0.01]
+          ],
+          cold: "Cold: 108.0 ms",
+          warm: "Warm median: 3.9 ms",
+          lines: [
+            "# sklearn ColumnTransformer baked into customer_tier_rf.onnx (zipmap=False)",
+            "model = OnnxModel(",
+            "    \"customer_tier_rf.onnx\",",
+            "    inputs={\"country\": \"country\", \"plan\": \"plan\", \"age\": \"age\", \"monthly_spend\": \"monthly_spend\"},",
+            "    outputs={\"probabilities\": \"probs\"},",
+            ")",
+            "pipeline = Pipeline(",
+            "    model,",
+            "    Classify(\"probs\", (\"Basic\", \"Standard\", \"Enterprise\"), scores_output=\"scores\", softmax=False),",
+            "    inputs=[Input(\"country\", choices=(\"France\", \"Germany\", \"Spain\")), Input(\"plan\", choices=(\"Basic\", \"Pro\")), Input(\"age\", int), Input(\"monthly_spend\", float, unit=\"USD\")],",
+            "    outputs=[Output.label(\"prediction\", \"Customer tier\"), Output(\"scores\", \"scores\")],",
+            ")"
+          ]
+        },
+        shapes: {
+          filename: "examples/shapes_litert.py  (+ shapes_onnx.py)",
+          runtime: "litert@1.4.2 / onnx@1.20.0",
+          serve: "aether serve examples/shapes_litert.py",
+          project: "Shape classifier (LiteRT / ONNX)",
+          meta: "Version 1 · 32x32 CNN · Byte-exact half-pixel resize",
+          fields: [
+            ["Shape photo", "green_circle.png (orientation: preserve)"],
+            ["Layout / dtype", "NHWC (LiteRT) or NCHW (ONNX) · float32"]
+          ],
+          outLabel: "Predicted shape",
+          outMain: "green_circle",
+          scores: [
+            ["green_circle", 0.99],
+            ["red_square", 0.01],
+            ["blue_stripes", 0.00]
+          ],
+          cold: "Cold: 72.1 ms / 103.3 ms",
+          warm: "Warm: 7.6 ms / 10.5 ms",
+          lines: [
+            "pipeline = Pipeline(",
+            "    ImagePreprocess(",
+            "        \"image\", \"pixels\",",
+            "        size=(32, 32), color=\"rgb\", resize=\"bilinear\", layout=\"NHWC\",",
+            "        scale=1.0 / 255.0, dtype=\"float32\",",
+            "    ),",
+            "    LiteRTModel(\"shapes_cnn.tflite\", \"pixels\", \"probs\"),",
+            "    Classify(\"probs\", SHAPE_LABELS, scores_output=\"scores\", softmax=False),",
+            "    inputs=[Input(\"image\", \"image\", \"Shape photo\", orientation=\"preserve\")],",
+            "    outputs=[Output.label(\"prediction\", \"Predicted shape\"), Output(\"scores\", \"scores\")],",
+            ")"
+          ]
+        }
+      };
+
+      var codeFilename = document.getElementById("code-filename");
+      var codeRuntime = document.getElementById("code-runtime");
+      var codeSource = document.getElementById("code-source");
+      var serveCmd = document.getElementById("serve-cmd");
+      var serveCopy = document.getElementById("serve-copy");
+      var previewPill = document.getElementById("preview-runtime-pill");
+      var previewProject = document.getElementById("preview-project");
+      var previewMeta = document.getElementById("preview-meta");
+      var previewFields = document.getElementById("preview-fields");
+      var previewOutLabel = document.getElementById("preview-out-label");
+      var previewOutMain = document.getElementById("preview-out-main");
+      var previewScores = document.getElementById("preview-scores");
+      var previewCold = document.getElementById("preview-cold");
+      var previewWarm = document.getElementById("preview-warm");
+
+      function renderDemo(key) {
+        var demo = DEMOS[key];
+        if (!demo) return;
+
+        codeFilename.textContent = demo.filename;
+        codeRuntime.textContent = demo.runtime;
+        codeSource.textContent = demo.lines.join("\n");
+        serveCmd.textContent = demo.serve;
+        serveCopy.setAttribute("data-copy", demo.serve);
+
+        previewPill.textContent = demo.runtime;
+        previewProject.textContent = demo.project;
+        previewMeta.textContent = demo.meta;
+
+        previewFields.textContent = "";
+        demo.fields.forEach(function (pair) {
+          var row = document.createElement("div");
+          row.className = "phone-field";
+          var k = document.createElement("span");
+          k.className = "phone-field-label";
+          k.textContent = pair[0];
+          var v = document.createElement("span");
+          v.className = "phone-field-val";
+          v.textContent = pair[1];
+          row.appendChild(k);
+          row.appendChild(v);
+          previewFields.appendChild(row);
+        });
+
+        previewOutLabel.textContent = demo.outLabel;
+        previewOutMain.textContent = demo.outMain;
+
+        previewScores.textContent = "";
+        demo.scores.forEach(function (entry) {
+          var row = document.createElement("div");
+          row.className = "score-row";
+          var label = document.createElement("span");
+          label.textContent = entry[0];
+          var track = document.createElement("div");
+          track.className = "score-track";
+          var fill = document.createElement("div");
+          fill.className = "score-fill";
+          fill.style.width = Math.round(entry[1] * 100) + "%";
+          track.appendChild(fill);
+          var pct = document.createElement("span");
+          pct.textContent = entry[1].toFixed(2);
+          pct.style.textAlign = "right";
+          row.appendChild(label);
+          row.appendChild(track);
+          row.appendChild(pct);
+          previewScores.appendChild(row);
+        });
+
+        previewCold.textContent = demo.cold;
+        previewWarm.textContent = demo.warm;
+      }
+
+      document.querySelectorAll(".tab-btn[data-tab]").forEach(function (tab) {
+        tab.addEventListener("click", function () {
+          document.querySelectorAll(".tab-btn[data-tab]").forEach(function (other) {
+            other.setAttribute("aria-selected", other === tab ? "true" : "false");
+          });
+          renderDemo(tab.getAttribute("data-tab"));
+        });
+      });
+
+      renderDemo("delivery");
+    })();
   </script>
 </body>
 </html>
