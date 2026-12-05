@@ -28,6 +28,9 @@ final class Project {
     final String imageLabel;
     final JSONArray formats;
     final String orientation;
+    final JSONObject audioField;
+    final String audioName;
+    final String audioLabel;
     final JSONArray examples;
     private final JSONObject compatibility;
     private String fingerprint;
@@ -53,10 +56,14 @@ final class Project {
 
         JSONArray tabular = new JSONArray();
         JSONObject img = null;
+        JSONObject aud = null;
         for (int i = 0; i < inputs.length(); i++) {
             JSONObject field = inputs.getJSONObject(i);
-            if ("image".equals(field.getString("type"))) {
+            String type = field.getString("type");
+            if ("image".equals(type)) {
                 img = field;
+            } else if ("audio".equals(type)) {
+                aud = field;
             } else {
                 tabular.put(field);
             }
@@ -67,6 +74,9 @@ final class Project {
         imageLabel = img != null ? img.getString("label") : "";
         formats = img != null ? img.getJSONArray("formats") : new JSONArray();
         orientation = img != null ? img.getString("orientation") : "";
+        audioField = aud;
+        audioName = aud != null ? aud.getString("name") : "";
+        audioLabel = aud != null ? aud.getString("label") : "";
     }
 
     boolean hasImageInput() {
@@ -74,7 +84,19 @@ final class Project {
     }
 
     boolean isImageOnly() {
-        return imageField != null && tabularInputs.length() == 0;
+        return imageField != null && audioField == null && tabularInputs.length() == 0;
+    }
+
+    boolean hasAudioInput() {
+        return audioField != null;
+    }
+
+    boolean isAudioOnly() {
+        return audioField != null && imageField == null && tabularInputs.length() == 0;
+    }
+
+    boolean hasMediaInput() {
+        return imageField != null || audioField != null;
     }
 
     String contentFingerprint() {

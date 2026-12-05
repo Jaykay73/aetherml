@@ -81,6 +81,9 @@ abstract class PipelineRunner implements AutoCloseable {
                         AndroidImageDecoder.decodeAndPreprocess(
                                 (File) arguments.get("image"), project.formats, project.orientation, step)
                 };
+            case "audio_preprocess":
+                progress.accept("Preparing audio");
+                return NativeOps.audioPreprocess((File) arguments.get("audio"), step);
             case "tabular_features":
                 progress.accept("Preparing numeric features");
                 return NativeOps.tabularFeatures(step, arguments);
@@ -93,9 +96,15 @@ abstract class PipelineRunner implements AutoCloseable {
             case "one_hot_encode":
                 progress.accept(label);
                 return NativeOps.oneHotEncode(step, arguments);
+            case "text_tokenize":
+                progress.accept("Tokenizing text");
+                return NativeOps.textTokenize(step, arguments);
             case "classify":
                 progress.accept("Preparing results");
                 return NativeOps.classify(step, arguments);
+            case "detect_boxes":
+                progress.accept("Decoding detections");
+                return NativeOps.detectBoxes(step, arguments);
             case "extract_scalar":
                 progress.accept(label);
                 return NativeOps.extractScalar(step, arguments);
@@ -110,18 +119,34 @@ abstract class PipelineRunner implements AutoCloseable {
         for (int i = 0; i < project.outputs.length(); i++) {
             JSONObject control = project.outputs.getJSONObject(i);
             String name = control.getString("name");
-            Object val = values.get(name);
-            if (val instanceof TensorValue) {
-                val = ((TensorValue) val).toDisplayValue();
-            } else if (val instanceof List) {
-                val = new JSONArray((List<?>) val);
-            }
+            Object val = toJsonValue(values.get(name));
             output.put(name, val);
             if ("scores".equals(control.optString("view")) && values.containsKey("_classes_" + name)) {
                 output.put("classes", new JSONArray((List<?>) values.get("_classes_" + name)));
             }
         }
         return output;
+    }
+
+    private static Object toJsonValue(Object raw) throws Exception {
+        if (raw instanceof TensorValue) {
+            return ((TensorValue) raw).toDisplayValue();
+        }
+        if (raw instanceof List) {
+            JSONArray array = new JSONArray();
+            for (Object item : (List<?>) raw) {
+                array.put(toJsonValue(item));
+            }
+            return array;
+        }
+        if (raw instanceof Map) {
+            JSONObject obj = new JSONObject();
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) raw).entrySet()) {
+                obj.put(String.valueOf(entry.getKey()), toJsonValue(entry.getValue()));
+            }
+            return obj;
+        }
+        return raw;
     }
 
     void verifyExamples() throws Exception {
@@ -133,6 +158,10 @@ abstract class PipelineRunner implements AutoCloseable {
             if (project.hasImageInput()) {
                 String assetPath = exInputs.getJSONObject(project.imageName).getString("asset");
                 inputs.put(project.imageName, project.assetFile(assetPath));
+            }
+            if (project.hasAudioInput()) {
+                String assetPath = exInputs.getJSONObject(project.audioName).getString("asset");
+                inputs.put(project.audioName, project.assetFile(assetPath));
             }
             JSONObject actual = result(inputs, step -> {});
             JSONObject expected = example.optJSONObject("expected");
@@ -166,9 +195,45 @@ abstract class PipelineRunner implements AutoCloseable {
                             throw failedReference();
                         }
                     }
+                } else if ("boxes".equals(view)) {
+                    JSONArray actArr = actual.getJSONArray(name);
+                    JSONArray expArr = expected.getJSONArray(name);
+                    if (actArr.length() != expArr.length()) {
+                        throw failedReference();
+                    }
+                    for (int j = 0; j < expArr.length(); j++) {
+                        JSONObject actBox = actArr.getJSONObject(j);
+                        JSONObject expBox = expArr.getJSONObject(j);
+                        if (!expBox.getString("label").equals(actBox.getString("label"))
+                                || !close(actBox.getDouble("score"), expBox.getDouble("score"), tolerance)) {
+                            throw failedReference();
+                        }
+                        JSONArray actCoords = actBox.getJSONArray("box");
+                        JSONArray expCoords = expBox.getJSONArray("box");
+                        if (actCoords.length() != 4 || expCoords.length() != 4) {
+                            throw failedReference();
+                        }
+                        for (int c = 0; c < 4; c++) {
+                            if (!close(actCoords.getDouble(c), expCoords.getDouble(c), tolerance)) {
+                                throw failedReference();
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    int configuredThreads() {
+        return RuntimeConfig.load(context).resolvedThreads();
+    }
+
+    String acceleratorRequested() {
+        return RuntimeConfig.load(context).accelerator;
+    }
+
+    String acceleratorUsed() {
+        return acceleratorRequested();
     }
 
     private static boolean close(double actual, double expected, double tolerance) {

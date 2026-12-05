@@ -4,6 +4,7 @@ import android.annotation.TargetApi;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.os.Build;
+import android.os.Debug;
 import java.io.BufferedReader;
 import java.io.FileReader;
 import java.io.IOException;
@@ -120,5 +121,62 @@ final class DeviceSpecs {
             // /proc/cpuinfo may be restricted on some kernels; Build.SOC_MODEL covers API 31+.
         }
         return "";
+    }
+
+    static final class MemorySample {
+        final long rssMb;
+        final long peakRssMb;
+        final long nativeHeapMb;
+
+        MemorySample(long rssMb, long peakRssMb, long nativeHeapMb) {
+            this.rssMb = rssMb;
+            this.peakRssMb = peakRssMb;
+            this.nativeHeapMb = nativeHeapMb;
+        }
+    }
+
+    static MemorySample sampleMemory() {
+        String status = readProcStatus();
+        long rssKb = DeviceSpecFormat.parseStatusKb(status, "VmRSS");
+        long peakKb = DeviceSpecFormat.parseStatusKb(status, "VmHWM");
+        long rssMb = rssKb >= 0 ? Math.round(rssKb / 1024.0) : -1L;
+        long peakMb = peakKb >= 0 ? Math.round(peakKb / 1024.0) : -1L;
+        long heapMb = Math.round(Debug.getNativeHeapAllocatedSize() / (1024.0 * 1024.0));
+        return new MemorySample(rssMb, peakMb, heapMb);
+    }
+
+    static JSONObject memoryJson(MemorySample before, MemorySample after) throws JSONException {
+        JSONObject obj = new JSONObject();
+        long delta = (before != null && after != null && before.rssMb >= 0 && after.rssMb >= 0)
+                ? (after.rssMb - before.rssMb) : Long.MIN_VALUE;
+        if (before != null && before.rssMb >= 0) obj.put("rss_before_mb", before.rssMb);
+        if (after != null && after.rssMb >= 0) obj.put("rss_after_mb", after.rssMb);
+        if (after != null && after.peakRssMb >= 0) obj.put("rss_peak_mb", after.peakRssMb);
+        if (delta != Long.MIN_VALUE) obj.put("rss_delta_mb", delta);
+        if (after != null && after.nativeHeapMb >= 0) obj.put("native_heap_mb", after.nativeHeapMb);
+        return obj;
+    }
+
+    static String formatMemoryFromJson(JSONObject memory) {
+        if (memory == null) return "";
+        long after = memory.optLong("rss_after_mb", -1L);
+        long peak = memory.optLong("rss_peak_mb", -1L);
+        long delta = memory.has("rss_delta_mb") ? memory.optLong("rss_delta_mb", Long.MIN_VALUE) : Long.MIN_VALUE;
+        return DeviceSpecFormat.formatMemoryLine(after, peak, delta);
+    }
+
+    private static String readProcStatus() {
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new FileReader("/proc/self/status"))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith("VmRSS:") || line.startsWith("VmHWM:")) {
+                    sb.append(line).append('\n');
+                }
+            }
+        } catch (IOException ignored) {
+            return "";
+        }
+        return sb.toString();
     }
 }

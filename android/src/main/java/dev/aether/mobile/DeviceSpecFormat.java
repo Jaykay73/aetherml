@@ -116,4 +116,51 @@ final class DeviceSpecFormat {
         }
         return String.join(" \u00b7 ", parts);
     }
+
+    static long parseStatusKb(String statusContent, String fieldName) {
+        if (statusContent == null || fieldName == null || fieldName.isEmpty()) {
+            return -1L;
+        }
+        String prefix = fieldName + ":";
+        String[] lines = statusContent.split("\n");
+        for (String rawLine : lines) {
+            String line = rawLine.trim();
+            if (!line.startsWith(prefix)) {
+                continue;
+            }
+            String rest = line.substring(prefix.length()).trim();
+            StringBuilder digits = new StringBuilder();
+            for (int i = 0; i < rest.length(); i++) {
+                char c = rest.charAt(i);
+                if (Character.isDigit(c)) {
+                    digits.append(c);
+                } else if (digits.length() > 0) {
+                    break;
+                }
+            }
+            if (digits.length() == 0) {
+                return -1L;
+            }
+            try {
+                return Long.parseLong(digits.toString());
+            } catch (NumberFormatException ignored) {
+                return -1L;
+            }
+        }
+        return -1L;
+    }
+
+    static String formatMemoryLine(long rssAfterMb, long peakRssMb, long deltaMb) {
+        List<String> parts = new ArrayList<>();
+        if (rssAfterMb >= 0L) {
+            parts.add("RSS " + rssAfterMb + " MB");
+        }
+        if (peakRssMb >= 0L) {
+            parts.add("Peak " + peakRssMb + " MB");
+        }
+        if (rssAfterMb >= 0L && deltaMb != Long.MIN_VALUE) {
+            parts.add((deltaMb >= 0L ? "+" : "") + deltaMb + " MB");
+        }
+        return String.join(" \u00b7 ", parts);
+    }
 }

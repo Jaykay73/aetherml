@@ -1,8 +1,11 @@
 package dev.aether.mobile;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Rect;
@@ -10,12 +13,19 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.provider.MediaStore;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import androidx.core.content.FileProvider;
+import org.json.JSONArray;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -38,6 +48,10 @@ public final class MainActivity extends Activity {
     private static final int QR_IMAGE = 2;
     private static final int TEST_IMAGE = 3;
     private static final int EXPORT_RUN = 4;
+    private static final int CAMERA_IMAGE = 5;
+    private static final int TEST_AUDIO = 6;
+    private static final int CAMERA_PERMISSION = 10;
+    private static final int BENCHMARK_WARM_RUNS = 20;
     private static final int HOME = 0;
     private static final int PROJECTS = 1;
     private static final int HISTORY = 2;
@@ -80,6 +94,7 @@ public final class MainActivity extends Activity {
         JSONObject draft;
         JSONObject submitted;
         RunStore.Record record;
+        Bitmap overlayBitmap;
         String outcome;
         TestState state = TestState.EDITING;
 
@@ -91,8 +106,10 @@ public final class MainActivity extends Activity {
     private TestSession session = new TestSession();
     private LinearLayout resultActions;
     private TextView previousInputs;
+    private ImageView detectionPreview;
     private boolean openingLibrary = true;
     private String pickerProject;
+    private String pendingCameraPath;
     private int historyOffset;
 
     @Override
@@ -100,6 +117,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         exportId = state == null ? null : state.getString("export_id");
         pickerProject = state == null ? null : state.getString("picker_project");
+        pendingCameraPath = state == null ? null : state.getString("pending_camera_path");
         TestSession retained = (TestSession) getLastNonConfigurationInstance();
         if (retained != null) session = retained;
         session.view = this;
@@ -167,6 +185,7 @@ public final class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle state) {
         state.putString("export_id", exportId);
         state.putString("picker_project", pickerProject);
+        state.putString("pending_camera_path", pendingCameraPath);
         super.onSaveInstanceState(state);
     }
 
@@ -219,6 +238,7 @@ public final class MainActivity extends Activity {
         page.addView(shortcuts);
         button(shortcuts, "Projects", false, this::showProjects);
         button(shortcuts, "Run history", false, this::showHistory);
+        button(shortcuts, "Runtime", false, this::showRuntimeDialog);
         if (!message.isEmpty()) {
             TextView notice = text(message, 15, MUTED, false);
             notice.setPadding(0, dp(12), 0, 0);
@@ -230,17 +250,25 @@ public final class MainActivity extends Activity {
         if (project != null) {
             LinearLayout test = card(page);
             test.addView(text(project.name, 23, INK, true));
-            test.addView(text("Version " + project.version, 14, MUTED, false));
+            RuntimeConfig rtCfg = RuntimeConfig.load(this);
+            test.addView(text("Version " + project.version + " \u00b7 " + rtCfg.acceleratorLabel()
+                    + " \u00b7 " + rtCfg.threadLabel() + " threads", 14, MUTED, false));
             if (project.isImageOnly()) {
                 button(test, "Choose " + project.imageLabel, true, () -> openImage(TEST_IMAGE));
+                button(test, "Take photo", false, this::capturePhotoWithPermission);
+            } else if (project.isAudioOnly()) {
+                button(test, "Choose " + project.audioLabel, true, () -> openAudio(TEST_AUDIO));
             } else {
                 try {
                     form = new TabularForm(this, test, project.tabularInputs, MUTED, dp(12), this::markPreviousInputs);
                     if (session.draft != null) form.populate(session.draft);
                     if (project.hasImageInput()) {
                         button(test, "Choose " + project.imageLabel, true, () -> openImage(TEST_IMAGE));
+                        button(test, "Take photo", false, this::capturePhotoWithPermission);
+                    } else if (project.hasAudioInput()) {
+                        button(test, "Choose " + project.audioLabel, true, () -> openAudio(TEST_AUDIO));
                     } else {
-                        button(test, "Run prediction", true, () -> run(null, -1));
+                        button(test, "Run prediction", true, () -> run(null, null, -1));
                     }
                 } catch (Exception error) {
                     status.setText("The saved input form could not be opened.");
@@ -249,7 +277,15 @@ public final class MainActivity extends Activity {
             if (project.examples.length() > 0) {
                 button(test, "Try an example", false, this::chooseExample);
             }
+            button(test, "Benchmark (" + BENCHMARK_WARM_RUNS + "\u00d7)", false, this::startBenchmark);
             test.addView(status);
+            detectionPreview = new ImageView(this);
+            detectionPreview.setAdjustViewBounds(true);
+            detectionPreview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            LinearLayout.LayoutParams imgParams = new LinearLayout.LayoutParams(-1, -2);
+            imgParams.setMargins(0, dp(10), 0, dp(8));
+            detectionPreview.setVisibility(View.GONE);
+            test.addView(detectionPreview, imgParams);
             results = text("", 18, INK, false);
             results.setTextIsSelectable(true);
             test.addView(results);
@@ -258,7 +294,7 @@ public final class MainActivity extends Activity {
             previousInputs.setVisibility(View.GONE);
             resultActions = column();
             test.addView(resultActions);
-            if (!project.isImageOnly()) button(resultActions, "Edit inputs", false, () -> editTest(false));
+            if (!project.isImageOnly() && !project.isAudioOnly()) button(resultActions, "Edit inputs", false, () -> editTest(false));
             button(resultActions, "New test", true, () -> editTest(true));
             resultActions.setVisibility(View.GONE);
             log = text("", 14, MUTED, false);
@@ -281,6 +317,15 @@ public final class MainActivity extends Activity {
         RunStore.Record record = session.record;
         String example = record.json.optString("example_name");
         status.setText(session.outcome);
+        if (detectionPreview != null) {
+            if (session.overlayBitmap != null) {
+                detectionPreview.setImageBitmap(session.overlayBitmap);
+                detectionPreview.setVisibility(View.VISIBLE);
+            } else {
+                detectionPreview.setImageBitmap(null);
+                detectionPreview.setVisibility(View.GONE);
+            }
+        }
         results.setText(display + "\n" + (example.isEmpty() ? "" : example + " · ") + "Run " + record.id().substring(0, 8));
         resultActions.setVisibility(View.VISIBLE);
         log.setText("Run log\n" + record.logs());
@@ -294,6 +339,7 @@ public final class MainActivity extends Activity {
         if (defaults) session.draft = null;
         session.submitted = null;
         session.record = null;
+        session.overlayBitmap = null;
         session.state = TestState.EDITING;
         render();
         if (form != null) form.focusFirst();
@@ -357,6 +403,127 @@ public final class MainActivity extends Activity {
         startActivityForResult(picker, request);
     }
 
+    private void openAudio(int request) {
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        picker.setType("audio/*");
+        picker.addCategory(Intent.CATEGORY_OPENABLE);
+        picker.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"audio/wav", "audio/x-wav", "audio/*"});
+        pickerProject = project.folder.getName();
+        startActivityForResult(picker, request);
+    }
+
+    private void capturePhotoWithPermission() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {Manifest.permission.CAMERA}, CAMERA_PERMISSION);
+            return;
+        }
+        launchCameraCapture();
+    }
+
+    private void launchCameraCapture() {
+        if (project == null) return;
+        try {
+            File dir = new File(getCacheDir(), "camera");
+            if (!dir.exists() && !dir.mkdirs()) {
+                throw new IOException("Could not prepare camera directory.");
+            }
+            File photo = File.createTempFile("capture-", ".jpg", dir);
+            pendingCameraPath = photo.getPath();
+            pickerProject = project.folder.getName();
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", photo);
+            Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            intent.putExtra(MediaStore.EXTRA_OUTPUT, uri);
+            intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(intent, CAMERA_IMAGE);
+        } catch (IOException | ActivityNotFoundException | SecurityException error) {
+            pendingCameraPath = null;
+            status.setText("Camera capture is unavailable on this phone.");
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == CAMERA_PERMISSION) {
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+                launchCameraCapture();
+            } else {
+                status.setText("Allow camera access to take a test photo.");
+            }
+        }
+    }
+
+    private void showRuntimeDialog() {
+        if (busy) return;
+        RuntimeConfig current = RuntimeConfig.load(this);
+        LinearLayout box = column();
+        int pad = dp(20);
+        box.setPadding(pad, dp(12), pad, dp(4));
+
+        box.addView(text("Threads", 15, INK, true));
+        RadioGroup threadGroup = new RadioGroup(this);
+        int[] threadValues = new int[] {1, 2, 4, 0};
+        String[] threadLabels = new String[] {"1 thread (reproducible baseline)", "2 threads", "4 threads", "Auto"};
+        for (int i = 0; i < threadValues.length; i++) {
+            RadioButton rb = new RadioButton(this);
+            rb.setId(View.generateViewId());
+            rb.setText(threadLabels[i]);
+            rb.setTag(threadValues[i]);
+            threadGroup.addView(rb);
+            if (current.threads == threadValues[i]) {
+                rb.setChecked(true);
+            }
+        }
+        box.addView(threadGroup);
+
+        TextView accTitle = text("Hardware accelerator", 15, INK, true);
+        accTitle.setPadding(0, dp(14), 0, 0);
+        box.addView(accTitle);
+        RadioGroup accGroup = new RadioGroup(this);
+        String[] accValues = new String[] {"cpu", "nnapi"};
+        String[] accLabels = new String[] {"CPU only", "NNAPI delegate (with CPU fallback)"};
+        for (int i = 0; i < accValues.length; i++) {
+            RadioButton rb = new RadioButton(this);
+            rb.setId(View.generateViewId());
+            rb.setText(accLabels[i]);
+            rb.setTag(accValues[i]);
+            accGroup.addView(rb);
+            if (current.accelerator.equals(accValues[i])) {
+                rb.setChecked(true);
+            }
+        }
+        box.addView(accGroup);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Runtime settings")
+                .setView(box)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Apply", (dialog, which) -> {
+                    int checkedThreadId = threadGroup.getCheckedRadioButtonId();
+                    View tView = threadGroup.findViewById(checkedThreadId);
+                    int nextThreads = tView != null ? (Integer) tView.getTag() : 1;
+
+                    int checkedAccId = accGroup.getCheckedRadioButtonId();
+                    View aView = accGroup.findViewById(checkedAccId);
+                    String nextAcc = aView != null ? (String) aView.getTag() : "cpu";
+
+                    RuntimeConfig updated = new RuntimeConfig(nextThreads, nextAcc);
+                    updated.save(this);
+                    if (project == null) {
+                        status.setText("Saved: " + updated.acceleratorLabel() + ", " + updated.threadLabel() + " threads.");
+                        return;
+                    }
+                    setBusy(true, "Reloading runtime (" + updated.acceleratorLabel() + ")");
+                    Project selected = project;
+                    executor.submit(() -> {
+                        changeRunner(selected);
+                        update(() -> showProject(selected, "Runtime: " + updated.acceleratorLabel()
+                                + " \u00b7 " + updated.threadLabel() + " threads."));
+                    });
+                })
+                .show();
+    }
+
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
@@ -376,6 +543,24 @@ public final class MainActivity extends Activity {
             }
             return;
         }
+        if (request == CAMERA_IMAGE) {
+            String path = pendingCameraPath;
+            String expectedProj = pickerProject;
+            pendingCameraPath = null;
+            pickerProject = null;
+            if (busy || result != RESULT_OK || path == null) {
+                if (path != null) new File(path).delete();
+                return;
+            }
+            File captured = new File(path);
+            if (project != null && project.folder.getName().equals(expectedProj) && captured.isFile()) {
+                run(Uri.fromFile(captured), null, -1, true, captured);
+            } else {
+                captured.delete();
+                status.setText("The project changed. Capture a photo for the current project.");
+            }
+            return;
+        }
         if (busy || result != RESULT_OK || data == null) {
             return;
         }
@@ -385,9 +570,16 @@ public final class MainActivity extends Activity {
             readQr(data.getData());
         } else if (request == TEST_IMAGE && data.getData() != null) {
             if (project != null && project.folder.getName().equals(pickerProject)) {
-                run(data.getData(), -1);
+                run(data.getData(), null, -1);
             } else {
                 status.setText("The project changed. Choose an image for the current project.");
+            }
+            pickerProject = null;
+        } else if (request == TEST_AUDIO && data.getData() != null) {
+            if (project != null && project.folder.getName().equals(pickerProject)) {
+                run(null, data.getData(), -1);
+            } else {
+                status.setText("The project changed. Choose audio for the current project.");
             }
             pickerProject = null;
         }
@@ -493,15 +685,41 @@ public final class MainActivity extends Activity {
                 labels[index] = project.examples.getJSONObject(index).getString("name");
             }
             new AlertDialog.Builder(this).setTitle("Examples")
-                    .setItems(labels, (dialog, index) -> run(null, index)).show();
+                    .setItems(labels, (dialog, index) -> run(null, null, index)).show();
         } catch (Exception error) {
             status.setText("The saved examples could not be opened.");
         }
     }
 
-    private void run(Uri image, int example) {
+    private void startBenchmark() {
+        if (busy || session.state == TestState.RUNNING || project == null) return;
+        if (!project.hasMediaInput()) {
+            runBenchmark(-1);
+            return;
+        }
+        if (project.examples.length() == 0) {
+            status.setText("Add a reference example to benchmark image or audio pipelines.");
+            return;
+        }
+        if (project.examples.length() == 1) {
+            runBenchmark(0);
+            return;
+        }
+        try {
+            String[] labels = new String[project.examples.length()];
+            for (int index = 0; index < labels.length; index++) {
+                labels[index] = project.examples.getJSONObject(index).getString("name");
+            }
+            new AlertDialog.Builder(this).setTitle("Benchmark example")
+                    .setItems(labels, (dialog, index) -> runBenchmark(index)).show();
+        } catch (Exception error) {
+            status.setText("The saved examples could not be opened.");
+        }
+    }
+
+    private void runBenchmark(int example) {
         if (busy || session.state == TestState.RUNNING) return;
-        if (!project.isImageOnly() && form == null) {
+        if (!project.isImageOnly() && !project.isAudioOnly() && form == null) {
             status.setText("The saved input form could not be opened.");
             return;
         }
@@ -509,68 +727,199 @@ public final class MainActivity extends Activity {
             form.populate(project.examples.optJSONObject(example).optJSONObject("inputs"));
         }
         session.record = null;
+        session.overlayBitmap = null;
         JSONObject submitted = form == null ? null : form.snapshot();
         session.submitted = submitted;
         session.state = TestState.RUNNING;
         previousInputs.setVisibility(View.GONE);
         resultActions.setVisibility(View.GONE);
+        if (detectionPreview != null) detectionPreview.setVisibility(View.GONE);
         TestSession attempt = session;
         RunStore.Trace trace = new RunStore.Trace(message -> runOnUiThread(() -> {
             MainActivity view = attempt.activeView();
             if (view != null) view.status.setText(message);
         }));
         Project selected = project;
-        if (getCurrentFocus() != null) {
-            getSystemService(InputMethodManager.class).hideSoftInputFromWindow(getCurrentFocus().getWindowToken(), 0);
-            getCurrentFocus().clearFocus();
-        }
-        setBusy(true, "Running on this phone");
+        hideKeyboard();
+        setBusy(true, "Benchmarking (cold + " + BENCHMARK_WARM_RUNS + " warm runs)");
         results.setText("");
         log.setText("");
         log.setVisibility(View.GONE);
         executor.submit(() -> {
-            File temporary = null;
             JSONObject output = null;
             String failure = null;
             String prepared = null;
+            BenchmarkStats stats = null;
+            Bitmap overlay = null;
+            File imageSource = null;
             try {
                 Map<String, Object> inputs = new HashMap<>();
                 if (selected.tabularInputs.length() > 0) {
                     inputs.putAll(runner.tabularInputs(submitted, trace));
                 }
                 if (selected.hasImageInput()) {
+                    String assetPath = selected.examples.getJSONObject(example)
+                            .getJSONObject("inputs").getJSONObject(selected.imageName).getString("asset");
+                    imageSource = selected.assetFile(assetPath);
+                    inputs.put(selected.imageName, imageSource);
+                }
+                if (selected.hasAudioInput()) {
+                    String assetPath = selected.examples.getJSONObject(example)
+                            .getJSONObject("inputs").getJSONObject(selected.audioName).getString("asset");
+                    inputs.put(selected.audioName, selected.assetFile(assetPath));
+                }
+
+                trace.begin(runner.modelLoaded());
+                long coldStart = SystemClock.elapsedRealtimeNanos();
+                JSONObject values = runner.result(inputs, trace);
+                double coldMs = (SystemClock.elapsedRealtimeNanos() - coldStart) / 1e6;
+
+                double[] warmSamples = new double[BENCHMARK_WARM_RUNS];
+                for (int i = 0; i < BENCHMARK_WARM_RUNS; i++) {
+                    int iter = i + 1;
+                    runOnUiThread(() -> {
+                        MainActivity view = attempt.activeView();
+                        if (view != null) view.status.setText("Benchmarking " + iter + "/" + BENCHMARK_WARM_RUNS);
+                    });
+                    long wStart = SystemClock.elapsedRealtimeNanos();
+                    values = runner.result(inputs, msg -> {});
+                    warmSamples[i] = (SystemClock.elapsedRealtimeNanos() - wStart) / 1e6;
+                }
+                stats = BenchmarkStats.compute(coldMs, warmSamples);
+                prepared = RunPresentation.outputs(selected.outputs, values);
+                output = values;
+                overlay = maybeRenderDetectionOverlay(selected, imageSource, values);
+            } catch (Exception | LinkageError error) {
+                failure = runError(trace.stage(), error);
+            } finally {
+                trace.stop(failure);
+            }
+            try {
+                RunStore.Record record = trace.finish(this, selected, output, failure, runner, stats);
+                if (example >= 0) record.json.put("example_name", selected.examples.getJSONObject(example).getString("name"));
+                String message = failure == null ? "Benchmark complete" : "Benchmark failed";
+                try {
+                    runStore.save(record);
+                } catch (RuntimeException error) {
+                    message += ". Could not save this run to history.";
+                }
+                String outcome = message;
+                String display = record.summary(prepared);
+                Bitmap finalOverlay = overlay;
+                runOnUiThread(() -> {
+                    attempt.record = record;
+                    attempt.overlayBitmap = finalOverlay;
+                    attempt.outcome = outcome;
+                    attempt.state = "success".equals(record.json.optString("status")) ? TestState.RESULT : TestState.FAILED;
+                    MainActivity view = attempt.activeView();
+                    if (view != null) {
+                        view.setBusy(false, outcome);
+                        view.displayResult(display);
+                        view.revealResult();
+                    }
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    attempt.state = TestState.EDITING;
+                    MainActivity view = attempt.activeView();
+                    if (view != null) view.setBusy(false, "Could not prepare benchmark result.");
+                });
+            }
+        });
+    }
+
+    private void run(Uri image, Uri audio, int example) {
+        run(image, audio, example, false, null);
+    }
+
+    private void run(Uri image, Uri audio, int example, boolean deleteSourceOnFinish, File tempSourceFile) {
+        if (busy || session.state == TestState.RUNNING) return;
+        if (!project.isImageOnly() && !project.isAudioOnly() && form == null) {
+            status.setText("The saved input form could not be opened.");
+            return;
+        }
+        if (example >= 0 && form != null) {
+            form.populate(project.examples.optJSONObject(example).optJSONObject("inputs"));
+        }
+        session.record = null;
+        session.overlayBitmap = null;
+        JSONObject submitted = form == null ? null : form.snapshot();
+        session.submitted = submitted;
+        session.state = TestState.RUNNING;
+        previousInputs.setVisibility(View.GONE);
+        resultActions.setVisibility(View.GONE);
+        if (detectionPreview != null) detectionPreview.setVisibility(View.GONE);
+        TestSession attempt = session;
+        RunStore.Trace trace = new RunStore.Trace(message -> runOnUiThread(() -> {
+            MainActivity view = attempt.activeView();
+            if (view != null) view.status.setText(message);
+        }));
+        Project selected = project;
+        hideKeyboard();
+        setBusy(true, "Running on this phone");
+        results.setText("");
+        log.setText("");
+        log.setVisibility(View.GONE);
+        executor.submit(() -> {
+            File temporaryImage = null;
+            File temporaryAudio = null;
+            JSONObject output = null;
+            String failure = null;
+            String prepared = null;
+            Bitmap overlay = null;
+            try {
+                Map<String, Object> inputs = new HashMap<>();
+                if (selected.tabularInputs.length() > 0) {
+                    inputs.putAll(runner.tabularInputs(submitted, trace));
+                }
+                trace.begin(runner.modelLoaded());
+                File imageSource = null;
+                if (selected.hasImageInput()) {
                     trace.accept("Validating image input");
-                    File source;
-                    if (image == null) {
+                    if (tempSourceFile != null && deleteSourceOnFinish) {
+                        imageSource = tempSourceFile;
+                    } else if (image == null) {
                         String assetPath = selected.examples.getJSONObject(example)
                                 .getJSONObject("inputs").getJSONObject(selected.imageName).getString("asset");
-                        source = selected.assetFile(assetPath);
-                        trace.begin(runner.modelLoaded());
+                        imageSource = selected.assetFile(assetPath);
                     } else {
-                        trace.begin(runner.modelLoaded());
                         trace.accept("Reading image");
-                        temporary = File.createTempFile("test-image-", ".input", getFilesDir());
-                        copyImage(image, temporary);
-                        source = temporary;
+                        temporaryImage = File.createTempFile("test-image-", ".input", getFilesDir());
+                        copyImage(image, temporaryImage);
+                        imageSource = temporaryImage;
                     }
-                    inputs.put(selected.imageName, source);
-                } else {
-                    trace.begin(runner.modelLoaded());
+                    inputs.put(selected.imageName, imageSource);
+                }
+                if (selected.hasAudioInput()) {
+                    trace.accept("Validating audio input");
+                    File audioSource;
+                    if (audio == null) {
+                        String assetPath = selected.examples.getJSONObject(example)
+                                .getJSONObject("inputs").getJSONObject(selected.audioName).getString("asset");
+                        audioSource = selected.assetFile(assetPath);
+                    } else {
+                        trace.accept("Reading audio");
+                        temporaryAudio = File.createTempFile("test-audio-", ".wav", getFilesDir());
+                        copyImage(audio, temporaryAudio);
+                        audioSource = temporaryAudio;
+                    }
+                    inputs.put(selected.audioName, audioSource);
                 }
                 JSONObject values = runner.result(inputs, trace);
                 trace.accept("Preparing output for display");
                 prepared = RunPresentation.outputs(selected.outputs, values);
                 output = values;
+                overlay = maybeRenderDetectionOverlay(selected, imageSource, values);
             } catch (Exception | LinkageError error) {
                 failure = runError(trace.stage(), error);
             } finally {
                 trace.stop(failure);
-                if (temporary != null) {
-                    temporary.delete();
-                }
+                if (temporaryImage != null) temporaryImage.delete();
+                if (temporaryAudio != null) temporaryAudio.delete();
+                if (deleteSourceOnFinish && tempSourceFile != null) tempSourceFile.delete();
             }
             try {
-                RunStore.Record record = trace.finish(this, selected, output, failure);
+                RunStore.Record record = trace.finish(this, selected, output, failure, runner, null);
                 if (example >= 0) record.json.put("example_name", selected.examples.getJSONObject(example).getString("name"));
                 String message = failure == null ? "Prediction complete" : "Run failed";
                 try {
@@ -580,8 +929,10 @@ public final class MainActivity extends Activity {
                 }
                 String outcome = message;
                 String display = record.summary(prepared);
+                Bitmap finalOverlay = overlay;
                 runOnUiThread(() -> {
                     attempt.record = record;
+                    attempt.overlayBitmap = finalOverlay;
                     attempt.outcome = outcome;
                     attempt.state = "success".equals(record.json.optString("status")) ? TestState.RESULT : TestState.FAILED;
                     MainActivity view = attempt.activeView();
@@ -599,6 +950,34 @@ public final class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    private void hideKeyboard() {
+        if (getCurrentFocus() != null) {
+            InputMethodManager imm = getSystemService(InputMethodManager.class);
+            if (imm != null) {
+                imm.hideSoftInputFromWindow(getCurrentFocus().getWindowToken(), 0);
+            }
+            getCurrentFocus().clearFocus();
+        }
+    }
+
+    private static Bitmap maybeRenderDetectionOverlay(Project selected, File imageFile, JSONObject values) {
+        if (imageFile == null || values == null || selected == null) return null;
+        for (int i = 0; i < selected.outputs.length(); i++) {
+            JSONObject out = selected.outputs.optJSONObject(i);
+            if (out != null && "boxes".equals(out.optString("view"))) {
+                JSONArray boxes = values.optJSONArray(out.optString("name"));
+                if (boxes != null) {
+                    try {
+                        return DetectionOverlay.render(imageFile, selected.orientation, boxes, 1080);
+                    } catch (IOException ignored) {
+                        return null;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private void copyImage(Uri image, File destination) throws IOException {
@@ -630,6 +1009,9 @@ public final class MainActivity extends Activity {
             case "Reading image":
             case "Preparing image":
                 return "Could not run this image. Choose a readable JPEG or PNG within 32 MB and 12 megapixels.";
+            case "Reading audio":
+            case "Preparing audio":
+                return "Could not run this audio file. Choose a readable PCM 16-bit WAV file within 32 MB.";
             case "Starting Python":
             case "Loading model":
             case "Loading scaler":
@@ -930,7 +1312,7 @@ public final class MainActivity extends Activity {
         boolean row = layout.getOrientation() == LinearLayout.HORIZONTAL;
         LinearLayout.LayoutParams params = row ? new LinearLayout.LayoutParams(0, -2, 1)
                 : new LinearLayout.LayoutParams(-1, -2);
-        params.setMargins(0, dp(10), row && layout.getChildCount() == 0 ? dp(8) : 0, 0);
+        params.setMargins(row && layout.getChildCount() > 0 ? dp(8) : 0, dp(10), 0, 0);
         layout.addView(button, params);
         actions.add(button);
     }

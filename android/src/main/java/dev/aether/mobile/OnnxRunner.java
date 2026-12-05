@@ -24,96 +24,142 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Generic ONNX Runtime (.onnx) runner supporting tensors and ai.onnx.ml pipelines. */
+/** Generic ONNX Runtime (.onnx) runner supporting chained models, ai.onnx.ml, threads, and NNAPI. */
 final class OnnxRunner extends PipelineRunner {
+    private static final class LoadedModel {
+        final OrtSession session;
+        final String[] inputNames;
+        final TensorValue.DType[] inputDtypes;
+        final int[][] inputShapes;
+        final String[] outputNames;
+        final TensorValue.DType[] outputDtypes;
+
+        LoadedModel(OrtSession session, String[] inputNames, TensorValue.DType[] inputDtypes,
+                int[][] inputShapes, String[] outputNames, TensorValue.DType[] outputDtypes) {
+            this.session = session;
+            this.inputNames = inputNames;
+            this.inputDtypes = inputDtypes;
+            this.inputShapes = inputShapes;
+            this.outputNames = outputNames;
+            this.outputDtypes = outputDtypes;
+        }
+    }
+
     private OrtEnvironment env;
-    private OrtSession session;
-    private String[] inputNames;
-    private TensorValue.DType[] inputDtypes;
-    private int[][] inputShapes;
-    private String[] outputNames;
-    private TensorValue.DType[] outputDtypes;
+    private final Map<String, LoadedModel> models = new HashMap<>();
+    private final int modelStepCount;
+    private String acceleratorUsed = "cpu";
+    private int activeThreads = 1;
 
     OnnxRunner(Context context, Project project) {
         super(context, project);
+        int count = 0;
+        for (Map<String, Object> step : project.parsedSteps) {
+            if ("onnx".equals(step.get("kind"))) {
+                count++;
+            }
+        }
+        modelStepCount = count;
     }
 
     @Override
     void ensureLoaded() throws Exception {
-        loadModel(findModelStep());
-    }
-
-    private Map<String, Object> findModelStep() throws IOException {
+        if (modelStepCount == 0) {
+            throw new IOException("The ONNX project has no onnx model step.");
+        }
         for (Map<String, Object> step : project.parsedSteps) {
             if ("onnx".equals(step.get("kind"))) {
-                return step;
+                loadModel(step);
             }
         }
-        throw new IOException("The ONNX project has no onnx model step.");
     }
 
     @SuppressWarnings("unchecked")
     private void loadModel(Map<String, Object> step) throws IOException {
-        if (session != null) {
+        String stepName = (String) step.get("name");
+        if (models.containsKey(stepName)) {
             return;
         }
         File modelFile = project.assetFile((String) step.get("model"));
+        RuntimeConfig config = RuntimeConfig.load(context);
+        activeThreads = config.resolvedThreads();
         try {
             env = OrtEnvironment.getEnvironment();
-            OrtSession.SessionOptions options = new OrtSession.SessionOptions();
+            OrtSession candidate = createSessionWithFallback(modelFile, config);
+            boolean kept = false;
             try {
-                options.setIntraOpNumThreads(1);
-                OrtSession candidate = env.createSession(modelFile.getPath(), options);
-                try {
-                    Map<String, NodeInfo> modelInputs = candidate.getInputInfo();
-                    Map<String, NodeInfo> modelOutputs = candidate.getOutputInfo();
-                    List<Map<String, Object>> inSpecs = (List<Map<String, Object>>) step.get("input_specs");
-                    List<Map<String, Object>> outSpecs = (List<Map<String, Object>>) step.get("output_specs");
+                Map<String, NodeInfo> modelInputs = candidate.getInputInfo();
+                Map<String, NodeInfo> modelOutputs = candidate.getOutputInfo();
+                List<Map<String, Object>> inSpecs = (List<Map<String, Object>>) step.get("input_specs");
+                List<Map<String, Object>> outSpecs = (List<Map<String, Object>>) step.get("output_specs");
 
-                    inputNames = new String[inSpecs.size()];
-                    inputDtypes = new TensorValue.DType[inSpecs.size()];
-                    inputShapes = new int[inSpecs.size()][];
-                    for (int i = 0; i < inSpecs.size(); i++) {
-                        Map<String, Object> spec = inSpecs.get(i);
-                        String name = (String) spec.get("name");
-                        NodeInfo node = modelInputs.get(name);
-                        if (node == null || !(node.getInfo() instanceof TensorInfo)) {
-                            throw new IOException("ONNX model is missing tensor input: " + name);
-                        }
-                        TensorInfo info = (TensorInfo) node.getInfo();
-                        TensorValue.DType expectedDtype = TensorValue.DType.fromWire((String) spec.get("dtype"));
-                        validateTensorInfo(name, info, expectedDtype, (List<Object>) spec.get("shape"));
-                        inputNames[i] = name;
-                        inputDtypes[i] = expectedDtype;
-                        inputShapes[i] = toIntShape(info.getShape());
+                String[] inputNames = new String[inSpecs.size()];
+                TensorValue.DType[] inputDtypes = new TensorValue.DType[inSpecs.size()];
+                int[][] inputShapes = new int[inSpecs.size()][];
+                for (int i = 0; i < inSpecs.size(); i++) {
+                    Map<String, Object> spec = inSpecs.get(i);
+                    String name = (String) spec.get("name");
+                    NodeInfo node = modelInputs.get(name);
+                    if (node == null || !(node.getInfo() instanceof TensorInfo)) {
+                        throw new IOException("ONNX model is missing tensor input: " + name);
                     }
-
-                    outputNames = new String[outSpecs.size()];
-                    outputDtypes = new TensorValue.DType[outSpecs.size()];
-                    for (int i = 0; i < outSpecs.size(); i++) {
-                        Map<String, Object> spec = outSpecs.get(i);
-                        String name = (String) spec.get("name");
-                        NodeInfo node = modelOutputs.get(name);
-                        if (node == null || !(node.getInfo() instanceof TensorInfo)) {
-                            throw new IOException("ONNX model is missing tensor output (check ZipMap): " + name);
-                        }
-                        TensorInfo info = (TensorInfo) node.getInfo();
-                        TensorValue.DType expectedDtype = TensorValue.DType.fromWire((String) spec.get("dtype"));
-                        validateTensorInfo(name, info, expectedDtype, (List<Object>) spec.get("shape"));
-                        outputNames[i] = name;
-                        outputDtypes[i] = expectedDtype;
-                    }
-                    session = candidate;
-                } finally {
-                    if (session != candidate) {
-                        candidate.close();
-                    }
+                    TensorInfo info = (TensorInfo) node.getInfo();
+                    TensorValue.DType expectedDtype = TensorValue.DType.fromWire((String) spec.get("dtype"));
+                    validateTensorInfo(name, info, expectedDtype, (List<Object>) spec.get("shape"));
+                    inputNames[i] = name;
+                    inputDtypes[i] = expectedDtype;
+                    inputShapes[i] = toIntShape(info.getShape());
                 }
+
+                String[] outputNames = new String[outSpecs.size()];
+                TensorValue.DType[] outputDtypes = new TensorValue.DType[outSpecs.size()];
+                for (int i = 0; i < outSpecs.size(); i++) {
+                    Map<String, Object> spec = outSpecs.get(i);
+                    String name = (String) spec.get("name");
+                    NodeInfo node = modelOutputs.get(name);
+                    if (node == null || !(node.getInfo() instanceof TensorInfo)) {
+                        throw new IOException("ONNX model is missing tensor output (check ZipMap): " + name);
+                    }
+                    TensorInfo info = (TensorInfo) node.getInfo();
+                    TensorValue.DType expectedDtype = TensorValue.DType.fromWire((String) spec.get("dtype"));
+                    validateTensorInfo(name, info, expectedDtype, (List<Object>) spec.get("shape"));
+                    outputNames[i] = name;
+                    outputDtypes[i] = expectedDtype;
+                }
+                models.put(stepName, new LoadedModel(candidate, inputNames, inputDtypes, inputShapes, outputNames, outputDtypes));
+                kept = true;
             } finally {
-                options.close();
+                if (!kept) {
+                    candidate.close();
+                }
             }
         } catch (OrtException error) {
             throw new IOException("The bundle could not load its ONNX model.", error);
+        }
+    }
+
+    private OrtSession createSessionWithFallback(File modelFile, RuntimeConfig config) throws OrtException {
+        if ("nnapi".equals(config.accelerator)) {
+            OrtSession.SessionOptions nnapiOpts = new OrtSession.SessionOptions();
+            try {
+                nnapiOpts.setIntraOpNumThreads(activeThreads);
+                nnapiOpts.addNnapi();
+                OrtSession session = env.createSession(modelFile.getPath(), nnapiOpts);
+                acceleratorUsed = "nnapi";
+                return session;
+            } catch (OrtException | RuntimeException ignored) {
+                // Fall back to CPU when NNAPI rejects dynamic shapes, ops, or device capabilities.
+            } finally {
+                nnapiOpts.close();
+            }
+        }
+        OrtSession.SessionOptions cpuOpts = new OrtSession.SessionOptions();
+        try {
+            cpuOpts.setIntraOpNumThreads(activeThreads);
+            acceleratorUsed = "nnapi".equals(config.accelerator) ? "cpu (nnapi fallback)" : "cpu";
+            return env.createSession(modelFile.getPath(), cpuOpts);
+        } finally {
+            cpuOpts.close();
         }
     }
 
@@ -156,30 +202,32 @@ final class OnnxRunner extends PipelineRunner {
 
     @Override
     Object[] runModelStep(Map<String, Object> step, Map<String, Object> arguments, Progress progress) throws Exception {
-        if (session == null) {
+        String stepName = (String) step.get("name");
+        if (!models.containsKey(stepName)) {
             progress.load("Loading model", () -> loadModel(step));
         }
+        LoadedModel model = models.get(stepName);
         progress.accept("Running prediction");
         Map<String, OnnxTensor> feed = new HashMap<>();
         Set<String> requested = new HashSet<>();
-        for (String outName : outputNames) {
+        for (String outName : model.outputNames) {
             requested.add(outName);
         }
         try {
-            for (int i = 0; i < inputNames.length; i++) {
-                TensorValue tv = TensorValue.coerceInput(arguments.get("in_" + i), inputDtypes[i], inputShapes[i]);
-                feed.put(inputNames[i], toOnnxTensor(tv));
+            for (int i = 0; i < model.inputNames.length; i++) {
+                TensorValue tv = TensorValue.coerceInput(arguments.get("in_" + i), model.inputDtypes[i], model.inputShapes[i]);
+                feed.put(model.inputNames[i], toOnnxTensor(tv));
             }
-            try (OrtSession.Result result = session.run(feed, requested)) {
-                Object[] outputs = new Object[outputNames.length];
-                for (int i = 0; i < outputNames.length; i++) {
-                    final String outName = outputNames[i];
+            try (OrtSession.Result result = model.session.run(feed, requested)) {
+                Object[] outputs = new Object[model.outputNames.length];
+                for (int i = 0; i < model.outputNames.length; i++) {
+                    final String outName = model.outputNames[i];
                     OnnxValue val = result.get(outName).orElseThrow(
                             () -> new IOException("Missing ONNX output: " + outName));
                     if (!(val instanceof OnnxTensor)) {
                         throw new IOException("ONNX output must be a tensor: " + outName);
                     }
-                    outputs[i] = fromOnnxTensor((OnnxTensor) val, outputDtypes[i]);
+                    outputs[i] = fromOnnxTensor((OnnxTensor) val, model.outputDtypes[i]);
                 }
                 return outputs;
             }
@@ -270,19 +318,29 @@ final class OnnxRunner extends PipelineRunner {
     }
 
     @Override
+    int configuredThreads() {
+        return activeThreads;
+    }
+
+    @Override
+    String acceleratorUsed() {
+        return acceleratorUsed;
+    }
+
+    @Override
     boolean modelLoaded() {
-        return session != null;
+        return modelStepCount > 0 && models.size() == modelStepCount;
     }
 
     @Override
     public void close() {
-        if (session != null) {
+        for (LoadedModel model : models.values()) {
             try {
-                session.close();
+                model.session.close();
             } catch (OrtException ignored) {
                 // Closing best-effort on teardown.
             }
-            session = null;
         }
+        models.clear();
     }
 }

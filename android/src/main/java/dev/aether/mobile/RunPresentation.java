@@ -24,6 +24,22 @@ final class RunPresentation {
                     String label = classes != null ? classes.optString(score, "Class " + score) : "Class " + score;
                     display.append(String.format(Locale.ROOT, "\n%s   %.3f", label, scores.optDouble(score)));
                 }
+            } else if ("boxes".equals(control.optString("view")) && scores != null) {
+                if (scores.length() == 0) {
+                    display.append("   None");
+                } else {
+                    for (int b = 0; b < scores.length(); b++) {
+                        JSONObject item = scores.optJSONObject(b);
+                        if (item == null) continue;
+                        JSONArray box = item.optJSONArray("box");
+                        String coords = box != null && box.length() == 4
+                                ? String.format(Locale.ROOT, "[%.2f, %.2f, %.2f, %.2f]",
+                                        box.optDouble(0), box.optDouble(1), box.optDouble(2), box.optDouble(3))
+                                : "[]";
+                        display.append(String.format(Locale.ROOT, "\n%s   %.3f  %s",
+                                item.optString("label"), item.optDouble("score"), coords));
+                    }
+                }
             } else {
                 display.append("   ").append(values.optString(key));
                 if (control.has("unit")) {

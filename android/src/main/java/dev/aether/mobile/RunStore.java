@@ -114,12 +114,14 @@ final class RunStore extends SQLiteOpenHelper {
         private final Consumer<String> progress;
         private String stage = "Starting run";
         private String failedStep;
+        private DeviceSpecs.MemorySample beforeMemory;
 
         Trace(Consumer<String> progress) {
             this.progress = progress;
         }
 
         void begin(boolean modelLoaded) {
+            beforeMemory = DeviceSpecs.sampleMemory();
             timing.begin(modelLoaded);
         }
 
@@ -175,14 +177,26 @@ final class RunStore extends SQLiteOpenHelper {
         }
 
         Record finish(Context context, Project project, JSONObject outputs, String error) throws JSONException, IOException {
+            return finish(context, project, outputs, error, null, null);
+        }
+
+        Record finish(Context context, Project project, JSONObject outputs, String error,
+                PipelineRunner runner, BenchmarkStats benchmark) throws JSONException, IOException {
             JSONObject identity = new JSONObject().put("id", project.id).put("name", project.name)
                     .put("version", project.version).put("content_sha256", project.contentFingerprint());
             JSONObject device = DeviceSpecs.collect(context);
+            DeviceSpecs.MemorySample afterMemory = DeviceSpecs.sampleMemory();
+            JSONObject memory = DeviceSpecs.memoryJson(beforeMemory, afterMemory);
             JSONObject failure = error == null ? null : new JSONObject().put("message", error)
                     .put("code", failedStep != null ? "step.failed" : timing.totalMs == null ? "input.invalid" : "pipeline.failed")
                     .put("step_id", failedStep).put("stage", stage);
             JSONObject runtime = new JSONObject(project.runtime.toString())
                     .put("id", project.adapter.id).put("version", project.runtimeVersion());
+            if (runner != null) {
+                runtime.put("threads", runner.configuredThreads());
+                runtime.put("accelerator_requested", runner.acceleratorRequested());
+                runtime.put("accelerator_used", runner.acceleratorUsed());
+            }
             JSONObject report = new JSONObject().put("schema_version", 2).put("run_id", UUID.randomUUID().toString())
                     .put("timing_schema_version", RunTiming.VERSION).put("timing_state", timing.state)
                     .put("total_pipeline_ms", timing.totalMs == null ? JSONObject.NULL : timing.totalMs)
@@ -192,8 +206,20 @@ final class RunStore extends SQLiteOpenHelper {
                     .put("project", identity).put("started_at_epoch_ms", wallTime)
                     .put("elapsed_ms", timing.totalMs == null ? timing.attemptMs : timing.totalMs)
                     .put("status", error == null ? "success" : "failed").put("outputs", outputs)
-                    .put("error", error).put("failure", failure).put("log", events).put("device", device).put("runtime", runtime)
+                    .put("error", error).put("failure", failure).put("log", events).put("device", device)
+                    .put("memory", memory).put("runtime", runtime)
                     .put("result_views", project.outputs);
+            if (benchmark != null) {
+                report.put("benchmark", new JSONObject()
+                        .put("warm_runs", benchmark.warmRuns)
+                        .put("cold_ms", benchmark.coldMs)
+                        .put("min_ms", benchmark.minMs)
+                        .put("median_ms", benchmark.medianMs)
+                        .put("p95_ms", benchmark.p95Ms)
+                        .put("max_ms", benchmark.maxMs)
+                        .put("mean_ms", benchmark.meanMs)
+                        .put("throughput_rps", benchmark.throughputRps));
+            }
             return new Record(report);
         }
 
@@ -238,6 +264,29 @@ final class RunStore extends SQLiteOpenHelper {
             return DeviceSpecs.formatFromJson(json.optJSONObject("device"));
         }
 
+        String runtimeLine() {
+            JSONObject rt = json.optJSONObject("runtime");
+            if (rt == null) return "";
+            String id = rt.optString("id");
+            String acc = rt.optString("accelerator_used", rt.optString("accelerator_requested"));
+            int threads = rt.optInt("threads", -1);
+            StringBuilder sb = new StringBuilder();
+            if (!id.isEmpty()) sb.append(id);
+            if (!acc.isEmpty()) {
+                if (sb.length() > 0) sb.append(" \u00b7 ");
+                sb.append(acc.toUpperCase(Locale.ROOT));
+            }
+            if (threads > 0) {
+                if (sb.length() > 0) sb.append(" \u00b7 ");
+                sb.append(threads).append(threads == 1 ? " thread" : " threads");
+            }
+            return sb.toString();
+        }
+
+        String memoryLine() {
+            return DeviceSpecs.formatMemoryFromJson(json.optJSONObject("memory"));
+        }
+
         String title() {
             JSONObject output = json.optJSONObject("outputs");
             if (output == null) {
@@ -245,8 +294,18 @@ final class RunStore extends SQLiteOpenHelper {
             }
             JSONArray controls = json.optJSONArray("result_views");
             JSONObject first = controls == null ? null : controls.optJSONObject(0);
-            return first == null ? output.optString("prediction", "Prediction")
-                    : (output.optString(first.optString("name")) + " " + first.optString("unit")).trim();
+            if (first == null) {
+                return output.optString("prediction", "Prediction");
+            }
+            if ("boxes".equals(first.optString("view"))) {
+                JSONArray boxes = output.optJSONArray(first.optString("name"));
+                int count = boxes == null ? 0 : boxes.length();
+                if (count == 0) return "0 detections";
+                JSONObject top = boxes.optJSONObject(0);
+                String topLbl = top == null ? "" : top.optString("label");
+                return count == 1 && !topLbl.isEmpty() ? topLbl : count + " detections";
+            }
+            return (output.optString(first.optString("name")) + " " + first.optString("unit")).trim();
         }
 
         String summary() {
@@ -259,9 +318,22 @@ final class RunStore extends SQLiteOpenHelper {
             if (output == null) {
                 return json.optString("error") + "\n" + time;
             }
+            StringBuilder suffix = new StringBuilder("\n\n").append(time);
+            JSONObject bench = json.optJSONObject("benchmark");
+            if (bench != null) {
+                suffix.append(String.format(Locale.ROOT,
+                        "\nBenchmark (%dx warm)   cold %.1f ms \u00b7 median %.1f ms \u00b7 p95 %.1f ms \u00b7 min %.1f ms \u00b7 max %.1f ms \u00b7 %.1f inf/s",
+                        bench.optInt("warm_runs"), bench.optDouble("cold_ms"), bench.optDouble("median_ms"),
+                        bench.optDouble("p95_ms"), bench.optDouble("min_ms"), bench.optDouble("max_ms"),
+                        bench.optDouble("throughput_rps")));
+            }
+            String rt = runtimeLine();
+            if (!rt.isEmpty()) suffix.append("\nRuntime   ").append(rt);
+            String mem = memoryLine();
+            if (!mem.isEmpty()) suffix.append("\nMemory   ").append(mem);
             JSONArray views = json.optJSONArray("result_views");
             if (views != null) {
-                return (prepared == null ? RunPresentation.outputs(views, output) : prepared) + "\n\n" + time;
+                return (prepared == null ? RunPresentation.outputs(views, output) : prepared) + suffix;
             }
             JSONObject labels = json.optJSONObject("result_labels");
             if (labels == null) labels = new JSONObject();

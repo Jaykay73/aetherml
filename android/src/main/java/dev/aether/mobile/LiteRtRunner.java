@@ -6,6 +6,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.MappedByteBuffer;
 import java.nio.channels.FileChannel;
 import java.util.HashMap;
 import java.util.List;
@@ -14,49 +15,97 @@ import org.tensorflow.lite.DataType;
 import org.tensorflow.lite.Interpreter;
 import org.tensorflow.lite.Tensor;
 
-/** Generic LiteRT (.tflite) runner with dynamic tensor verification and warm buffer reuse. */
+/** Generic LiteRT (.tflite) runner supporting chained models, buffer reuse, threads, and NNAPI. */
 final class LiteRtRunner extends PipelineRunner {
-    private Interpreter interpreter;
-    private int[] inputIndices;
-    private TensorValue.DType[] inputDtypes;
-    private int[][] inputShapes;
-    private ByteBuffer[] inputBuffers;
-    private int[] outputIndices;
-    private TensorValue.DType[] outputDtypes;
-    private int[][] outputShapes;
-    private Map<Integer, ByteBuffer> allOutputBuffers;
+    private static final class LoadedModel {
+        final Interpreter interpreter;
+        final int[] inputIndices;
+        final TensorValue.DType[] inputDtypes;
+        final int[][] inputShapes;
+        final ByteBuffer[] inputBuffers;
+        final int[] outputIndices;
+        final TensorValue.DType[] outputDtypes;
+        final int[][] outputShapes;
+        final Map<Integer, ByteBuffer> allOutputBuffers;
+
+        LoadedModel(Interpreter interpreter, int[] inputIndices, TensorValue.DType[] inputDtypes,
+                int[][] inputShapes, ByteBuffer[] inputBuffers, int[] outputIndices,
+                TensorValue.DType[] outputDtypes, int[][] outputShapes,
+                Map<Integer, ByteBuffer> allOutputBuffers) {
+            this.interpreter = interpreter;
+            this.inputIndices = inputIndices;
+            this.inputDtypes = inputDtypes;
+            this.inputShapes = inputShapes;
+            this.inputBuffers = inputBuffers;
+            this.outputIndices = outputIndices;
+            this.outputDtypes = outputDtypes;
+            this.outputShapes = outputShapes;
+            this.allOutputBuffers = allOutputBuffers;
+        }
+    }
+
+    private final Map<String, LoadedModel> models = new HashMap<>();
+    private final int modelStepCount;
+    private String acceleratorUsed = "cpu";
+    private int activeThreads = 1;
 
     LiteRtRunner(Context context, Project project) {
         super(context, project);
+        int count = 0;
+        for (Map<String, Object> step : project.parsedSteps) {
+            if ("litert".equals(step.get("kind"))) {
+                count++;
+            }
+        }
+        modelStepCount = count;
     }
 
     @Override
     void ensureLoaded() throws IOException {
-        Map<String, Object> step = findModelStep();
-        loadModel(step);
-    }
-
-    private Map<String, Object> findModelStep() throws IOException {
+        if (modelStepCount == 0) {
+            throw new IOException("The LiteRT project has no litert model step.");
+        }
         for (Map<String, Object> step : project.parsedSteps) {
             if ("litert".equals(step.get("kind"))) {
-                return step;
+                loadModel(step);
             }
         }
-        throw new IOException("The LiteRT project has no litert model step.");
+    }
+
+    @SuppressWarnings({"unchecked", "deprecation"})
+    private Interpreter createInterpreterWithFallback(MappedByteBuffer mapped, RuntimeConfig config) {
+        if ("nnapi".equals(config.accelerator)) {
+            try {
+                Interpreter.Options nnapiOpts = new Interpreter.Options().setNumThreads(activeThreads);
+                nnapiOpts.setUseNNAPI(true);
+                Interpreter candidate = new Interpreter(mapped, nnapiOpts);
+                candidate.allocateTensors();
+                acceleratorUsed = "nnapi";
+                return candidate;
+            } catch (RuntimeException ignored) {
+                // Fall back to CPU when NNAPI delegation fails for this model or SoC.
+            }
+        }
+        Interpreter candidate = new Interpreter(mapped, new Interpreter.Options().setNumThreads(activeThreads));
+        candidate.allocateTensors();
+        acceleratorUsed = "nnapi".equals(config.accelerator) ? "cpu (nnapi fallback)" : "cpu";
+        return candidate;
     }
 
     @SuppressWarnings("unchecked")
     private void loadModel(Map<String, Object> step) throws IOException {
-        if (interpreter != null) {
+        String stepName = (String) step.get("name");
+        if (models.containsKey(stepName)) {
             return;
         }
         File modelFile = project.assetFile((String) step.get("model"));
+        RuntimeConfig config = RuntimeConfig.load(context);
+        activeThreads = config.resolvedThreads();
         try (FileInputStream stream = new FileInputStream(modelFile)) {
-            Interpreter candidate = new Interpreter(
-                    stream.getChannel().map(FileChannel.MapMode.READ_ONLY, 0, modelFile.length()),
-                    new Interpreter.Options().setNumThreads(1));
+            MappedByteBuffer mapped = stream.getChannel().map(FileChannel.MapMode.READ_ONLY, 0, modelFile.length());
+            Interpreter candidate = createInterpreterWithFallback(mapped, config);
+            boolean kept = false;
             try {
-                candidate.allocateTensors();
                 List<Map<String, Object>> inSpecs = (List<Map<String, Object>>) step.get("input_specs");
                 List<Map<String, Object>> outSpecs = (List<Map<String, Object>>) step.get("output_specs");
 
@@ -69,10 +118,10 @@ final class LiteRtRunner extends PipelineRunner {
                     modelOutputs.put(candidate.getOutputTensor(i).name(), i);
                 }
 
-                inputIndices = new int[inSpecs.size()];
-                inputDtypes = new TensorValue.DType[inSpecs.size()];
-                inputShapes = new int[inSpecs.size()][];
-                inputBuffers = new ByteBuffer[inSpecs.size()];
+                int[] inputIndices = new int[inSpecs.size()];
+                TensorValue.DType[] inputDtypes = new TensorValue.DType[inSpecs.size()];
+                int[][] inputShapes = new int[inSpecs.size()][];
+                ByteBuffer[] inputBuffers = new ByteBuffer[inSpecs.size()];
                 for (int i = 0; i < inSpecs.size(); i++) {
                     Map<String, Object> spec = inSpecs.get(i);
                     String name = (String) spec.get("name");
@@ -89,9 +138,9 @@ final class LiteRtRunner extends PipelineRunner {
                     inputBuffers[i] = ByteBuffer.allocateDirect(tensor.numBytes()).order(ByteOrder.nativeOrder());
                 }
 
-                outputIndices = new int[outSpecs.size()];
-                outputDtypes = new TensorValue.DType[outSpecs.size()];
-                outputShapes = new int[outSpecs.size()][];
+                int[] outputIndices = new int[outSpecs.size()];
+                TensorValue.DType[] outputDtypes = new TensorValue.DType[outSpecs.size()];
+                int[][] outputShapes = new int[outSpecs.size()][];
                 for (int i = 0; i < outSpecs.size(); i++) {
                     Map<String, Object> spec = outSpecs.get(i);
                     String name = (String) spec.get("name");
@@ -107,14 +156,17 @@ final class LiteRtRunner extends PipelineRunner {
                     outputShapes[i] = tensor.shape();
                 }
 
-                allOutputBuffers = new HashMap<>();
+                Map<Integer, ByteBuffer> allOutputBuffers = new HashMap<>();
                 for (int i = 0; i < candidate.getOutputTensorCount(); i++) {
                     allOutputBuffers.put(i, ByteBuffer.allocateDirect(candidate.getOutputTensor(i).numBytes())
                             .order(ByteOrder.nativeOrder()));
                 }
-                interpreter = candidate;
+                models.put(stepName, new LoadedModel(
+                        candidate, inputIndices, inputDtypes, inputShapes, inputBuffers,
+                        outputIndices, outputDtypes, outputShapes, allOutputBuffers));
+                kept = true;
             } finally {
-                if (interpreter != candidate) {
+                if (!kept) {
                     candidate.close();
                 }
             }
@@ -153,30 +205,32 @@ final class LiteRtRunner extends PipelineRunner {
 
     @Override
     Object[] runModelStep(Map<String, Object> step, Map<String, Object> arguments, Progress progress) throws Exception {
-        if (interpreter == null) {
+        String stepName = (String) step.get("name");
+        if (!models.containsKey(stepName)) {
             progress.load("Loading model", () -> loadModel(step));
         }
+        LoadedModel model = models.get(stepName);
         progress.accept("Running prediction");
-        Object[] runInputs = new Object[interpreter.getInputTensorCount()];
-        for (int i = 0; i < inputIndices.length; i++) {
-            TensorValue tv = TensorValue.coerceInput(arguments.get("in_" + i), inputDtypes[i], inputShapes[i]);
-            ByteBuffer buf = inputBuffers[i];
+        Object[] runInputs = new Object[model.interpreter.getInputTensorCount()];
+        for (int i = 0; i < model.inputIndices.length; i++) {
+            TensorValue tv = TensorValue.coerceInput(arguments.get("in_" + i), model.inputDtypes[i], model.inputShapes[i]);
+            ByteBuffer buf = model.inputBuffers[i];
             buf.clear();
             writeBuffer(tv, buf);
             buf.rewind();
-            runInputs[inputIndices[i]] = buf;
+            runInputs[model.inputIndices[i]] = buf;
         }
         Map<Integer, Object> runOutputs = new HashMap<>();
-        for (Map.Entry<Integer, ByteBuffer> entry : allOutputBuffers.entrySet()) {
+        for (Map.Entry<Integer, ByteBuffer> entry : model.allOutputBuffers.entrySet()) {
             entry.getValue().clear();
             runOutputs.put(entry.getKey(), entry.getValue());
         }
-        interpreter.runForMultipleInputsOutputs(runInputs, runOutputs);
-        Object[] results = new Object[outputIndices.length];
-        for (int i = 0; i < outputIndices.length; i++) {
-            ByteBuffer buf = allOutputBuffers.get(outputIndices[i]);
+        model.interpreter.runForMultipleInputsOutputs(runInputs, runOutputs);
+        Object[] results = new Object[model.outputIndices.length];
+        for (int i = 0; i < model.outputIndices.length; i++) {
+            ByteBuffer buf = model.allOutputBuffers.get(model.outputIndices[i]);
             buf.rewind();
-            results[i] = readBuffer(outputDtypes[i], outputShapes[i], buf);
+            results[i] = readBuffer(model.outputDtypes[i], model.outputShapes[i], buf);
         }
         return results;
     }
@@ -223,17 +277,25 @@ final class LiteRtRunner extends PipelineRunner {
     }
 
     @Override
+    int configuredThreads() {
+        return activeThreads;
+    }
+
+    @Override
+    String acceleratorUsed() {
+        return acceleratorUsed;
+    }
+
+    @Override
     boolean modelLoaded() {
-        return interpreter != null;
+        return modelStepCount > 0 && models.size() == modelStepCount;
     }
 
     @Override
     public void close() {
-        if (interpreter != null) {
-            interpreter.close();
-            interpreter = null;
-            inputBuffers = null;
-            allOutputBuffers = null;
+        for (LoadedModel model : models.values()) {
+            model.interpreter.close();
         }
+        models.clear();
     }
 }
