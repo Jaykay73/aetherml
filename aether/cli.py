@@ -1,0 +1,217 @@
+"""Command-line tools for local pipeline work."""
+
+import argparse
+from contextlib import contextmanager, redirect_stdout
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+
+from .bundle import read_manifest
+from .compatibility import TARGET, finding, load_contract
+from .pipeline import Pipeline
+from .schema import PipelineError, check_key
+from .targets import check_bundle, check_pipeline, definition_error, failure_report, preflight
+
+
+def _load_pipeline(definition):
+    path = Path(definition).resolve()
+    if path.suffix != ".py" or not path.is_file():
+        raise PipelineError("Supply a Python file that defines a variable named pipeline.")
+    check_key(path.stem)
+    if path.stem in sys.modules:
+        raise PipelineError("Choose a definition filename that does not shadow an imported module.")
+    cwd = str(Path.cwd())
+    if cwd not in sys.path:
+        sys.path.insert(0, cwd)
+    parent = str(path.parent)
+    if parent not in sys.path:
+        sys.path.insert(0, parent)
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[path.stem] = module
+    spec.loader.exec_module(module)
+    pipeline = getattr(module, "pipeline", None)
+    if not isinstance(pipeline, Pipeline):
+        raise PipelineError("Define a Pipeline instance named pipeline.")
+    return pipeline
+
+
+@contextmanager
+def _project_bundle(path, target):
+    if path.suffix.lower() == ".aether":
+        yield path
+    elif path.suffix.lower() == ".py":
+        with TemporaryDirectory() as directory:
+            yield _load_pipeline(path).package(Path(directory) / "project.aether", target=target)
+    else:
+        raise PipelineError("Supply a .py pipeline definition or a .aether bundle.")
+
+
+def _check(args):
+    if (args.device_api is None) != (not args.device_abi):
+        return failure_report(args.target, "device.incomplete", "device", "Supply both Android API and ABI.",
+                              "Use --device-api and --device-abi together, or omit both for an app-only check.")
+    device = {"api": args.device_api, "abis": args.device_abi} if args.device_api is not None else None
+    if args.project.suffix.lower() == ".aether":
+        return check_bundle(args.project, args.target, device=device)[1]
+    try:
+        pipeline = _load_pipeline(args.project)
+    except Exception as error:
+        return definition_error(args.target, error)
+    report = check_pipeline(pipeline, args.target, device=device)
+    if args.static_only or not report["compatible"] or not any(example.expected is not None for example in pipeline.examples):
+        return report
+    try:
+        examples = pipeline.check()
+        report["examples"] = [{"index": index, "passed": result["passed"], "elapsed_ms": result["elapsed_ms"]}
+                              for index, result in enumerate(examples, start=1)]
+        passed = all(result["passed"] for result in examples)
+    except (PipelineError, OSError, ImportError, ValueError):
+        passed = False
+    if not passed:
+        report["compatible"] = False
+        report["findings"].append(finding("example.desktop_failed", "unsupported", "examples",
+                                           "A desktop reference example failed.", "Run the example locally and correct the expected result or model."))
+    return report
+
+
+def _print_check(report, as_json):
+    if as_json:
+        print(json.dumps(report, indent=2))
+        return
+    print(f"Android compatibility {report['target'] or 'unknown target'}")
+    if report["runtime"]:
+        runtime = report["runtime"]
+        print(f"Runtime {runtime['id']} {runtime['version']}. {runtime['reason']}")
+    for item in report["findings"]:
+        print(f"[{item['status']}] {item['component']} ({item['code']}). {item['message']}")
+        if item["required"] not in (None, "") or item["available"] is not None:
+            print(f"  Required {item['required'] or 'any installed version'}. Available {item['available']}.")
+        if item["suggestion"]:
+            print(f"  {item['suggestion']}")
+    if "examples" in report:
+        print(f"Desktop reference examples passed {sum(item['passed'] for item in report['examples'])}/{len(report['examples'])}.")
+    print("Compatibility result is " + ("supported." if report["compatible"] else "unsupported."))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="aether", description=__doc__)
+    subcommands = parser.add_subparsers(dest="command", required=True)
+    package = subcommands.add_parser("package", help="Build a .aether file from a pipeline.")
+    package.add_argument("definition", type=Path)
+    package.add_argument("-o", "--output", type=Path)
+    package.add_argument("--target", default=TARGET, help=f"App target. Use desktop for an explicit legacy archive. Defaults to {TARGET}.")
+    run = subcommands.add_parser("run", help="Run a pipeline on this computer.")
+    run.add_argument("definition", type=Path)
+    run.add_argument("--input", type=Path, required=True, help="JSON file with input values.")
+    check = subcommands.add_parser("check", help="Check Android compatibility and desktop reference examples.",
+                                   description="Checks declared requirements. Import inspection cannot prove dynamic Python or native code will run on a phone.")
+    check.add_argument("project", type=Path)
+    check.add_argument("--target", default=TARGET)
+    check.add_argument("--json", action="store_true", help="Print a versioned compatibility report.")
+    check.add_argument("--static-only", action="store_true",
+                       help="Skip desktop examples. Loading a .py definition executes its top-level Python. "
+                            "Use a .aether bundle to inspect a project as data.")
+    check.add_argument("--device-api", type=int, choices=range(1, 1000), metavar="LEVEL")
+    check.add_argument("--device-abi", action="append")
+    subcommands.add_parser("capabilities", help="Print the current Android compatibility registry as JSON.")
+    inspect = subcommands.add_parser("inspect", help="Verify a bundle and show its manifest.")
+    inspect.add_argument("bundle", type=Path)
+    target_check = subcommands.add_parser("preflight", help="Check a project against an Android app release.")
+    target_check.add_argument("project", type=Path)
+    target_check.add_argument("--target", default=TARGET, help=f"Installed app target. Defaults to {TARGET}.")
+    preview = subcommands.add_parser("preview", help="Package or serve an Android-compatible project by QR.")
+    preview.add_argument("project", type=Path)
+    preview.add_argument("--target", default=TARGET, help=f"Installed app target. Defaults to {TARGET}.")
+    preview.add_argument("--host", help="Laptop IPv4 address. Defaults to the active private interface.")
+    preview.add_argument("--port", type=int, default=8765)
+    preview.add_argument("--qr-dir", type=Path, default=Path("."))
+    preview.add_argument("--seconds", type=int, default=300)
+    preview.add_argument("--install-url", help="HTTPS app installation page for the separate install QR.")
+    preview.add_argument("--app-url", help="Optional HTTPS handoff page URL for first-time app download before opening AetherML.")
+    preview.add_argument("--terminal-qr", action="store_true", help="Render the QR code in the terminal as well.")
+    serve_cmd = subcommands.add_parser("serve", help="Check, package, serve, and print the QR in the terminal.")
+    serve_cmd.add_argument("project", type=Path)
+    serve_cmd.add_argument("--target", default=TARGET, help=f"Installed app target. Defaults to {TARGET}.")
+    serve_cmd.add_argument("--host", help="Laptop IPv4 address. Defaults to the active private interface.")
+    serve_cmd.add_argument("--port", type=int, default=8765)
+    serve_cmd.add_argument("--seconds", type=int, default=300)
+    serve_cmd.add_argument("--qr-dir", type=Path, default=None, help="Optional directory to save PNG QR files.")
+    serve_cmd.add_argument(
+        "--app-url",
+        default=os.environ.get("AETHER_APP_URL") or None,
+        help="Optional HTTPS landing/handoff URL (or set AETHER_APP_URL).",
+    )
+    serve_cmd.add_argument("--install-url", help="Optional HTTPS app installation page when --qr-dir is set.")
+    serve_cmd.add_argument("--no-terminal-qr", action="store_true", help="Do not print the QR code to stdout.")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "capabilities":
+            print(json.dumps(load_contract(), indent=2))
+            return 0
+        if args.command == "check":
+            if args.json:
+                with redirect_stdout(sys.stderr):
+                    report = _check(args)
+            else:
+                report = _check(args)
+            _print_check(report, args.json)
+            return int(not report["compatible"])
+        if args.command == "inspect":
+            print(json.dumps(read_manifest(args.bundle), indent=2))
+            return 0
+        if args.command in ("preflight", "preview", "serve"):
+            with _project_bundle(args.project, args.target) as bundle:
+                if args.command == "preflight":
+                    _, report = preflight(bundle, args.target)
+                    print(json.dumps(report, indent=2))
+                elif args.command == "preview":
+                    from .preview import serve
+
+                    serve(
+                        bundle,
+                        args.host,
+                        args.port,
+                        args.qr_dir,
+                        args.seconds,
+                        args.install_url,
+                        args.target,
+                        terminal_qr=args.terminal_qr,
+                        app_url=args.app_url,
+                    )
+                else:
+                    from .preview import serve
+
+                    serve(
+                        bundle,
+                        args.host,
+                        args.port,
+                        args.qr_dir,
+                        args.seconds,
+                        args.install_url,
+                        args.target,
+                        terminal_qr=not args.no_terminal_qr,
+                        app_url=args.app_url,
+                    )
+            return 0
+        pipeline = _load_pipeline(args.definition)
+        if args.command == "package":
+            destination = args.output or args.definition.with_suffix(".aether")
+            print(pipeline.package(destination, target=None if args.target == "desktop" else args.target))
+        else:
+            inputs = json.loads(args.input.read_text(encoding="utf-8-sig"))
+            print(json.dumps(pipeline.run(inputs), indent=2))
+    except (PipelineError, OSError, ImportError, json.JSONDecodeError, SyntaxError) as error:
+        response = {"error": str(error)}
+        if isinstance(error, PipelineError) and error.events:
+            response["events"] = error.events
+        if isinstance(error, PipelineError) and error.report:
+            response["compatibility"] = error.report
+        print(json.dumps(response), file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+    return 0
