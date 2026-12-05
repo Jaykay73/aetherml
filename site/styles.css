@@ -1,25 +1,26 @@
 /* AetherML — Two-register Editorial Spec Design System */
 
 :root {
-  --dark-bg: #07090C;
-  --dark-surface: rgba(13, 17, 23, 0.72);
-  --dark-ink: #F4F2EC;
-  --dark-muted: #B2BAC6;
-  --dark-line: rgba(244, 242, 236, 0.14);
+  --dark-bg: #051120;
+  --dark-surface: rgba(7, 23, 44, 0.76);
+  --dark-ink: #F8FAFC;
+  --dark-muted: #C2D4E6;
+  --dark-line: rgba(248, 250, 252, 0.16);
 
-  --paper: #F5F3EE;
+  --paper: #FAFBFD;
   --paper-elevated: #FFFFFF;
-  --paper-soft: #ECE9E1;
-  --ink: #111317;
-  --muted: #555B66;
-  --line: #DBD7CE;
-  --line-strong: #C5C0B4;
+  --paper-soft: #EEF4FA;
+  --ink: #0B1626;
+  --muted: #46586F;
+  --line: #D4DFEC;
+  --line-strong: #B8C9DC;
 
-  --accent: #C8431B;
-  --accent-hover: #AD3613;
-  --code-bg: #12151B;
-  --code-line: #232833;
-  --code-ink: #EAE7DF;
+  --accent: #E0531F;
+  --accent-hover: #C24315;
+  --accent-blue: #0D5EA8;
+  --code-bg: #091524;
+  --code-line: #1B2D45;
+  --code-ink: #EDF3FA;
 
   --serif: "Fraunces", Georgia, serif;
   --sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -152,9 +153,9 @@ code, pre, .mono {
 
 .hero.wave-fallback {
   background:
-    radial-gradient(95% 70% at 78% 34%, rgba(143, 164, 188, 0.36) 0%, rgba(31, 48, 66, 0.44) 42%, transparent 74%),
-    radial-gradient(80% 60% at 30% 80%, rgba(62, 86, 112, 0.32) 0%, transparent 65%),
-    linear-gradient(135deg, #080d14 0%, #15212f 52%, #090d14 100%);
+    radial-gradient(95% 70% at 78% 34%, rgba(244, 131, 50, 0.34) 0%, rgba(28, 139, 176, 0.42) 42%, transparent 74%),
+    radial-gradient(80% 60% at 30% 80%, rgba(11, 78, 111, 0.48) 0%, transparent 65%),
+    linear-gradient(135deg, #041325 0%, #0b4e6f 52%, #051120 100%);
 }
 
 #hero-wave,
@@ -174,8 +175,8 @@ code, pre, .mono {
   z-index: 1;
   pointer-events: none;
   background:
-    linear-gradient(90deg, rgba(7, 10, 15, 0.62) 0%, rgba(7, 10, 15, 0.34) 44%, rgba(7, 10, 15, 0.04) 78%, rgba(7, 10, 15, 0.0) 100%),
-    linear-gradient(180deg, rgba(7, 10, 15, 0.36) 0%, rgba(7, 10, 15, 0.0) 26%, rgba(7, 10, 15, 0.0) 76%, rgba(7, 10, 15, 0.48) 100%);
+    linear-gradient(90deg, rgba(4, 15, 30, 0.62) 0%, rgba(4, 15, 30, 0.32) 44%, rgba(4, 15, 30, 0.04) 78%, rgba(4, 15, 30, 0.0) 100%),
+    linear-gradient(180deg, rgba(4, 15, 30, 0.32) 0%, rgba(4, 15, 30, 0.0) 26%, rgba(4, 15, 30, 0.0) 76%, rgba(4, 15, 30, 0.42) 100%);
 }
 
 .hero-body {
@@ -190,8 +191,8 @@ code, pre, .mono {
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #C7CFDA;
-  text-shadow: 0 1px 10px rgba(7, 10, 15, 0.55);
+  color: #FFD78F;
+  text-shadow: 0 1px 10px rgba(4, 15, 30, 0.65);
 }
 
 .hero-title {
@@ -204,13 +205,13 @@ code, pre, .mono {
   line-height: 0.98;
   letter-spacing: -0.03em;
   color: var(--dark-ink);
-  text-shadow: 0 2px 28px rgba(7, 10, 15, 0.55);
+  text-shadow: 0 2px 28px rgba(4, 15, 30, 0.55);
 }
 
 .hero-title em {
   font-style: italic;
   font-weight: 300;
-  color: #EAE4D7;
+  color: #FFE4B5;
 }
 
 .hero-lead {
@@ -218,8 +219,8 @@ code, pre, .mono {
   max-width: 54ch;
   font-size: clamp(16px, 1.35vw, 18.5px);
   line-height: 1.6;
-  color: #D2D8E2;
-  text-shadow: 0 1px 16px rgba(7, 10, 15, 0.65);
+  color: #DCE8F5;
+  text-shadow: 0 1px 16px rgba(4, 15, 30, 0.65);
 }
 
 .hero-actions {
@@ -293,13 +294,14 @@ code, pre, .mono {
 }
 
 .btn-primary {
-  background: var(--dark-ink);
-  color: var(--ink);
-  border: 1px solid var(--dark-ink);
+  background: var(--accent);
+  color: #FFFFFF;
+  border: 1px solid var(--accent);
 }
 
 .btn-primary:hover {
-  background: #FFFFFF;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .btn-ghost {
@@ -317,7 +319,7 @@ code, pre, .mono {
   position: relative;
   z-index: 2;
   border-top: 1px solid var(--dark-line);
-  background: rgba(7, 9, 12, 0.56);
+  background: rgba(4, 15, 30, 0.60);
   backdrop-filter: blur(8px);
 }
 
@@ -631,7 +633,7 @@ code, pre, .mono {
 
 .score-fill {
   height: 100%;
-  background: var(--accent);
+  background: linear-gradient(90deg, var(--accent-blue), var(--accent));
 }
 
 .phone-timings {
@@ -694,7 +696,7 @@ code, pre, .mono {
 }
 
 .bench-highlight {
-  color: var(--accent);
+  color: var(--accent-blue);
   font-weight: 600;
 }
 
@@ -731,7 +733,7 @@ code, pre, .mono {
 }
 
 .footprint-bar--native {
-  background: var(--accent);
+  background: var(--accent-blue);
 }
 
 /* ── Section 03: Architecture Rows ─────────────────────────────────────────── */
