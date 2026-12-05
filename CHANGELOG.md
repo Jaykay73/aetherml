@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to AetherML are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- Multi-model pipeline chaining (multiple `OnnxModel` or `LiteRTModel` steps per pipeline).
+- Native `DetectBoxes` op (`detect_boxes`) with greedy per-class NMS and `Output(..., view="boxes")` + Android bounding-box overlay rendering.
+- Native `TextTokenize` op (`text_tokenize`) for WordPiece and whitespace tokenization on both `onnx` and `litert` runtimes.
+- Native `AudioPreprocess` op (`audio_preprocess`) + `Input(..., kind="audio")` with deterministic PCM16 WAV decoding and FFT / log-mel spectrogram computation.
+- CLI `aether init` project scaffolder and `aether serve --watch` hot-reload server mode.
+- Android runtime controls for inference thread count (`1`, `2`, `4`, `Auto`) and accelerator (`CPU`, `NNAPI` with safe CPU fallback).
+- Android built-in 20-run warm benchmark mode (`Benchmark 20x`) reporting cold, min, p50 median, p95, max, mean, and throughput.
+- Android process memory telemetry (`VmRSS`, `VmHWM` peak RSS, delta, and native heap) recorded per run.
+- Live camera capture (`Take photo` via `FileProvider`) alongside gallery selection for `Image` inputs.
+- Upgraded `ScanActivity` from legacy Camera1 to `Camera2` (`YUV_420_888` luminance streaming).
+- Opt-in Gradle `-PaetherAbis=arm64-v8a,x86_64` override for Android Emulator builds.
+- OSS repository docs & templates (`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, issue/PR templates, CI pip caching, and automated APK release workflow).
+
+## [0.8.0] - 2026-12-05
+
+### Added
+- Native ONNX Runtime (`1.20.0`) and Google LiteRT (`1.4.2`) Android companion APK (~23.4 MB signed ARM64, zero embedded Python).
+- Deterministic pure-Python / pure-Java native ops (`ImagePreprocess`, `TabularFeatures`, `AffineValues`, `MathTransform`, `OneHotEncode`, `Classify`, `ExtractScalar`) verified with cross-language JVM parity tests.
+- Single-command `aether serve` with terminal QR output and `aether://import` Android deep-linking + client-side `open.html` handoff.
+- Android SoC chip, core count, and RAM telemetry on the Home screen, Run Details, and JSON run exports.
+- Documentation site (`site/index.html`, `site/docs.html`, `site/open.html`).

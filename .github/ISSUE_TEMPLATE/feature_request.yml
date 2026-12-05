@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest an op, runtime capability, CLI option, or Android improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What model architecture, workflow, or on-device measurement is currently blocked?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the API, CLI flag, or Android UI behavior you would like.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Python SDK / Native Ops
+        - CLI (`aether`)
+        - Android App / Runner
+        - Docs / Website
+        - CI / Packaging

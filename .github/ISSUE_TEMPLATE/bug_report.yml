@@ -1,0 +1,39 @@
+name: Bug report
+description: Report a bug in the Python SDK, CLI, or Android companion app
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time to file a bug report.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Command or UI steps
+        2. Model format (.onnx or .tflite) and input types
+        3. Observed error or output
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: Output of `python --version`, `aether --version` / package version, Android device SoC/OS/ABI, and APK version.
+      placeholder: |
+        - OS: Windows 11 / Ubuntu 24.04 / macOS
+        - Python: 3.11.x
+        - Android device: Model, SoC, Android version
+  - type: textarea
+    id: check
+    attributes:
+      label: "`aether check --json` output (if applicable)"
+      render: json
