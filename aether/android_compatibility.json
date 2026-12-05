@@ -1,0 +1,98 @@
+{
+  "contract_version": 2,
+  "target": "android-0.8",
+  "previous_bundle_targets": [],
+  "app_version": "0.8",
+  "app_version_code": 7,
+  "bundle_schemas": [2],
+  "bundle_limits": {
+    "download_bytes": 134217728,
+    "manifest_bytes": 1048576,
+    "expanded_asset_bytes": 134217728
+  },
+  "platform": {
+    "os": "android",
+    "min_api": 24,
+    "abis": ["arm64-v8a"]
+  },
+  "model_formats": {
+    "tflite": {
+      "version": "1.0",
+      "families": ["generic-tflite"],
+      "availability": "required",
+      "dtypes": ["float32", "uint8", "int8", "int32", "int64"]
+    },
+    "onnx": {
+      "version": "1.0",
+      "families": ["generic-onnx"],
+      "availability": "required",
+      "dtypes": ["float32", "int32", "int64", "uint8", "int8", "string"]
+    },
+    "executorch-pte": {
+      "version": null,
+      "families": [],
+      "availability": "unavailable"
+    }
+  },
+  "capabilities": {
+    "image-preprocess": {"version": "1.0", "availability": "required"},
+    "tabular-features": {"version": "1.0", "availability": "required"},
+    "affine-values": {"version": "1.0", "availability": "required"},
+    "math-transform": {"version": "1.0", "availability": "required"},
+    "one-hot-encode": {"version": "1.0", "availability": "required"},
+    "classify": {"version": "1.0", "availability": "required"},
+    "extract-scalar": {"version": "1.0", "availability": "required"},
+    "litert-inference": {"version": "1.0", "availability": "required"},
+    "onnx-inference": {"version": "1.0", "availability": "required"},
+    "downloaded-python": {"version": null, "availability": "unavailable"}
+  },
+  "runtimes": {
+    "litert": {
+      "version": "1.4.2",
+      "availability": "required",
+      "validator": "native",
+      "since": "android-0.8",
+      "summary": "Generic LiteRT (.tflite) inference with native image and tabular preprocessing.",
+      "execution": "native-pipeline-v1",
+      "inputs": ["image", "integer", "number", "choice", "toggle"],
+      "outputs": ["label", "score", "scores", "text", "json"],
+      "optional_capabilities": [],
+      "operations": {
+        "image_preprocess": {"capability": "image-preprocess"},
+        "tabular_features": {"capability": "tabular-features"},
+        "affine_values": {"capability": "affine-values"},
+        "math_transform": {"capability": "math-transform"},
+        "one_hot_encode": {"capability": "one-hot-encode"},
+        "classify": {"capability": "classify"},
+        "extract_scalar": {"capability": "extract-scalar"},
+        "litert": {"capability": "litert-inference", "format": "tflite", "family": "generic-tflite"}
+      }
+    },
+    "onnx": {
+      "version": "1.20.0",
+      "availability": "required",
+      "validator": "native",
+      "since": "android-0.8",
+      "summary": "Generic ONNX Runtime (.onnx) inference including ai.onnx.ml models and native preprocessing.",
+      "execution": "native-pipeline-v1",
+      "inputs": ["image", "integer", "number", "choice", "toggle", "text"],
+      "outputs": ["label", "score", "scores", "text", "json"],
+      "optional_capabilities": [],
+      "operations": {
+        "image_preprocess": {"capability": "image-preprocess"},
+        "tabular_features": {"capability": "tabular-features"},
+        "affine_values": {"capability": "affine-values"},
+        "math_transform": {"capability": "math-transform"},
+        "one-hot-encode": {"capability": "one-hot-encode"},
+        "classify": {"capability": "classify"},
+        "extract_scalar": {"capability": "extract-scalar"},
+        "onnx": {"capability": "onnx-inference", "format": "onnx", "family": "generic-onnx"}
+      }
+    },
+    "executorch": {
+      "version": null,
+      "availability": "unavailable",
+      "reason": "ExecuTorch is not installed in this Android app release."
+    }
+  }
+}
