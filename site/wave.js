@@ -1,7 +1,7 @@
 /**
  * Custom WebGL1 liquid-wave silk surface shader for AetherML.
- * Domain-warped directional wave interference + finite-difference normals +
- * grazing specular highlights over deep obsidian ground. Zero dependencies.
+ * Domain-warped fluid wave ribbons + finite-difference surface normals +
+ * bright sculptural specular silk folds over deep abyssal steel. Zero dependencies.
  */
 (function () {
   "use strict";
@@ -37,56 +37,62 @@
     "",
     "float waveHeight(vec2 p, float t) {",
     "  vec2 warp = vec2(",
-    "    sin(p.y * 1.45 + t * 0.24) * 0.28 + cos(p.x * 0.9 - t * 0.16) * 0.18,",
-    "    cos(p.x * 1.25 - t * 0.20) * 0.26 + sin(p.y * 0.85 + t * 0.14) * 0.16",
+    "    sin(p.y * 1.55 + t * 0.36) * 0.34 + cos(p.x * 0.95 - t * 0.24) * 0.22,",
+    "    cos(p.x * 1.35 - t * 0.30) * 0.32 + sin(p.y * 0.90 + t * 0.22) * 0.20",
     "  );",
     "  vec2 q = p + warp;",
     "  float h = 0.0;",
-    "  h += sin(q.x * 1.35 + q.y * 0.95 + t * 0.34) * 0.44;",
-    "  h += sin(q.x * 2.15 - q.y * 1.55 - t * 0.27 + 1.2) * 0.26;",
-    "  h += cos(q.x * 0.70 + q.y * 2.40 + t * 0.22 + 2.4) * 0.21;",
-    "  h += sin(q.x * 3.40 + q.y * 2.10 - t * 0.38) * 0.09;",
+    "  h += sin(q.x * 1.45 + q.y * 1.05 + t * 0.52) * 0.46;",
+    "  h += sin(q.x * 2.25 - q.y * 1.65 - t * 0.41 + 1.2) * 0.28;",
+    "  h += cos(q.x * 0.85 + q.y * 2.55 + t * 0.33 + 2.4) * 0.22;",
+    "  h += sin(q.x * 3.60 + q.y * 2.20 - t * 0.58) * 0.10;",
     "  return h;",
     "}",
     "",
     "void main() {",
     "  vec2 aspect = vec2(uResolution.x / max(uResolution.y, 1.0), 1.0);",
-    "  vec2 p = (vUv - 0.5) * aspect * 2.35;",
-    "  p += (uPointer - 0.5) * vec2(0.24, -0.18);",
+    "  vec2 p = (vUv - 0.5) * aspect * 2.20;",
+    "  p += (uPointer - 0.5) * vec2(0.30, -0.22);",
     "",
-    "  float eps = 0.012;",
+    "  float eps = 0.014;",
     "  float h0 = waveHeight(p, uTime);",
     "  float hx = waveHeight(p + vec2(eps, 0.0), uTime);",
     "  float hy = waveHeight(p + vec2(0.0, eps), uTime);",
     "",
-    "  vec3 normal = normalize(vec3((h0 - hx) * 2.35, (h0 - hy) * 2.35, eps * 3.1));",
-    "  vec3 viewDir = normalize(vec3(-p * 0.16, 1.0));",
+    "  vec3 normal = normalize(vec3((h0 - hx) * 2.85, (h0 - hy) * 2.85, eps * 2.4));",
+    "  vec3 viewDir = normalize(vec3(-p * 0.14, 1.0));",
     "",
-    "  vec3 keyDir = normalize(vec3(0.55, 0.48, 0.68));",
-    "  vec3 rimDir = normalize(vec3(-0.68, 0.32, 0.65));",
+    "  vec3 keyDir = normalize(vec3(0.58, 0.44, 0.68));",
+    "  vec3 rimDir = normalize(vec3(-0.72, 0.36, 0.58));",
     "",
     "  float diffuse = max(dot(normal, keyDir), 0.0);",
     "  vec3 halfKey = normalize(keyDir + viewDir);",
-    "  float specKey = pow(max(dot(normal, halfKey), 0.0), 34.0);",
+    "  float specKey = pow(max(dot(normal, halfKey), 0.0), 18.0);",
     "  vec3 halfRim = normalize(rimDir + viewDir);",
-    "  float specRim = pow(max(dot(normal, halfRim), 0.0), 18.0);",
-    "  float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 3.4);",
+    "  float specRim = pow(max(dot(normal, halfRim), 0.0), 10.0);",
+    "  float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 2.4);",
     "",
-    "  vec3 obsidian = vec3(0.027, 0.035, 0.047);",
-    "  vec3 slate = vec3(0.086, 0.110, 0.145);",
-    "  vec3 silverRidge = vec3(0.761, 0.804, 0.851);",
-    "  vec3 warmGlint = vec3(0.902, 0.875, 0.827);",
+    "  // Sculptural flowing silk folds so the wave silhouette reads immediately.",
+    "  float ribbon = smoothstep(0.08, 0.92, abs(sin(h0 * 2.45 + p.x * 0.45 - p.y * 0.32 + uTime * 0.18)));",
+    "  float silkFold = pow(clamp(1.0 - abs(h0 * 0.85), 0.0, 1.0), 2.2);",
     "",
-    "  float crest = smoothstep(-0.35, 0.82, h0);",
-    "  vec3 color = mix(obsidian, slate, crest * 0.82 + diffuse * 0.25);",
-    "  color += silverRidge * (specKey * 0.38 + fresnel * 0.20) * uIntensity;",
-    "  color += warmGlint * (specRim * 0.15) * uIntensity;",
+    "  vec3 abyss = vec3(0.031, 0.051, 0.078);",
+    "  vec3 steelSlate = vec3(0.122, 0.188, 0.259);",
+    "  vec3 silverWave = vec3(0.561, 0.643, 0.737);",
+    "  vec3 warmSilk = vec3(0.925, 0.902, 0.855);",
     "",
-    "  float vignette = smoothstep(1.38, 0.22, length((vUv - vec2(0.62, 0.45)) * vec2(1.05, 1.15)));",
-    "  color *= mix(0.62, 1.0, vignette);",
+    "  float crest = smoothstep(-0.55, 0.68, h0);",
+    "  vec3 color = mix(abyss, steelSlate, crest * 0.78 + diffuse * 0.42);",
+    "  color = mix(color, silverWave * 0.62, ribbon * 0.45 + silkFold * 0.24);",
+    "  color += silverWave * (specKey * 0.65 + fresnel * 0.42) * uIntensity;",
+    "  color += warmSilk * (specRim * 0.34 + pow(specKey, 2.0) * 0.30) * uIntensity;",
+    "",
+    "  // Keep bottom-left gentle for typography while letting right/center waves shine.",
+    "  float edgeGlow = smoothstep(1.45, 0.20, length((vUv - vec2(0.68, 0.48)) * vec2(0.92, 1.08)));",
+    "  color *= mix(0.68, 1.06, edgeGlow);",
     "",
     "  // Micro film grain dither prevents dark-mode gradient banding.",
-    "  float grain = (hash21(gl_FragCoord.xy + fract(uTime) * 37.0) - 0.5) * 0.016;",
+    "  float grain = (hash21(gl_FragCoord.xy + fract(uTime) * 37.0) - 0.5) * 0.014;",
     "  color = clamp(color + grain, 0.0, 1.0);",
     "  gl_FragColor = vec4(color, 1.0);",
     "}"
@@ -147,8 +153,8 @@
     var uIntensity = gl.getUniformLocation(program, "uIntensity");
 
     var reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    var pointerTarget = { x: 0.56, y: 0.44 };
-    var pointerCurrent = { x: 0.56, y: 0.44 };
+    var pointerTarget = { x: 0.60, y: 0.44 };
+    var pointerCurrent = { x: 0.60, y: 0.44 };
     var visible = true;
     var rafId = 0;
     var lastNow = performance.now();

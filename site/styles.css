@@ -21,9 +21,9 @@
   --code-line: #232833;
   --code-ink: #EAE7DF;
 
-  --serif: "Instrument Serif", Georgia, "Times New Roman", serif;
-  --sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --serif: "Fraunces", Georgia, serif;
+  --sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --max: 1180px;
   --gutter: clamp(20px, 4vw, 48px);
@@ -152,7 +152,9 @@ code, pre, .mono {
 
 .hero.wave-fallback {
   background:
-    radial-gradient(120% 80% at 75% 25%, #1c2430 0%, #0b0e14 55%, #07090C 100%);
+    radial-gradient(95% 70% at 78% 34%, rgba(143, 164, 188, 0.36) 0%, rgba(31, 48, 66, 0.44) 42%, transparent 74%),
+    radial-gradient(80% 60% at 30% 80%, rgba(62, 86, 112, 0.32) 0%, transparent 65%),
+    linear-gradient(135deg, #080d14 0%, #15212f 52%, #090d14 100%);
 }
 
 #hero-wave,
@@ -172,8 +174,8 @@ code, pre, .mono {
   z-index: 1;
   pointer-events: none;
   background:
-    linear-gradient(90deg, rgba(7, 9, 12, 0.86) 0%, rgba(7, 9, 12, 0.62) 48%, rgba(7, 9, 12, 0.22) 100%),
-    linear-gradient(180deg, rgba(7, 9, 12, 0.55) 0%, rgba(7, 9, 12, 0.10) 40%, rgba(7, 9, 12, 0.85) 100%);
+    linear-gradient(90deg, rgba(7, 10, 15, 0.62) 0%, rgba(7, 10, 15, 0.34) 44%, rgba(7, 10, 15, 0.04) 78%, rgba(7, 10, 15, 0.0) 100%),
+    linear-gradient(180deg, rgba(7, 10, 15, 0.36) 0%, rgba(7, 10, 15, 0.0) 26%, rgba(7, 10, 15, 0.0) 76%, rgba(7, 10, 15, 0.48) 100%);
 }
 
 .hero-body {
@@ -188,23 +190,27 @@ code, pre, .mono {
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--dark-muted);
+  color: #C7CFDA;
+  text-shadow: 0 1px 10px rgba(7, 10, 15, 0.55);
 }
 
 .hero-title {
   margin: 0 0 24px;
-  max-width: 14ch;
+  max-width: 14.5ch;
   font-family: var(--serif);
-  font-weight: 400;
-  font-size: clamp(3.1rem, 7.6vw, 6.4rem);
-  line-height: 0.96;
-  letter-spacing: -0.025em;
+  font-weight: 350;
+  font-variation-settings: "opsz" 144, "SOFT" 35, "WONK" 1;
+  font-size: clamp(3rem, 7.2vw, 6.1rem);
+  line-height: 0.98;
+  letter-spacing: -0.03em;
   color: var(--dark-ink);
+  text-shadow: 0 2px 28px rgba(7, 10, 15, 0.55);
 }
 
 .hero-title em {
   font-style: italic;
-  color: #E2DDD2;
+  font-weight: 300;
+  color: #EAE4D7;
 }
 
 .hero-lead {
@@ -212,7 +218,8 @@ code, pre, .mono {
   max-width: 54ch;
   font-size: clamp(16px, 1.35vw, 18.5px);
   line-height: 1.6;
-  color: var(--dark-muted);
+  color: #D2D8E2;
+  text-shadow: 0 1px 16px rgba(7, 10, 15, 0.65);
 }
 
 .hero-actions {
@@ -379,10 +386,11 @@ code, pre, .mono {
 .section-title {
   margin: 0 0 10px;
   font-family: var(--serif);
-  font-weight: 400;
+  font-weight: 350;
+  font-variation-settings: "opsz" 96, "SOFT" 35, "WONK" 1;
   font-size: clamp(2rem, 3.6vw, 3rem);
-  line-height: 1.06;
-  letter-spacing: -0.02em;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
 }
 
 .section-desc {
@@ -596,6 +604,8 @@ code, pre, .mono {
 
 .phone-result-main {
   font-family: var(--serif);
+  font-weight: 400;
+  font-variation-settings: "opsz" 72, "SOFT" 35, "WONK" 1;
   font-size: 28px;
   line-height: 1.1;
   color: var(--ink);
