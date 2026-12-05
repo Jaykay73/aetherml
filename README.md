@@ -9,9 +9,9 @@ AetherML bundles **ONNX Runtime (`1.20.0`)** and **LiteRT (`1.4.2`)** inside one
 Requires Python 3.11+ and an ARM64 Android phone running Android 7.0+ (API 24+).
 
 ```bash
-pip install aetherml
+pip install aether-mobile
 # Optional desktop extras for ONNX / scikit-learn conversion:
-pip install "aetherml[onnx,sklearn]"
+pip install "aether-mobile[onnx,sklearn]"
 ```
 
 From a clean folder or checkout:

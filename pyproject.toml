@@ -3,7 +3,7 @@ requires = ["setuptools>=65"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "aetherml"
+name = "aether-mobile"
 version = "0.8.0"
 description = "Package and serve ONNX and LiteRT ML pipelines for offline Android testing"
 readme = "README.md"

@@ -120,8 +120,8 @@
                   <tr><th>Extra</th><th>Installs</th><th>When Needed</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td>base (<code>aetherml</code>)</td><td><code>packaging>=23</code></td><td>Schema, bundler, compatibility checks, inspection, and CLI.</td></tr>
-                  <tr><td><code>[preview]</code></td><td><code>qrcode[pil]>=7.4</code>, <code>cryptography>=42</code></td><td>Terminal QR / PNG QR generation and local ephemeral HTTPS server (<code>aether serve</code>, <code>aether preview</code>).</td></tr>
+                  <tr><td>base (<code>aether-mobile</code>)</td><td><code>packaging>=23</code>, <code>qrcode[pil]>=7.4</code>, <code>cryptography>=42</code></td><td>Schema, bundler, compatibility checks, inspection, CLI, terminal/PNG QR, and local TLS server (<code>aether serve</code>).</td></tr>
+                  <tr><td><code>[preview]</code></td><td><code>qrcode[pil]>=7.4</code>, <code>cryptography>=42</code></td><td>Retained as an explicit alias for preview tooling.</td></tr>
                   <tr><td><code>[onnx]</code></td><td><code>onnxruntime>=1.19</code>, <code>numpy>=1.26</code></td><td>Inspecting, validating, and running <code>.onnx</code> pipelines on desktop.</td></tr>
                   <tr><td><code>[litert]</code></td><td><code>numpy>=1.26</code> (pair with <code>tensorflow</code> or <code>ai-edge-litert</code>)</td><td>Inspecting and running <code>.tflite</code> pipelines on desktop.</td></tr>
                   <tr><td><code>[sklearn]</code></td><td><code>scikit-learn>=1.5</code>, <code>skl2onnx>=1.17</code></td><td>Converting scikit-learn estimators &amp; pipelines via <code>OnnxModel.from_sklearn(...)</code>.</td></tr>
@@ -130,15 +130,18 @@
             </div>
 
             <div class="code-panel">
-              <div class="code-chrome"><span>Terminal &mdash; Local Install &amp; First Serve</span><span>bash / powershell</span></div>
-              <pre class="code-body"><code>git clone https://github.com/Jaykay73/aetherml.git
-cd aetherml
-python -m pip install -e ".[preview,onnx,sklearn]"
-python -m examples.train_models
-aether serve examples/delivery_time.py</code></pre>
+              <div class="code-chrome"><span>Terminal &mdash; Install &amp; First Serve</span><span>bash / powershell</span></div>
+              <pre class="code-body"><code># Install from PyPI (add [onnx,sklearn] or [litert] extras as needed)
+python -m pip install "aether-mobile[onnx,sklearn]"
+
+# Or scaffold a starter project right away
+aether init my_project --runtime onnx --kind tabular
+cd my_project
+python train.py
+aether serve app.py</code></pre>
               <div class="code-footer">
-                <span>$ aether serve examples/delivery_time.py</span>
-                <button type="button" class="copy-btn" data-copy="aether serve examples/delivery_time.py">Copy</button>
+                <span>$ pip install aether-mobile</span>
+                <button type="button" class="copy-btn" data-copy="pip install aether-mobile">Copy</button>
               </div>
             </div>
 
