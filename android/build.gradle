@@ -1,0 +1,49 @@
+plugins {
+    id "com.android.application" version "8.9.1"
+}
+
+def contractFile = file("../aether/android_compatibility.json")
+def compatibility = new groovy.json.JsonSlurper().parse(contractFile)
+def generatedAssetsDir = layout.buildDirectory.dir("generated/aetherAssets")
+
+def syncCompatibilityContract = tasks.register("syncCompatibilityContract", Copy) {
+    from(contractFile)
+    into(generatedAssetsDir)
+}
+
+android {
+    namespace "dev.aether.mobile"
+    compileSdk 35
+    buildFeatures { buildConfig = true }
+
+    defaultConfig {
+        applicationId "dev.aether.mobile"
+        minSdk compatibility.platform.min_api
+        targetSdk 35
+        versionCode compatibility.app_version_code
+        versionName compatibility.app_version
+        ndk { abiFilters(*compatibility.platform.abis) }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    androidResources {
+        noCompress += ["tflite", "onnx"]
+    }
+
+    sourceSets.main.assets.srcDir(generatedAssetsDir)
+}
+
+tasks.named("preBuild") {
+    dependsOn(syncCompatibilityContract)
+}
+
+dependencies {
+    implementation "com.google.ai.edge.litert:litert:${compatibility.runtimes.litert.version}"
+    implementation "com.microsoft.onnxruntime:onnxruntime-android:${compatibility.runtimes.onnx.version}"
+    implementation "com.google.zxing:core:3.5.3"
+    implementation "androidx.exifinterface:exifinterface:1.3.7"
+}
