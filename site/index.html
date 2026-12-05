@@ -34,90 +34,23 @@
 
     <div class="hero-body">
       <div class="container">
-        <div class="hero-grid">
-          <div class="hero-copy">
-            <p class="hero-kicker">AETHERML 0.8 &middot; APACHE-2.0 &middot; ANDROID ARM64 (API 24+)</p>
-            <h1 class="hero-title">Run your models on<br /><em>real silicon, offline.</em></h1>
-            <p class="hero-lead">
-              Export any PyTorch, Keras, or scikit-learn model to <code>.onnx</code> or <code>.tflite</code>,
-              declare your inputs and deterministic preprocessing in Python, scan one QR code, and measure true on-device Android latency.
-            </p>
+        <p class="hero-kicker">AETHERML 0.8 &middot; APACHE-2.0 &middot; ANDROID ARM64 (API 24+)</p>
+        <h1 class="hero-title">Run your models on<br /><em>real silicon, offline.</em></h1>
+        <p class="hero-lead">
+          Export any PyTorch, Keras, or scikit-learn model to <code>.onnx</code> or <code>.tflite</code>,
+          declare your inputs and deterministic preprocessing in Python, scan one QR code, and measure true on-device Android latency.
+        </p>
 
-            <div class="hero-actions">
-              <div class="cmd-bar">
-                <span class="cmd-prompt mono">$</span>
-                <code class="cmd-text">pip install aetherml</code>
-                <button type="button" class="copy-btn" data-copy="pip install aetherml">Copy</button>
-              </div>
-              <a id="hero-apk-btn" class="btn btn-primary" href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk">
-                Download Android APK (23.4 MB)
-              </a>
-              <a class="btn btn-ghost" href="https://github.com/Jaykay73/aetherml">Browse source &#8599;</a>
-            </div>
+        <div class="hero-actions">
+          <div class="cmd-bar">
+            <span class="cmd-prompt mono">$</span>
+            <code class="cmd-text">pip install aetherml</code>
+            <button type="button" class="copy-btn" data-copy="pip install aetherml">Copy</button>
           </div>
-
-          <div class="hero-device">
-            <div class="hero-phone" aria-label="Interactive AetherML Android runtime card">
-              <div class="hero-phone-camera" aria-hidden="true"></div>
-              <div class="hero-phone-screen">
-                <div class="hp-statusbar">
-                  <span>AIRPLANE &middot; OFFLINE</span>
-                  <span>8 GB RAM &middot; ARM64</span>
-                </div>
-
-                <div class="hp-header">
-                  <div>
-                    <div class="hp-app">AetherML</div>
-                    <div class="hp-project" id="hp-project">Shape classifier</div>
-                  </div>
-                  <div class="hp-tabs" role="tablist" aria-label="On-device runtime">
-                    <button type="button" class="hp-tab" role="tab" aria-selected="true" data-hp="litert">LiteRT</button>
-                    <button type="button" class="hp-tab" role="tab" aria-selected="false" data-hp="onnx">ONNX</button>
-                  </div>
-                </div>
-
-                <div class="hp-readout">
-                  <div class="hp-readout-top">
-                    <span id="hp-engine">litert@1.4.2</span>
-                    <span class="hp-state" id="hp-state">WARM &middot; RUN #3</span>
-                  </div>
-                  <div class="hp-result" id="hp-result">green_circle</div>
-                  <div class="hp-sub" id="hp-sub">Confidence 0.992 &middot; Reference parity ok</div>
-                </div>
-
-                <div class="hp-steps" id="hp-steps">
-                  <div class="hp-step" data-step="0">
-                    <div class="hp-step-row">
-                      <span class="hp-step-name" id="hp-step0-name">ImagePreprocess</span>
-                      <span class="hp-step-ms" id="hp-step0-ms">1.4 ms</span>
-                    </div>
-                    <div class="hp-track"><div class="hp-fill" id="hp-step0-bar" style="width: 19%;"></div></div>
-                  </div>
-                  <div class="hp-step" data-step="1">
-                    <div class="hp-step-row">
-                      <span class="hp-step-name" id="hp-step1-name">LiteRT Inference</span>
-                      <span class="hp-step-ms" id="hp-step1-ms">5.8 ms</span>
-                    </div>
-                    <div class="hp-track"><div class="hp-fill" id="hp-step1-bar" style="width: 76%;"></div></div>
-                  </div>
-                  <div class="hp-step" data-step="2">
-                    <div class="hp-step-row">
-                      <span class="hp-step-name" id="hp-step2-name">Classify</span>
-                      <span class="hp-step-ms" id="hp-step2-ms">0.4 ms</span>
-                    </div>
-                    <div class="hp-track"><div class="hp-fill" id="hp-step2-bar" style="width: 5%;"></div></div>
-                  </div>
-                </div>
-
-                <div class="hp-total">
-                  <span>Total pipeline</span>
-                  <strong id="hp-total-ms">7.6 ms</strong>
-                </div>
-
-                <button type="button" class="hp-run-btn" id="hero-run-btn">Run offline benchmark</button>
-              </div>
-            </div>
-          </div>
+          <a id="hero-apk-btn" class="btn btn-primary" href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk">
+            Download Android APK (23.4 MB)
+          </a>
+          <a class="btn btn-ghost" href="https://github.com/Jaykay73/aetherml">Browse source &#8599;</a>
         </div>
       </div>
     </div>
@@ -649,115 +582,6 @@
       });
 
       renderDemo("delivery");
-
-      var HERO_MODELS = {
-        litert: {
-          project: "Shape classifier",
-          engine: "litert@1.4.2",
-          result: "green_circle",
-          sub: "Confidence 0.992 · Reference parity ok",
-          steps: [
-            ["ImagePreprocess", 1.4],
-            ["LiteRT Inference", 5.8],
-            ["Classify", 0.4]
-          ],
-          runs: 3
-        },
-        onnx: {
-          project: "Delivery estimator",
-          engine: "onnx@1.20.0",
-          result: "10.4 min",
-          sub: "624.0 s · DecisionTree (.onnx)",
-          steps: [
-            ["Affine + TabularFeatures", 0.3],
-            ["ONNX Inference", 1.9],
-            ["ExtractScalar + Affine", 0.3]
-          ],
-          runs: 3
-        }
-      };
-
-      var activeHeroModel = "litert";
-      var heroRunning = false;
-      var hpProject = document.getElementById("hp-project");
-      var hpEngine = document.getElementById("hp-engine");
-      var hpState = document.getElementById("hp-state");
-      var hpResult = document.getElementById("hp-result");
-      var hpSub = document.getElementById("hp-sub");
-      var hpTotalMs = document.getElementById("hp-total-ms");
-      var hpRunBtn = document.getElementById("hero-run-btn");
-      var hpStepEls = [0, 1, 2].map(function (i) {
-        return {
-          wrap: document.querySelector(".hp-step[data-step='" + i + "']"),
-          name: document.getElementById("hp-step" + i + "-name"),
-          ms: document.getElementById("hp-step" + i + "-ms"),
-          bar: document.getElementById("hp-step" + i + "-bar")
-        };
-      });
-
-      function renderHeroPhone(key, jitterScale) {
-        var cfg = HERO_MODELS[key];
-        if (!cfg) return;
-        var scale = jitterScale || 1.0;
-        var times = cfg.steps.map(function (s) {
-          return Math.max(0.2, +(s[1] * scale).toFixed(1));
-        });
-        var total = times.reduce(function (acc, val) { return acc + val; }, 0);
-
-        hpProject.textContent = cfg.project;
-        hpEngine.textContent = cfg.engine;
-        hpState.textContent = "WARM · RUN #" + cfg.runs;
-        hpResult.textContent = cfg.result;
-        hpSub.textContent = cfg.sub;
-
-        cfg.steps.forEach(function (step, idx) {
-          hpStepEls[idx].name.textContent = step[0];
-          hpStepEls[idx].ms.textContent = times[idx].toFixed(1) + " ms";
-          hpStepEls[idx].bar.style.width = Math.max(6, Math.round((times[idx] / total) * 100)) + "%";
-        });
-        hpTotalMs.textContent = total.toFixed(1) + " ms";
-      }
-
-      document.querySelectorAll(".hp-tab[data-hp]").forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          if (heroRunning) return;
-          activeHeroModel = btn.getAttribute("data-hp");
-          document.querySelectorAll(".hp-tab[data-hp]").forEach(function (other) {
-            other.setAttribute("aria-selected", other === btn ? "true" : "false");
-          });
-          renderHeroPhone(activeHeroModel, 1.0);
-        });
-      });
-
-      if (hpRunBtn) {
-        hpRunBtn.addEventListener("click", function () {
-          if (heroRunning) return;
-          heroRunning = true;
-          hpRunBtn.disabled = true;
-          hpRunBtn.textContent = "Running on ARM64…";
-          hpState.textContent = "RUNNING · OFFLINE";
-
-          [0, 1, 2].forEach(function (stepIndex) {
-            setTimeout(function () {
-              hpStepEls.forEach(function (el, idx) {
-                el.wrap.classList.toggle("is-active", idx === stepIndex);
-              });
-            }, stepIndex * 160);
-          });
-
-          setTimeout(function () {
-            hpStepEls.forEach(function (el) { el.wrap.classList.remove("is-active"); });
-            HERO_MODELS[activeHeroModel].runs += 1;
-            var jitter = 0.94 + Math.random() * 0.10;
-            renderHeroPhone(activeHeroModel, jitter);
-            hpRunBtn.disabled = false;
-            hpRunBtn.textContent = "Run offline benchmark";
-            heroRunning = false;
-          }, 540);
-        });
-      }
-
-      renderHeroPhone("litert", 1.0);
     })();
   </script>
 </body>
