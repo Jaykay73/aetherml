@@ -180,7 +180,10 @@
           <div class="code-panel">
             <div class="code-chrome">
               <span id="code-filename">examples/delivery_time.py</span>
-              <span id="code-runtime">onnx@1.20.0</span>
+              <div class="code-chrome-right">
+                <span id="code-runtime">onnx@1.20.0</span>
+                <button type="button" id="code-copy" class="copy-btn">Copy</button>
+              </div>
             </div>
             <pre class="code-body"><code id="code-source"></code></pre>
             <div class="code-footer">
@@ -413,12 +416,14 @@
       }
 
       function copyText(button, text) {
+        var orig = button.getAttribute("data-label") || button.textContent;
+        button.setAttribute("data-label", orig);
         function markCopied() {
-          var prev = button.textContent;
           button.textContent = "Copied";
           button.setAttribute("data-copied", "true");
-          setTimeout(function () {
-            button.textContent = prev;
+          clearTimeout(button._copyTimer);
+          button._copyTimer = setTimeout(function () {
+            button.textContent = orig;
             button.removeAttribute("data-copied");
           }, 1600);
         }
@@ -451,6 +456,13 @@
           copyText(btn, btn.getAttribute("data-copy"));
         });
       });
+
+      var codeCopyBtn = document.getElementById("code-copy");
+      if (codeCopyBtn) {
+        codeCopyBtn.addEventListener("click", function () {
+          copyText(codeCopyBtn, document.getElementById("code-source").textContent);
+        });
+      }
 
       var DEMOS = {
         delivery: {

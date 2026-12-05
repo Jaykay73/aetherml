@@ -515,23 +515,28 @@ gradle -p android assembleRelease</code></pre>
         window.initLiquidWave(document.getElementById("docs-wave"), { intensity: 0.9, initialTime: 5.5 });
       }
 
-      document.querySelectorAll(".copy-btn[data-copy]").forEach(function (btn) {
+      function attachCopy(btn, getText) {
         btn.addEventListener("click", function () {
-          var text = btn.getAttribute("data-copy");
+          var text = typeof getText === "function" ? getText() : getText;
+          var label = btn.getAttribute("data-label") || btn.textContent;
+          btn.setAttribute("data-label", label);
+
           function markCopied() {
-            var prev = btn.textContent;
             btn.textContent = "Copied";
             btn.setAttribute("data-copied", "true");
-            setTimeout(function () {
-              btn.textContent = prev;
+            clearTimeout(btn._copyTimer);
+            btn._copyTimer = setTimeout(function () {
+              btn.textContent = label;
               btn.removeAttribute("data-copied");
             }, 1600);
           }
+
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(text).then(markCopied, fallbackCopy);
           } else {
             fallbackCopy();
           }
+
           function fallbackCopy() {
             var area = document.createElement("textarea");
             area.value = text;
@@ -547,6 +552,49 @@ gradle -p android assembleRelease</code></pre>
             document.body.removeChild(area);
           }
         });
+      }
+
+      document.querySelectorAll(".copy-btn[data-copy]").forEach(function (btn) {
+        attachCopy(btn, function () { return btn.getAttribute("data-copy"); });
+      });
+
+      document.querySelectorAll(".docs-article .code-panel").forEach(function (panel) {
+        var chrome = panel.querySelector(".code-chrome");
+        var codeEl = panel.querySelector("pre code");
+        if (!chrome || !codeEl || chrome.querySelector(".copy-btn")) return;
+
+        var copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "copy-btn";
+        copyBtn.textContent = "Copy";
+        attachCopy(copyBtn, function () { return codeEl.textContent; });
+
+        var children = Array.prototype.slice.call(chrome.children);
+        if (children.length > 1) {
+          var rightGroup = document.createElement("div");
+          rightGroup.className = "code-chrome-right";
+          rightGroup.appendChild(children[children.length - 1]);
+          rightGroup.appendChild(copyBtn);
+          chrome.appendChild(rightGroup);
+        } else {
+          chrome.appendChild(copyBtn);
+        }
+      });
+
+      document.querySelectorAll(".docs-article .api-sig").forEach(function (sig) {
+        if (sig.querySelector(".copy-btn")) return;
+        var raw = sig.textContent;
+        sig.textContent = "";
+        var span = document.createElement("span");
+        span.className = "api-sig-text";
+        span.textContent = raw;
+        var copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "copy-btn";
+        copyBtn.textContent = "Copy";
+        attachCopy(copyBtn, raw);
+        sig.appendChild(span);
+        sig.appendChild(copyBtn);
       });
 
       var links = Array.prototype.slice.call(document.querySelectorAll(".docs-toc a[href^='#']"));

@@ -691,13 +691,27 @@ code, pre, .mono {
 
 .code-chrome {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 16px;
+  gap: 8px 12px;
+  padding: 9px 14px 9px 16px;
   border-bottom: 1px solid var(--code-line);
   font-family: var(--mono);
   font-size: 12px;
   color: #9AA3B2;
+}
+
+.code-chrome > span:first-child {
+  min-width: 0;
+}
+
+.code-chrome-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .code-body {
@@ -1423,16 +1437,31 @@ body.handoff-page {
 }
 
 .api-sig {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
   margin: 10px 0 14px;
-  padding: 12px 16px;
+  padding: 11px 12px 11px 16px;
   background: var(--code-bg);
   color: var(--code-ink);
   border: 1px solid var(--code-line);
   border-radius: 4px;
-  overflow-x: auto;
   font-family: var(--mono);
   font-size: 12.5px;
   line-height: 1.55;
+}
+
+.api-sig-text {
+  min-width: 0;
+  flex: 1;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.api-sig .copy-btn {
+  flex-shrink: 0;
 }
 
 .param-table {
