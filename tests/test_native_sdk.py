@@ -555,7 +555,7 @@ class NativeModelAndPackagingTests(unittest.TestCase):
             Image.new("RGB", (8, 8), (10, 200, 30)).save(root / "img.png")
             torch.onnx.export(
                 TinyDetector().eval(), torch.zeros(1, 3, 8, 8), str(root / "det.onnx"),
-                input_names=["image"], output_names=["boxes_raw"], opset_version=17,
+                input_names=["image"], output_names=["boxes_raw"], opset_version=17, dynamo=False,
             )
             det_pipe = Pipeline(
                 ImagePreprocess("image", "pixels", size=(8, 8), layout="NCHW", scale=1 / 255.0),
@@ -583,6 +583,7 @@ class NativeModelAndPackagingTests(unittest.TestCase):
                 input_names=["input_ids", "attention_mask"],
                 output_names=["logits"],
                 opset_version=17,
+                dynamo=False,
             )
             vocab = {"[PAD]": 0, "[UNK]": 1, "[CLS]": 2, "[SEP]": 3, "good": 4, "bad": 5}
             tok_pipe = Pipeline(

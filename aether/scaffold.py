@@ -88,6 +88,7 @@ torch.onnx.export(
     input_names=["image"],
     output_names=["logits"],
     opset_version=17,
+    dynamo=False,
 )
 Image.new("RGB", (16, 16), (220, 40, 40)).save(ROOT / "red_sample.png")
 print("Wrote", ROOT / "model.onnx", "and", ROOT / "red_sample.png")
