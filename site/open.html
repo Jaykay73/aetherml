@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Open Project in AetherML</title>
+  <style>
+    :root {
+      --bg: #f2f5fb;
+      --card: #ffffff;
+      --ink: #172239;
+      --muted: #4c5d76;
+      --accent: #174ca4;
+      --accent-ink: #ffffff;
+      --border: #d9e1ef;
+      --soft: #eef2fa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+      padding: 20px 16px 40px;
+    }
+    .wrap { max-width: 560px; margin: 0 auto; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      margin-bottom: 14px;
+    }
+    h1 { margin: 0 0 6px; font-size: 26px; }
+    h2 { margin: 0 0 8px; font-size: 18px; }
+    p { margin: 0 0 12px; color: var(--muted); }
+    .meta {
+      background: var(--soft);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 14px;
+      margin: 12px 0;
+    }
+    .btn {
+      display: block;
+      width: 100%;
+      text-align: center;
+      text-decoration: none;
+      font-weight: 600;
+      padding: 13px 16px;
+      border-radius: 10px;
+      margin-top: 10px;
+    }
+    .primary { background: var(--accent); color: var(--accent-ink); }
+    .secondary { background: var(--soft); color: var(--ink); border: 1px solid var(--border); }
+    .hidden { display: none; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>AetherML</h1>
+      <p id="status-line">Checking project pairing link…</p>
+      <div id="project-meta" class="meta hidden"></div>
+      <a id="open-btn" class="btn primary hidden" href="#">Open project in AetherML</a>
+    </div>
+
+    <div id="install-card" class="card hidden">
+      <h2>First time on this phone?</h2>
+      <p>1. Install the AetherML Android app once (~24 MB).<br />2. Come back to this tab and tap <strong>Open project in AetherML</strong> — no need to rescan while <code>aether serve</code> is running.</p>
+      <a id="download-btn" class="btn secondary" href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk">1. Download AetherML (.apk)</a>
+    </div>
+
+    <div id="invalid-card" class="card hidden">
+      <h2>No project link found</h2>
+      <p>Run <code>aether serve app.py --app-url https://jaykay73.github.io/aetherml/open.html</code> on your computer and scan the terminal QR code.</p>
+      <a class="btn secondary" href="index.html">Learn about AetherML</a>
+    </div>
+  </div>
+  <script>
+    const APK_DOWNLOAD_URL = "https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk";
+    document.getElementById("download-btn").href = APK_DOWNLOAD_URL;
+
+    const hash = window.location.hash || "";
+    const prefix = "#aether://import?";
+    const statusLine = document.getElementById("status-line");
+    const metaBox = document.getElementById("project-meta");
+    const openBtn = document.getElementById("open-btn");
+    const installCard = document.getElementById("install-card");
+    const invalidCard = document.getElementById("invalid-card");
+
+    if (!hash.startsWith(prefix) || hash.length > 2100) {
+      statusLine.textContent = "This page expects a project QR pairing fragment.";
+      invalidCard.classList.remove("hidden");
+    } else {
+      const pairingUri = hash.slice(1);
+      const query = pairingUri.slice("aether://import?".length);
+      const params = new URLSearchParams(query);
+      const name = params.get("name") || "AetherML project";
+      const version = params.get("version") || "?";
+      const runtime = (params.get("runtime") || "").replace("@", " ");
+
+      const parts = [name + " · Version " + version];
+      if (runtime) parts.push("Runtime: " + runtime);
+      parts.push("Private LAN pairing stays in your browser fragment and is never sent to any server.");
+      metaBox.textContent = parts.join("\n");
+      metaBox.style.whiteSpace = "pre-line";
+      metaBox.classList.remove("hidden");
+
+      openBtn.href = pairingUri;
+      openBtn.classList.remove("hidden");
+      installCard.classList.remove("hidden");
+      statusLine.textContent = "Ready to open " + name + " in AetherML.";
+
+      // Attempt automatic handoff when AetherML is already installed.
+      window.location.href = pairingUri;
+    }
+  </script>
+</body>
+</html>

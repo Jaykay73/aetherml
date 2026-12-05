@@ -1,0 +1,60 @@
+# AetherML
+
+Export your model to **ONNX (`.onnx`)** or **LiteRT (`.tflite`)**, declare your screen & preprocessing in Python, scan a QR code, and benchmark real native mobile latency offline on Android.
+
+AetherML bundles **ONNX Runtime (`1.20.0`)** and **LiteRT (`1.4.2`)** inside one lightweight Android companion app (~23.6 MB) — no Chaquopy, no embedded Python, and no APK rebuilds when iterating on models.
+
+## Quickstart
+
+Requires Python 3.11+ and an ARM64 Android phone running Android 7.0+ (API 24+).
+
+```bash
+pip install -e ".[preview,onnx,sklearn]"
+python -m examples.train_models
+aether serve examples/delivery_time.py
+```
+
+`aether serve` checks mobile compatibility, verifies desktop reference examples, packages a temporary `.aether` bundle, starts a pinned local HTTPS server, and prints the QR code in your terminal.
+
+- **With an install/handoff web link for first-time phone users:**
+  ```bash
+  aether serve examples/delivery_time.py --app-url https://jaykay73.github.io/aetherml/open.html
+  ```
+- **Check or package explicitly:**
+  ```bash
+  aether check examples/delivery_time.py
+  aether package examples/delivery_time.py -o .work/delivery.aether
+  ```
+
+In **AetherML** on Android, scan the QR (or open a saved `project-qr.png`) and confirm the download. Once installed, the project runs 100% offline, compares reference examples against desktop expectations, measures cold vs. warm step and model latency, and exports JSON run reports without raw inputs.
+
+## Examples
+
+- [examples/delivery_time.py](examples/delivery_time.py) — scikit-learn `DecisionTreeRegressor` exported to `.onnx` with `AffineValues`, `TabularFeatures`, and `ExtractScalar`.
+- [examples/customer_tier_onnx.py](examples/customer_tier_onnx.py) — scikit-learn `ColumnTransformer` + `RandomForestClassifier` baked into one `.onnx` file (`choice`, `int`, `float` inputs).
+- [examples/shapes_onnx.py](examples/shapes_onnx.py) — PyTorch CNN exported to `.onnx` with `ImagePreprocess` (`NCHW` + ImageNet normalization) and `Classify` (softmax + scores).
+- [examples/shapes_litert.py](examples/shapes_litert.py) — Keras CNN exported to `.tflite` with `ImagePreprocess` (`NHWC` + scaling) and `Classify`.
+
+## Repository Layout
+
+```text
+aether/      Python SDK, native op specs, compatibility checker, and `aether` CLI
+android/     Native Android app (ONNX Runtime + LiteRT + pure-Java NativeOps)
+examples/    Model training script and runnable Python pipeline definitions
+site/        Static APK download & client-side `#aether://import` handoff pages
+tests/       SDK unit tests, cross-language JVM parity tests, and phone verification
+```
+
+## Building the Android App & Running Tests
+
+```bash
+# Python SDK & cross-language JVM parity tests (requires JDK 17+)
+python -m unittest discover -s tests -v
+
+# Android APK build & lint (requires Android SDK 35 + Gradle 8.11.1)
+gradle -p android assembleDebug lintDebug
+```
+
+Python pipeline definitions execute on your computer when loaded (`aether check`, `aether package`, `aether serve`). Only load `.py` definitions you trust, or inspect an untrusted `.aether` archive as data with `aether check project.aether --json`.
+
+See [COMPATIBILITY.md](COMPATIBILITY.md), [SECURITY.md](SECURITY.md), and [LICENSE](LICENSE) (Apache-2.0).

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AetherML — Offline Mobile ML Testing</title>
+  <style>
+    :root {
+      --bg: #f2f5fb;
+      --card: #ffffff;
+      --ink: #172239;
+      --muted: #4c5d76;
+      --accent: #174ca4;
+      --accent-ink: #ffffff;
+      --border: #d9e1ef;
+      --code-bg: #eef2fa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.55;
+      padding: 24px 16px 48px;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      margin-bottom: 16px;
+    }
+    h1 { margin: 0 0 8px; font-size: 32px; letter-spacing: -0.02em; }
+    h2 { margin: 0 0 12px; font-size: 20px; }
+    p { margin: 0 0 14px; color: var(--muted); }
+    .cta {
+      display: inline-block;
+      background: var(--accent);
+      color: var(--accent-ink);
+      text-decoration: none;
+      font-weight: 600;
+      padding: 13px 20px;
+      border-radius: 10px;
+      margin-top: 6px;
+    }
+    pre {
+      margin: 10px 0 0;
+      padding: 14px;
+      background: var(--code-bg);
+      border-radius: 10px;
+      overflow-x: auto;
+      font-size: 13.5px;
+      color: var(--ink);
+    }
+    ol { margin: 0; padding-left: 20px; color: var(--muted); }
+    li { margin-bottom: 8px; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>AetherML</h1>
+      <p>Export your <code>.onnx</code> or <code>.tflite</code> model, declare your screen &amp; preprocessing in Python, scan a QR code, and benchmark real native mobile latency offline.</p>
+      <a id="apk-link" class="cta" href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk">Download AetherML for Android (.apk)</a>
+      <p style="margin-top:10px;font-size:13px;">Requires Android 7.0+ (API 24+, ARM64). Runs ONNX Runtime and LiteRT offline on-device.</p>
+    </div>
+
+    <div class="card">
+      <h2>Quickstart on your laptop</h2>
+      <ol>
+        <li>Install the Python SDK: <code>pip install aetherml[preview,onnx]</code></li>
+        <li>Define your inputs, native preprocessing steps, exported model (<code>.onnx</code> or <code>.tflite</code>), outputs, and reference examples in <code>app.py</code>.</li>
+        <li>Serve over local pinned HTTPS and scan the terminal QR with your phone:</li>
+      </ol>
+      <pre><code>aether serve app.py --app-url https://jaykay73.github.io/aetherml/open.html</code></pre>
+    </div>
+  </div>
+  <script>
+    const APK_DOWNLOAD_URL = "https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk";
+    document.getElementById("apk-link").href = APK_DOWNLOAD_URL;
+  </script>
+</body>
+</html>
