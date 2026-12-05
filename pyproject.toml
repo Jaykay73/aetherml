@@ -10,10 +10,29 @@ readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "Jaykay73" }]
 requires-python = ">=3.11"
-dependencies = ["packaging>=23"]
+keywords = ["onnx", "tflite", "litert", "android", "mobile-ml", "benchmarking", "edge-ai"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Testing",
+]
+dependencies = [
+    "packaging>=23",
+    "qrcode[pil]>=7.4",
+    "cryptography>=42",
+]
 
 [project.urls]
 Homepage = "https://github.com/Jaykay73/aetherml"
+Documentation = "https://jaykay73.github.io/aetherml/docs.html"
 Repository = "https://github.com/Jaykay73/aetherml"
 Issues = "https://github.com/Jaykay73/aetherml/issues"
 

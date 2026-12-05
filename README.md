@@ -2,14 +2,21 @@
 
 Export your model to **ONNX (`.onnx`)** or **LiteRT (`.tflite`)**, declare your screen & preprocessing in Python, scan a QR code, and benchmark real native mobile latency offline on Android.
 
-AetherML bundles **ONNX Runtime (`1.20.0`)** and **LiteRT (`1.4.2`)** inside one lightweight Android companion app (~23.6 MB) — no Chaquopy, no embedded Python, and no APK rebuilds when iterating on models.
+AetherML bundles **ONNX Runtime (`1.20.0`)** and **LiteRT (`1.4.2`)** inside one lightweight Android companion app (~23.4 MB) — no Chaquopy, no embedded Python, and no APK rebuilds when iterating on models.
 
 ## Quickstart
 
 Requires Python 3.11+ and an ARM64 Android phone running Android 7.0+ (API 24+).
 
 ```bash
-pip install -e ".[preview,onnx,sklearn]"
+pip install aetherml
+# Optional desktop extras for ONNX / scikit-learn conversion:
+pip install "aetherml[onnx,sklearn]"
+```
+
+From a checkout with the example pipelines:
+
+```bash
 python -m examples.train_models
 aether serve examples/delivery_time.py
 ```
@@ -30,10 +37,10 @@ In **AetherML** on Android, scan the QR (or open a saved `project-qr.png`) and c
 
 ## Examples
 
-- [examples/delivery_time.py](examples/delivery_time.py) — scikit-learn `DecisionTreeRegressor` exported to `.onnx` with `AffineValues`, `TabularFeatures`, and `ExtractScalar`.
-- [examples/customer_tier_onnx.py](examples/customer_tier_onnx.py) — scikit-learn `ColumnTransformer` + `RandomForestClassifier` baked into one `.onnx` file (`choice`, `int`, `float` inputs).
-- [examples/shapes_onnx.py](examples/shapes_onnx.py) — PyTorch CNN exported to `.onnx` with `ImagePreprocess` (`NCHW` + ImageNet normalization) and `Classify` (softmax + scores).
-- [examples/shapes_litert.py](examples/shapes_litert.py) — Keras CNN exported to `.tflite` with `ImagePreprocess` (`NHWC` + scaling) and `Classify`.
+- [examples/delivery_time.py](https://github.com/Jaykay73/aetherml/blob/main/examples/delivery_time.py) — scikit-learn `DecisionTreeRegressor` exported to `.onnx` with `AffineValues`, `TabularFeatures`, and `ExtractScalar`.
+- [examples/customer_tier_onnx.py](https://github.com/Jaykay73/aetherml/blob/main/examples/customer_tier_onnx.py) — scikit-learn `ColumnTransformer` + `RandomForestClassifier` baked into one `.onnx` file (`choice`, `int`, `float` inputs).
+- [examples/shapes_onnx.py](https://github.com/Jaykay73/aetherml/blob/main/examples/shapes_onnx.py) — PyTorch CNN exported to `.onnx` with `ImagePreprocess` (`NCHW` + ImageNet normalization) and `Classify` (softmax + scores).
+- [examples/shapes_litert.py](https://github.com/Jaykay73/aetherml/blob/main/examples/shapes_litert.py) — Keras CNN exported to `.tflite` with `ImagePreprocess` (`NHWC` + scaling) and `Classify`.
 
 ## Repository Layout
 
@@ -41,7 +48,7 @@ In **AetherML** on Android, scan the QR (or open a saved `project-qr.png`) and c
 aether/      Python SDK, native op specs, compatibility checker, and `aether` CLI
 android/     Native Android app (ONNX Runtime + LiteRT + pure-Java NativeOps)
 examples/    Model training script and runnable Python pipeline definitions
-site/        Static APK download & client-side `#aether://import` handoff pages
+site/        Static APK download, docs, and client-side `#aether://import` handoff pages
 tests/       SDK unit tests, cross-language JVM parity tests, and phone verification
 ```
 
@@ -57,7 +64,7 @@ gradle -p android assembleDebug lintDebug
 
 Python pipeline definitions execute on your computer when loaded (`aether check`, `aether package`, `aether serve`). Only load `.py` definitions you trust, or inspect an untrusted `.aether` archive as data with `aether check project.aether --json`.
 
-See [Documentation](site/docs.html) ([online](https://jaykay73.github.io/aetherml/docs.html)), [COMPATIBILITY.md](COMPATIBILITY.md), [SECURITY.md](SECURITY.md), and [LICENSE](LICENSE) (Apache-2.0).
+See the [Online Documentation](https://jaykay73.github.io/aetherml/docs.html) ([site/docs.html](https://github.com/Jaykay73/aetherml/blob/main/site/docs.html)), [COMPATIBILITY.md](https://github.com/Jaykay73/aetherml/blob/main/COMPATIBILITY.md), [SECURITY.md](https://github.com/Jaykay73/aetherml/blob/main/SECURITY.md), and [LICENSE](https://github.com/Jaykay73/aetherml/blob/main/LICENSE) (Apache-2.0).
 
 ## Support
 
