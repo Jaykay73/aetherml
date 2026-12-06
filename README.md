@@ -1,3 +1,11 @@
+<p align="left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="site/assets/logo-mark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="site/assets/logo-mark-light.svg" />
+    <img src="site/assets/logo-mark-light.svg" width="56" height="56" alt="AetherML logo" />
+  </picture>
+</p>
+
 # AetherML
 
 Export your model to **ONNX (`.onnx`)** or **LiteRT (`.tflite`)**, declare your screen & preprocessing in Python, scan a QR code, and benchmark real native mobile latency offline on Android.

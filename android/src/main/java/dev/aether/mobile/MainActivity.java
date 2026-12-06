@@ -15,6 +15,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.MediaStore;
+import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
@@ -226,7 +227,17 @@ public final class MainActivity extends Activity {
 
     private void render(String message) {
         LinearLayout page = page(HOME);
-        page.addView(text("AetherML", 36, INK, true));
+        LinearLayout brandRow = new LinearLayout(this);
+        brandRow.setOrientation(LinearLayout.HORIZONTAL);
+        brandRow.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView brandMark = new ImageView(this);
+        brandMark.setImageResource(R.drawable.ic_brand_mark);
+        brandMark.setContentDescription(null);
+        LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        markLp.setMarginEnd(dp(10));
+        brandRow.addView(brandMark, markLp);
+        brandRow.addView(text("AetherML", 34, INK, true));
+        page.addView(brandRow);
         String hardwareSpec = DeviceSpecs.homeSummary(this);
         if (!hardwareSpec.isEmpty()) {
             TextView specLine = text(hardwareSpec, 13, MUTED, false);
