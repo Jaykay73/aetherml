@@ -20,6 +20,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Opt-in Gradle `-PaetherAbis=arm64-v8a,x86_64` override for Android Emulator builds.
 - OSS repository docs & templates (`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, issue/PR templates, CI pip caching, and automated APK release workflow).
 
+## [0.8.1] - 2026-12-06
+
+### Fixed
+- Added `numpy>=1.26` to core package dependencies so `pip install aether-mobile` imports and runs CLI commands cleanly without extra flags.
+
 ## [0.8.0] - 2026-12-05
 
 ### Added
