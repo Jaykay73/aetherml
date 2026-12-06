@@ -712,42 +712,6 @@ code, pre, .mono {
   font-weight: 600;
 }
 
-.footprint-compare {
-  margin-top: 28px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 24px;
-  padding: 20px 24px;
-  background: var(--paper-elevated);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-}
-
-.footprint-item label {
-  display: flex;
-  justify-content: space-between;
-  font-family: var(--mono);
-  font-size: 12px;
-  margin-bottom: 8px;
-}
-
-.footprint-track {
-  height: 10px;
-  background: var(--paper-soft);
-  border: 1px solid var(--line);
-  border-radius: 1px;
-  overflow: hidden;
-}
-
-.footprint-bar {
-  height: 100%;
-  background: var(--muted);
-}
-
-.footprint-bar--native {
-  background: var(--accent-blue);
-}
-
 /* ── Section 03: Architecture Rows ─────────────────────────────────────────── */
 
 .arch-list {
@@ -950,8 +914,7 @@ body.handoff-page {
 
 @media (max-width: 1024px) {
   .walkthrough-grid,
-  .ops-grid,
-  .footprint-compare {
+  .ops-grid {
     grid-template-columns: 1fr;
   }
   .arch-row {
