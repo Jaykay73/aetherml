@@ -51,9 +51,10 @@ jobs:
         run: |
           gradle -p android assembleRelease
           if [ "${{ steps.keystore.outputs.configured }}" = "true" ]; then
-            cp android/build/outputs/apk/release/android-release.apk android/build/outputs/apk/release/AetherML.apk
+            cp android/build/outputs/apk/release/AetherML-release.apk android/build/outputs/apk/release/AetherML.apk
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify android/build/outputs/apk/release/AetherML.apk
           else
-            cp android/build/outputs/apk/release/android-release-unsigned.apk android/build/outputs/apk/release/AetherML.apk
+            cp android/build/outputs/apk/release/AetherML-release-unsigned.apk android/build/outputs/apk/release/AetherML.apk
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -64,5 +65,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [ "${{ steps.keystore.outputs.configured }}" != "true" ]; then
+            echo "::error::Refusing to upload unsigned APK to GitHub Release (configure AETHER_KEYSTORE_* secrets)"
+            exit 1
+          fi
           TAG="${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}"
           gh release upload "$TAG" android/build/outputs/apk/release/AetherML.apk --clobber
