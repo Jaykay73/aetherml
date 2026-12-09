@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 68" width="340" height="68" fill="none">
+  <style>
+    .wm-rest {
+      font-family: "Space Grotesk", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 59px;
+      font-weight: 700;
+      letter-spacing: -0.04em;
+    }
+  </style>
+  <g transform="translate(-14.667, -8.667) scale(0.33333)">
+    <path d="M 44 44 H 212 V 140 H 188 V 68 H 68 V 188 H 140 V 212 H 44 Z" fill="#0B1626" />
+<rect x="92" y="92" width="48" height="48" fill="#0B1626" />
+<rect x="164" y="164" width="48" height="48" fill="#E0531F" />
+  </g>
+  <g transform="translate(74, 0)">
+    <path d="M 0 56 L 16.5 12 H 25.5 L 42 56 H 33.4 L 21 20.8 L 8.6 56 Z" fill="#0B1626" />
+    <rect x="17" y="38.5" width="8" height="8" fill="#E0531F" />
+    <text x="43" y="56" class="wm-rest" fill="#0B1626">etherML</text>
+  </g>
+</svg>

@@ -1,0 +1,37 @@
+/* AetherML Brand Design Tokens — Pinned Finder + Original Two-Register Palette (Rev 1.1) */
+/* Color Ratio Discipline: 55% Deep Navy / 30% Paper / 10% Signal Vermilion / 5% Precision Cobalt */
+
+:root {
+  /* Register 01: Hardware Canvas (55%) */
+  --aether-navy-950:      #051120;
+  --aether-navy-900:      #091524;
+  --aether-navy-700:      #1B2D45;
+  --aether-dark-ink:      #F8FAFC;
+  --aether-dark-muted:    #C2D4E6;
+
+  /* Register 02: Spec Paper (30%) */
+  --aether-paper-50:      #FAFBFD;
+  --aether-paper-0:       #FFFFFF;
+  --aether-paper-100:     #EEF4FA;
+  --aether-paper-200:     #D4DFEC;
+  --aether-ink-950:       #0B1626;
+  --aether-muted-600:     #46586F;
+
+  /* Signal Vermilion Accent (10%) */
+  --aether-vermilion:      #E0531F;
+  --aether-vermilion-deep: #C24315;
+
+  /* Precision Cobalt Telemetry Accent (5%) */
+  --aether-cobalt:         #0D5EA8;
+  --aether-cobalt-light:   #60A5FA;
+
+  /* Open-License Typography (SIL OFL 1.1) */
+  --aether-font-display: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --aether-font-sans:    "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --aether-font-mono:    "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* 7x7 Finder Module Proportions */
+  --aether-clearspace:  1u;
+  --aether-radius-sm:   4px;
+  --aether-radius-md:   10px;
+}
