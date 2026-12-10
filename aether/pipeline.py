@@ -1,4 +1,4 @@
-"""Declare and run a sequence of named Python and model steps."""
+"""Declare and run an AetherML app spec of named model and preprocessing steps."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -93,7 +93,7 @@ def _add_asset(assets, key, path):
     assets[key] = path
 
 
-class Pipeline:
+class AppSpec:
     def __init__(
         self, *steps, inputs, outputs, name="Model", version="1", project_id=None, root=None,
         sources=(), requirements=(), requires_python=">=3.11", examples=(),
@@ -118,7 +118,7 @@ class Pipeline:
             if len({control.name for control in controls}) != len(controls):
                 raise PipelineError("Input and output declarations must each have unique names.")
         if not steps:
-            raise PipelineError("Add at least one pipeline step.")
+            raise PipelineError("Add at least one step to the app spec.")
         self.sources = tuple(portable_path(path) for path in sources)
         self.requires_python = requires_python
         self.mobile_requirements = {
@@ -439,3 +439,6 @@ class Pipeline:
 
         with self._lock:
             return build_bundle(self, output, target=target)
+
+
+Pipeline = AppSpec

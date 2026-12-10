@@ -27,15 +27,15 @@ import torch
 from torch import nn
 
 from aether import (
-    AffineValues, AudioPreprocess, Classify, DetectBoxes, Example, ExtractScalar, ImagePreprocess, Input,
+    AffineValues, AppSpec, AudioPreprocess, Classify, DetectBoxes, Example, ExtractScalar, ImagePreprocess, Input,
     LiteRTModel, MathTransform, OneHotEncode, OnnxModel, Output, Pipeline,
-    PipelineError, TabularFeatures, TextTokenize, read_manifest,
+    PipelineError, SpecError, TabularFeatures, TextTokenize, read_manifest,
 )
 from aether.android_profile import parse_manifest
-from aether.cli import main
+from aether.cli import _load_spec, main
 from aether.compatibility import TARGET, load_contract
 from aether.preview import _PreviewServer, _certificate, _requests, collect_watch_paths, render_terminal_qr, serve
-from aether.targets import check_bundle, check_pipeline
+from aether.targets import check_bundle, check_pipeline, check_spec
 
 
 def custom_python_step(x):
@@ -633,15 +633,19 @@ class NativeModelAndPackagingTests(unittest.TestCase):
             self.assertTrue((project_dir / "train.py").is_file())
             self.assertTrue((project_dir / "app.py").is_file())
             self.assertTrue((project_dir / "README.md").is_file())
+            onnx_app_text = (project_dir / "app.py").read_text(encoding="utf-8")
+            self.assertIn("app = AppSpec(", onnx_app_text)
             compile((project_dir / "train.py").read_text(encoding="utf-8"), "train.py", "exec")
-            compile((project_dir / "app.py").read_text(encoding="utf-8"), "app.py", "exec")
+            compile(onnx_app_text, "app.py", "exec")
 
             # Refuses to overwrite existing template without --force.
             err_buf = StringIO()
             with redirect_stderr(err_buf):
                 self.assertEqual(main(["init", str(project_dir)]), 1)
             self.assertEqual(main(["init", str(project_dir), "--runtime", "litert", "--kind", "image", "--force"]), 0)
-            self.assertIn("LiteRTModel", (project_dir / "app.py").read_text(encoding="utf-8"))
+            litert_app_text = (project_dir / "app.py").read_text(encoding="utf-8")
+            self.assertIn("LiteRTModel", litert_app_text)
+            self.assertIn("app = AppSpec(", litert_app_text)
 
             # Verify collect_watch_paths & serve(..., stop_event=...) early stop.
             watched = collect_watch_paths(project_dir / "app.py")
@@ -667,3 +671,48 @@ class NativeModelAndPackagingTests(unittest.TestCase):
                 finished = serve(bundle, "127.0.0.1", 0, None, 30, stop_event=stop)
             self.assertFalse(finished)
             self.assertLess(monotonic() - start_t, 2.0)
+
+    def test_app_spec_aliases_and_cli_loader(self):
+        self.assertIs(Pipeline, AppSpec)
+        self.assertIs(PipelineError, SpecError)
+        self.assertIs(check_pipeline, check_spec)
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spec_app = root / "spec_app_var.py"
+            spec_app.write_text(
+                "from aether import AppSpec, Input, Output, TabularFeatures\n"
+                "app = AppSpec(TabularFeatures(('x',)), inputs=[Input('x', float)], outputs=[Output('features', 'json')], name='AppVar')\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(_load_spec(spec_app).name, "AppVar")
+
+            spec_var = root / "spec_named_spec.py"
+            spec_var.write_text(
+                "from aether import AppSpec, Input, Output, TabularFeatures\n"
+                "spec = AppSpec(TabularFeatures(('x',)), inputs=[Input('x', float)], outputs=[Output('features', 'json')], name='SpecVar')\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(_load_spec(spec_var).name, "SpecVar")
+
+            legacy_var = root / "spec_legacy_pipe.py"
+            legacy_var.write_text(
+                "from aether import Pipeline, Input, Output, TabularFeatures\n"
+                "pipeline = Pipeline(TabularFeatures(('x',)), inputs=[Input('x', float)], outputs=[Output('features', 'json')], name='LegacyPipe')\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(_load_spec(legacy_var).name, "LegacyPipe")
+
+            priority_var = root / "spec_priority.py"
+            priority_var.write_text(
+                "from aether import AppSpec, Pipeline, Input, Output, TabularFeatures\n"
+                "pipeline = Pipeline(TabularFeatures(('x',)), inputs=[Input('x', float)], outputs=[Output('features', 'json')], name='Second')\n"
+                "app = AppSpec(TabularFeatures(('x',)), inputs=[Input('x', float)], outputs=[Output('features', 'json')], name='First')\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(_load_spec(priority_var).name, "First")
+
+            missing_var = root / "spec_missing.py"
+            missing_var.write_text("value = 123\n", encoding="utf-8")
+            with self.assertRaises(SpecError):
+                _load_spec(missing_var)

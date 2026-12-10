@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aether-mobile"
-version = "0.8.1"
-description = "Package and serve ONNX and LiteRT ML pipelines for offline Android testing"
+version = "0.8.2"
+description = "Package and serve ONNX and LiteRT app specs for offline Android testing"
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "Jaykay73" }]

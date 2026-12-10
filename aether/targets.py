@@ -10,7 +10,7 @@ import zlib
 from .android_profile import BUNDLE_LIMIT, MANIFEST_LIMIT, content_fingerprint
 from .bundle import _verify, _verify_references, open_bundle, verify_model_headers
 from .compatibility import MOBILE_BUNDLE_SCHEMA, TARGET, assess, finding, load_contract, report_for
-from .schema import PipelineError
+from .schema import SpecError
 
 
 def failure_report(target, code, component, message, suggestion):
@@ -21,7 +21,7 @@ def failure_report(target, code, component, message, suggestion):
 
 
 def definition_error(target, error):
-    if isinstance(error, PipelineError) and error.compatibility_code:
+    if isinstance(error, SpecError) and error.compatibility_code:
         return failure_report(
             target, error.compatibility_code, "pipeline", str(error),
             "Use a valid .onnx or .tflite model and operations listed by aether capabilities.",
@@ -44,7 +44,7 @@ def _unsupported_target(target):
 def require_supported(report):
     if not report["compatible"]:
         first = next(item for item in report["findings"] if item["status"] == "unsupported")
-        raise PipelineError(f"{first['code']}. {first['message']} {first['suggestion'] or ''}".strip(), report=report)
+        raise SpecError(f"{first['code']}. {first['message']} {first['suggestion'] or ''}".strip(), report=report)
 
 
 def check_manifest(manifest, target=TARGET, *, declarations=None, device=None):
@@ -58,12 +58,12 @@ def check_manifest(manifest, target=TARGET, *, declarations=None, device=None):
     return report, plan
 
 
-def check_pipeline(pipeline, target=TARGET, *, device=None):
+def check_spec(spec, target=TARGET, *, device=None):
     if target != TARGET:
         return _unsupported_target(target)
     try:
-        with pipeline._lock, TemporaryDirectory() as directory:
-            manifest, files = pipeline._bundle_contents(Path(directory), assess_runtime=True)
+        with spec._lock, TemporaryDirectory() as directory:
+            manifest, files = spec._bundle_contents(Path(directory), assess_runtime=True)
             manifest["files"] = []
             total = 0
             for name, path in sorted(files.items()):
@@ -79,7 +79,7 @@ def check_pipeline(pipeline, target=TARGET, *, device=None):
                 total += size
                 manifest["files"].append({"path": name, "sha256": digest, "bytes": size})
             manifest["schema_version"] = MOBILE_BUNDLE_SCHEMA
-            report, plan = check_manifest(manifest, target, declarations=pipeline.mobile_requirements, device=device)
+            report, plan = check_manifest(manifest, target, declarations=spec.mobile_requirements, device=device)
             if plan is not None:
                 verify_model_headers(manifest, lambda name: files[name].open("rb"))
                 payload = {**manifest, "schema_version": MOBILE_BUNDLE_SCHEMA, "compatibility": plan}
@@ -95,6 +95,9 @@ def check_pipeline(pipeline, target=TARGET, *, device=None):
         return definition_error(target, error)
 
 
+check_pipeline = check_spec
+
+
 def check_bundle(bundle, target=TARGET, *, device=None):
     if target != TARGET:
         return None, _unsupported_target(target)
@@ -105,7 +108,7 @@ def check_bundle(bundle, target=TARGET, *, device=None):
             if plan is not None:
                 try:
                     _verify_references(manifest, {file["path"] for file in manifest["files"]})
-                except PipelineError:
+                except SpecError:
                     report["compatible"] = False
                     report["findings"].append(finding(
                         "bundle.invalid_project", "unsupported", "bundle",
@@ -114,7 +117,7 @@ def check_bundle(bundle, target=TARGET, *, device=None):
                     ))
                 try:
                     verify_model_headers(manifest, archive.open)
-                except PipelineError as error:
+                except SpecError as error:
                     report["compatible"] = False
                     report["findings"].append(finding(
                         "model.invalid_file", "unsupported", "model", str(error),

@@ -6,7 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Added
+## [0.8.2] - 2026-12-11
+
+### Changed
+- Added `AppSpec` and `SpecError` as the canonical SDK classes (with `app = AppSpec(...)` in `aether init` and examples) to avoid colliding with `sklearn.pipeline.Pipeline`.
+- Updated CLI (`aether check`, `package`, `run`, `serve`, `preview`, `preflight`) to load `app`, `spec`, or legacy `pipeline` from `.py` spec files.
+- Retained `Pipeline`, `PipelineError`, `check_pipeline`, and module variable `pipeline` as backwards-compatible aliases.
+
+### Added (since 0.8.0)
 - Multi-model pipeline chaining (multiple `OnnxModel` or `LiteRTModel` steps per pipeline).
 - Native `DetectBoxes` op (`detect_boxes`) with greedy per-class NMS and `Output(..., view="boxes")` + Android bounding-box overlay rendering.
 - Native `TextTokenize` op (`text_tokenize`) for WordPiece and whitespace tokenization on both `onnx` and `litert` runtimes.

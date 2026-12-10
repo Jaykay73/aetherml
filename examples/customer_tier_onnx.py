@@ -1,6 +1,6 @@
 """Customer tier Random Forest with ColumnTransformer baked into ONNX."""
 
-from aether import Classify, Example, Input, OnnxModel, Output, Pipeline
+from aether import AppSpec, Classify, Example, Input, OnnxModel, Output
 from examples.train_models import MODELS_DIR, TIER_LABELS, ensure_models
 
 
@@ -28,7 +28,7 @@ def _expected(country, plan, age, monthly_spend):
     return {"prediction": TIER_LABELS[best], "scores": [float(p) for p in probs]}
 
 
-pipeline = Pipeline(
+app = AppSpec(
     _model_step,
     Classify("probs", TIER_LABELS, scores_output="scores", softmax=False, label="Format tier prediction"),
     name="Customer tier classifier",

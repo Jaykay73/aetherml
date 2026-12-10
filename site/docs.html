@@ -67,7 +67,7 @@
           <div class="docs-toc-label">Command Line &amp; SDK</div>
           <nav class="docs-toc">
             <a href="#cli">CLI Reference (8 commands)</a>
-            <a href="#sdk-core">Pipeline, Input, Output, Example</a>
+            <a href="#sdk-core">AppSpec, Input, Output, Example</a>
             <a href="#sdk-models">OnnxModel &amp; LiteRTModel</a>
             <a href="#native-ops">Native Pre/Post Ops (10 ops)</a>
           </nav>
@@ -96,7 +96,7 @@
             </p>
             <ol>
               <li><strong>Export</strong> your trained PyTorch, Keras, or scikit-learn model (including supported preprocessing graphs like <code>ColumnTransformer</code>) to <code>.onnx</code> or <code>.tflite</code>.</li>
-              <li><strong>Declare</strong> screen controls (<code>Input</code>, <code>Output</code>), native pre/post-processing steps, the model file, and verification <code>Example</code> pairs in a Python file defining <code>pipeline = Pipeline(...)</code>.</li>
+              <li><strong>Declare</strong> screen controls (<code>Input</code>, <code>Output</code>), native pre/post-processing steps, the model file, and verification <code>Example</code> pairs in an <code>app.py</code> spec defining <code>app = AppSpec(...)</code>.</li>
               <li><strong>Serve</strong> with <code>aether serve app.py</code>. AetherML checks Android compatibility, runs desktop reference checks, bundles a self-contained <code>.aether</code> archive, starts a local pinned HTTPS server, and renders a QR code in your terminal.</li>
               <li><strong>Run offline</strong> inside the Android companion app. The phone validates the TLS pin, bundle SHA-256, and contract compatibility, runs every reference example for numerical parity, and benchmarks cold vs. warm step latencies with SoC chip and RAM telemetry.</li>
             </ol>
@@ -108,9 +108,9 @@
                   <tr><th>Path</th><th>Role</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td><code>aether/</code></td><td>Python package: declarative schema (<code>schema.py</code>, <code>pipeline.py</code>), model adapters (<code>models.py</code>), NumPy reference native ops (<code>native_ops.py</code>), compatibility checker (<code>compatibility.py</code>, <code>android_compatibility.json</code>), bundler (<code>bundle.py</code>), local TLS QR server (<code>preview.py</code>), and CLI (<code>cli.py</code>).</td></tr>
+                  <tr><td><code>aether/</code></td><td>Python package: declarative app spec schema (<code>schema.py</code>, <code>pipeline.py</code>), model adapters (<code>models.py</code>), NumPy reference native ops (<code>native_ops.py</code>), compatibility checker (<code>compatibility.py</code>, <code>android_compatibility.json</code>), bundler (<code>bundle.py</code>), local TLS QR server (<code>preview.py</code>), and CLI (<code>cli.py</code>).</td></tr>
                   <tr><td><code>android/</code></td><td>Native Android companion app (API 24+, <code>arm64-v8a</code>): bundles ONNX Runtime <code>1.20.0</code>, Google LiteRT <code>1.4.2</code>, ZXing QR scanning, pure-Java <code>NativeOps</code>, <code>CompatibilityChecker</code>, <code>DeviceSpecs</code> (SoC + RAM), atomic project storage, and SQLite run history.</td></tr>
-                  <tr><td><code>examples/</code></td><td><code>train_models.py</code> plus 4 end-to-end runnable pipelines: <code>delivery_time.py</code>, <code>customer_tier_onnx.py</code>, <code>shapes_onnx.py</code>, and <code>shapes_litert.py</code>.</td></tr>
+                  <tr><td><code>examples/</code></td><td><code>train_models.py</code> plus 4 end-to-end runnable app specs: <code>delivery_time.py</code>, <code>customer_tier_onnx.py</code>, <code>shapes_onnx.py</code>, and <code>shapes_litert.py</code>.</td></tr>
                   <tr><td><code>site/</code></td><td>Static GitHub Pages website: landing page (<code>index.html</code>), complete documentation (<code>docs.html</code>), WebGL liquid-wave shader (<code>wave.js</code>), and client-side QR handoff (<code>open.html</code>).</td></tr>
                   <tr><td><code>tests/</code></td><td>SDK unit tests (<code>test_sdk.py</code>, <code>test_native_sdk.py</code>), cross-language JVM parity tests (<code>test_java_parity.py</code>), and physical ADB verification (<code>verify_phone.py</code>).</td></tr>
                   <tr><td><code>COMPATIBILITY.md</code> / <code>SECURITY.md</code></td><td>Target contract matrix (<code>android-0.8</code>) and security/performance architecture specification.</td></tr>
@@ -228,7 +228,7 @@ step = OnnxModel.from_sklearn(
             <h2>All <code>aether</code> CLI Commands &amp; Arguments</h2>
             <p>Entry point: <code>aether &lt;subcommand&gt; ...</code> (or <code>python -m aether &lt;subcommand&gt; ...</code>). Exit code is <code>0</code> on success, <code>1</code> on error or failed compatibility check (printing structured JSON to <code>stderr</code> on errors), or <code>130</code> on interrupt.</p>
 
-            <h3><code>aether init</code> &mdash; Scaffold a starter pipeline project</h3>
+            <h3><code>aether init</code> &mdash; Scaffold a starter app spec project</h3>
             <div class="api-sig">aether init [DIRECTORY] [--runtime onnx|litert] [--kind tabular|image] [--force]</div>
             <p>Creates runnable <code>train.py</code>, <code>app.py</code>, and <code>README.md</code> templates in <code>DIRECTORY</code> (defaults to current working directory). Pass <code>--force</code> to overwrite existing template files.</p>
 
@@ -238,7 +238,7 @@ step = OnnxModel.from_sklearn(
               <table class="param-table">
                 <thead><tr><th>Argument</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
                 <tbody>
-                  <tr><td><code>project</code></td><td><code>Path</code> (positional)</td><td>required</td><td>Path to a <code>.py</code> pipeline definition (defining <code>pipeline</code>) or a pre-built <code>.aether</code> bundle.</td></tr>
+                  <tr><td><code>project</code></td><td><code>Path</code> (positional)</td><td>required</td><td>Path to a <code>.py</code> app spec (defining <code>app</code>, <code>spec</code>, or legacy <code>pipeline</code>) or a pre-built <code>.aether</code> bundle.</td></tr>
                   <tr><td><code>--target</code></td><td><code>str</code></td><td><code>android-0.8</code></td><td>Installed Android target to validate against before serving.</td></tr>
                   <tr><td><code>--host</code></td><td><code>str</code></td><td>active private IPv4</td><td>Laptop private LAN or loopback IPv4 address (<code>10/8</code>, <code>172.16/12</code>, <code>192.168/16</code>, <code>127/8</code>). Public IPs are rejected.</td></tr>
                   <tr><td><code>--port</code></td><td><code>int</code></td><td><code>8765</code></td><td>HTTPS port (<code>0</code> chooses an ephemeral open port, valid <code>0..65535</code>).</td></tr>
@@ -278,7 +278,7 @@ step = OnnxModel.from_sklearn(
                 <thead><tr><th>Command</th><th>Flags</th><th>Behavior</th></tr></thead>
                 <tbody>
                   <tr><td><code>aether package DEFINITION</code></td><td><code>-o/--output PATH</code>, <code>--target TARGET</code> (default <code>android-0.8</code>; pass <code>desktop</code> for legacy non-Android archive)</td><td>Runs reference examples (unless target is mobile-exempted legacy), verifies compatibility, hashes assets, and writes a <code>.aether</code> ZIP archive (default <code>&lt;stem&gt;.aether</code>).</td></tr>
-                  <tr><td><code>aether run DEFINITION --input JSON_PATH</code></td><td><code>--input PATH</code> (required)</td><td>Executes <code>pipeline.run(inputs)</code> on desktop and prints outputs + monotonic step timings as JSON.</td></tr>
+                  <tr><td><code>aether run DEFINITION --input JSON_PATH</code></td><td><code>--input PATH</code> (required)</td><td>Executes <code>app.run(inputs)</code> on desktop and prints outputs + monotonic step timings as JSON.</td></tr>
                   <tr><td><code>aether inspect BUNDLE</code></td><td><code>bundle</code> positional path</td><td>Verifies bundle zip/size/checksum integrity and prints the parsed <code>manifest.json</code>.</td></tr>
                   <tr><td><code>aether preflight PROJECT</code></td><td><code>--target TARGET</code> (default <code>android-0.8</code>)</td><td>Checks packaging/preflight against an Android app release target and prints the preflight report JSON.</td></tr>
                   <tr><td><code>aether capabilities</code></td><td>none</td><td>Prints the full bundled <code>android_compatibility.json</code> registry as formatted JSON.</td></tr>
@@ -290,11 +290,11 @@ step = OnnxModel.from_sklearn(
           <!-- 5. PYTHON SDK CORE -->
           <section id="sdk-core" class="docs-section">
             <span class="section-num">05 / PYTHON SDK CORE</span>
-            <h2>Pipeline, Input, Output, Example &amp; Error Classes</h2>
-            <p>All public symbols are exported directly from <code>aether</code> (<code>from aether import Pipeline, Input, Output, ...</code>).</p>
+            <h2>AppSpec, Input, Output, Example &amp; Error Classes</h2>
+            <p>All public symbols are exported directly from <code>aether</code> (<code>from aether import AppSpec, Input, Output, ...</code>). <code>Pipeline</code> and <code>PipelineError</code> remain exported as backwards-compatible aliases.</p>
 
-            <h3><code>Pipeline(*steps, inputs, outputs, ...)</code></h3>
-            <div class="api-sig">Pipeline(*steps, inputs, outputs, name='Model', version='1', project_id=None, root=None, sources=(), requirements=(), requires_python='>=3.11', examples=(), runtime=None, runtime_version='', capabilities=(), min_android_api=None, android_abis=())</div>
+            <h3><code>AppSpec(*steps, inputs, outputs, ...)</code></h3>
+            <div class="api-sig">AppSpec(*steps, inputs, outputs, name='Model', version='1', project_id=None, root=None, sources=(), requirements=(), requires_python='>=3.11', examples=(), runtime=None, runtime_version='', capabilities=(), min_android_api=None, android_abis=())</div>
             <div class="table-wrap">
               <table class="param-table">
                 <thead><tr><th>Parameter</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
@@ -316,7 +316,7 @@ step = OnnxModel.from_sklearn(
                 </tbody>
               </table>
             </div>
-            <p><strong>Methods:</strong> <code>pipeline.run(inputs) &rarr; dict</code> (outputs, timing, events), <code>pipeline.check() &rarr; list[dict]</code> (runs every <code>Example</code> and compares with tolerances), <code>pipeline.package(output, *, target="android-0.8") &rarr; Path</code>.</p>
+            <p><strong>Methods:</strong> <code>app.run(inputs) &rarr; dict</code> (outputs, timing, events), <code>app.check() &rarr; list[dict]</code> (runs every <code>Example</code> and compares with tolerances), <code>app.package(output, *, target="android-0.8") &rarr; Path</code>.</p>
 
             <h3><code>Input(name, kind=None, ...)</code></h3>
             <div class="api-sig">Input(name: str, kind=None, label=None, default=MISSING, required=True, minimum=None, maximum=None, choices=(), formats=('jpeg', 'png'), orientation='preserve', unit=None, description=None)</div>
@@ -345,7 +345,7 @@ read_manifest(bundle, *, max_bytes=134217728)</div>
               <li><strong><code>Output.view</code> choices:</strong> <code>"label"</code> (class name), <code>"score"</code> (formatted scalar + optional <code>unit</code>), <code>"scores"</code> (class probability list + bar chart; expects <code>scores_output</code> from <code>Classify</code>), <code>"boxes"</code> (object detection box list + Android image overlay; expects <code>DetectBoxes</code>), <code>"text"</code>, or <code>"json"</code>.</li>
               <li><strong><code>Example</code>:</strong> Supplies reference test inputs (referencing bundled files with <code>Asset("sample.png")</code>), expected output dictionary, and relative/absolute floating-point comparison tolerance (default <code>1e-4</code>).</li>
               <li><strong><code>Step</code> &amp; <code>SklearnModel</code>:</strong> Desktop-only stages. They run cleanly with <code>aether run</code> and <code>aether package --target desktop</code>, but <code>aether check</code> rejects them for Android (<code>python.desktop_only</code> / <code>model.adapter_unsupported</code>).</li>
-              <li><strong><code>PipelineError</code>:</strong> Raised on validation, packaging, compatibility, or execution failures, carrying <code>.events</code>, <code>.report</code>, and <code>.compatibility_code</code>.</li>
+              <li><strong><code>SpecError</code></strong> (alias <code>PipelineError</code>): Raised on validation, packaging, compatibility, or execution failures, carrying <code>.events</code>, <code>.report</code>, and <code>.compatibility_code</code>.</li>
             </ul>
           </section>
 

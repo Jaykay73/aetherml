@@ -1,7 +1,7 @@
 """Predict delivery time with an ONNX decision tree and native pre/postprocessing steps."""
 
 from aether import (
-    AffineValues, Example, ExtractScalar, Input, OnnxModel, Output, Pipeline, TabularFeatures,
+    AffineValues, AppSpec, Example, ExtractScalar, Input, OnnxModel, Output, TabularFeatures,
 )
 from examples.train_models import MODELS_DIR, ensure_models
 
@@ -20,7 +20,7 @@ def expected(distance_m, stops, rush_hour):
     return {"estimated_minutes": seconds / 60.0, "estimated_seconds": seconds}
 
 
-pipeline = Pipeline(
+app = AppSpec(
     AffineValues(
         "prepare_delivery_features",
         {"distance_km": ("distance_m", 0.001, 0.0), "rush_flag": ("rush_hour", 1.0, 0.0)},

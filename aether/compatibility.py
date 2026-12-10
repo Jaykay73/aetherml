@@ -399,7 +399,7 @@ def assess(manifest, contract, *, declarations=None, device=None):
         result.add(
             "contract.invalid_declarations", "unsupported", "compatibility",
             "Invalid runtime or capability declarations.",
-            "Repackage using the Pipeline runtime and capabilities options.",
+            "Repackage using the AppSpec runtime and capabilities options.",
         )
         return result.report, None
     try:

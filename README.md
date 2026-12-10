@@ -59,7 +59,7 @@ In **AetherML** on Android, scan the Camera2 QR scanner (or open a saved `projec
 ```text
 aether/      Python SDK, native op specs, compatibility checker, and `aether` CLI
 android/     Native Android app (ONNX Runtime + LiteRT + pure-Java NativeOps)
-examples/    Model training script and runnable Python pipeline definitions
+examples/    Model training script and runnable Python app specs
 site/        Static APK download, docs, and client-side `#aether://import` handoff pages
 tests/       SDK unit tests, cross-language JVM parity tests, and phone verification
 ```
@@ -77,7 +77,7 @@ gradle -p android assembleDebug lintDebug
 gradle -p android assembleDebug -PaetherAbis=arm64-v8a,x86_64
 ```
 
-Python pipeline definitions execute on your computer when loaded (`aether check`, `aether package`, `aether serve`). Only load `.py` definitions you trust, or inspect an untrusted `.aether` archive as data with `aether check project.aether --json`.
+Python app specs execute on your computer when loaded (`aether check`, `aether package`, `aether serve`). Only load `.py` specs you trust, or inspect an untrusted `.aether` archive as data with `aether check project.aether --json`.
 
 See the [Online Documentation](https://jaykay73.github.io/aetherml/docs.html) ([site/docs.html](https://github.com/Jaykay73/aetherml/blob/main/site/docs.html)), [COMPATIBILITY.md](https://github.com/Jaykay73/aetherml/blob/main/COMPATIBILITY.md), [SECURITY.md](https://github.com/Jaykay73/aetherml/blob/main/SECURITY.md), and [LICENSE](https://github.com/Jaykay73/aetherml/blob/main/LICENSE) (Apache-2.0).
 

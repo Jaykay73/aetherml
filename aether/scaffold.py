@@ -26,12 +26,12 @@ onnx_bytes = convert_sklearn(
 print("Wrote", ROOT / "model.onnx")
 """
 
-_TABULAR_APP_ONNX = """\"\"\"Starter AetherML tabular pipeline (ONNX).\"\"\"
+_TABULAR_APP_ONNX = """\"\"\"Starter AetherML tabular app spec (ONNX).\"\"\"
 
 from pathlib import Path
-from aether import Classify, Example, Input, OnnxModel, Output, Pipeline, TabularFeatures
+from aether import AppSpec, Classify, Example, Input, OnnxModel, Output, TabularFeatures
 
-pipeline = Pipeline(
+app = AppSpec(
     TabularFeatures(("feature_a", "feature_b"), output="features"),
     OnnxModel(
         "model.onnx",
@@ -94,12 +94,12 @@ Image.new("RGB", (16, 16), (220, 40, 40)).save(ROOT / "red_sample.png")
 print("Wrote", ROOT / "model.onnx", "and", ROOT / "red_sample.png")
 """
 
-_IMAGE_APP_ONNX = """\"\"\"Starter AetherML vision pipeline (ONNX).\"\"\"
+_IMAGE_APP_ONNX = """\"\"\"Starter AetherML vision app spec (ONNX).\"\"\"
 
 from pathlib import Path
-from aether import Classify, Example, ImagePreprocess, Input, OnnxModel, Output, Pipeline
+from aether import AppSpec, Classify, Example, ImagePreprocess, Input, OnnxModel, Output
 
-pipeline = Pipeline(
+app = AppSpec(
     ImagePreprocess("image", "pixels", size=(16, 16), layout="NCHW", scale=1 / 255.0),
     OnnxModel("model.onnx", inputs="pixels", outputs="logits"),
     Classify("logits", ("red", "green"), scores_output="scores", softmax=True),
@@ -133,12 +133,12 @@ layer.set_weights([np.array([[-2.0, 2.0], [-2.0, 2.0]], dtype=np.float32), np.ar
 print("Wrote", ROOT / "model.tflite")
 """
 
-_TABULAR_APP_LITERT = """\"\"\"Starter AetherML tabular pipeline (LiteRT).\"\"\"
+_TABULAR_APP_LITERT = """\"\"\"Starter AetherML tabular app spec (LiteRT).\"\"\"
 
 from pathlib import Path
-from aether import Classify, Example, Input, LiteRTModel, Output, Pipeline, TabularFeatures
+from aether import AppSpec, Classify, Example, Input, LiteRTModel, Output, TabularFeatures
 
-pipeline = Pipeline(
+app = AppSpec(
     TabularFeatures(("feature_a", "feature_b"), output="features"),
     LiteRTModel("model.tflite", inputs="features", outputs="logits"),
     Classify("logits", ("low", "high"), scores_output="scores", softmax=True),
@@ -178,12 +178,12 @@ Image.new("RGB", (16, 16), (220, 40, 40)).save(ROOT / "red_sample.png")
 print("Wrote", ROOT / "model.tflite", "and", ROOT / "red_sample.png")
 """
 
-_IMAGE_APP_LITERT = """\"\"\"Starter AetherML vision pipeline (LiteRT).\"\"\"
+_IMAGE_APP_LITERT = """\"\"\"Starter AetherML vision app spec (LiteRT).\"\"\"
 
 from pathlib import Path
-from aether import Classify, Example, ImagePreprocess, Input, LiteRTModel, Output, Pipeline
+from aether import AppSpec, Classify, Example, ImagePreprocess, Input, LiteRTModel, Output
 
-pipeline = Pipeline(
+app = AppSpec(
     ImagePreprocess("image", "pixels", size=(16, 16), layout="NHWC", scale=1 / 255.0),
     LiteRTModel("model.tflite", inputs="pixels", outputs="logits"),
     Classify("logits", ("red", "green"), scores_output="scores", softmax=True),

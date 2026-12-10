@@ -2,7 +2,7 @@
 
 from PIL import Image
 
-from aether import Asset, Classify, Example, ImagePreprocess, Input, OnnxModel, Output, Pipeline
+from aether import AppSpec, Asset, Classify, Example, ImagePreprocess, Input, OnnxModel, Output
 from examples.train_models import MODELS_DIR, SHAPE_LABELS, ensure_models
 
 
@@ -25,7 +25,7 @@ def _expected(filename):
     return _classify.execute({"value": logits})
 
 
-pipeline = Pipeline(
+app = AppSpec(
     _preprocess,
     _model_step,
     _classify,

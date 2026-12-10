@@ -1,4 +1,4 @@
-"""The controls and result views an engineer declares for a pipeline."""
+"""The controls and result views an engineer declares for an app spec."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -13,12 +13,15 @@ MISSING = object()
 _INPUT_TYPES = {int: "integer", float: "number", str: "text", bool: "toggle"}
 
 
-class PipelineError(ValueError):
+class SpecError(ValueError):
     def __init__(self, message, *, events=(), report=None, compatibility_code=None):
         super().__init__(message)
         self.events = tuple(events)
         self.report = report
         self.compatibility_code = compatibility_code
+
+
+PipelineError = SpecError
 
 
 def check_key(value):

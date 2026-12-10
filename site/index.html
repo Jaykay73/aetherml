@@ -10,7 +10,7 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=3" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3" />
   <meta property="og:title" content="AetherML — Run your ML models on your phone, offline." />
-  <meta property="og:description" content="Package ONNX or LiteRT pipelines in Python, scan one QR code, and measure true on-device Android latency." />
+  <meta property="og:description" content="Package ONNX or LiteRT app specs in Python, scan one QR code, and measure true on-device Android latency." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://jaykay73.github.io/aetherml/" />
   <meta property="og:image" content="https://jaykay73.github.io/aetherml/og-card.png" />
@@ -100,7 +100,7 @@
           </div>
         </div>
 
-        <div class="tabs-bar" role="tablist" aria-label="Example pipelines">
+        <div class="tabs-bar" role="tablist" aria-label="Example app specs">
           <button type="button" class="tab-btn" role="tab" aria-selected="true" data-tab="delivery">
             Delivery estimator <span class="mono-sub">sklearn &rarr; .onnx</span>
           </button>
@@ -178,7 +178,7 @@
           <table class="bench-table">
             <thead>
               <tr>
-                <th>Example Pipeline</th>
+                <th>Example App Spec</th>
                 <th>Framework &amp; Artifact</th>
                 <th>Runtime</th>
                 <th class="bench-num">Cold Start</th>
@@ -407,7 +407,7 @@
           cold: "Cold: 94.2 ms",
           warm: "Warm median: 2.5 ms",
           lines: [
-            "pipeline = Pipeline(",
+            "app = AppSpec(",
             "    AffineValues(\"prep\", {",
             "        \"distance_km\": (\"distance_m\", 0.001, 0.0),",
             "        \"rush_flag\": (\"rush_hour\", 1.0, 0.0),",
@@ -449,7 +449,7 @@
             "    inputs={\"country\": \"country\", \"plan\": \"plan\", \"age\": \"age\", \"monthly_spend\": \"monthly_spend\"},",
             "    outputs={\"probabilities\": \"probs\"},",
             ")",
-            "pipeline = Pipeline(",
+            "app = AppSpec(",
             "    model,",
             "    Classify(\"probs\", (\"Basic\", \"Standard\", \"Enterprise\"), scores_output=\"scores\", softmax=False),",
             "    inputs=[Input(\"country\", choices=(\"France\", \"Germany\", \"Spain\")), Input(\"plan\", choices=(\"Basic\", \"Pro\")), Input(\"age\", int), Input(\"monthly_spend\", float, unit=\"USD\")],",
@@ -477,7 +477,7 @@
           cold: "Cold: 72.1 ms / 103.3 ms",
           warm: "Warm: 7.6 ms / 10.5 ms",
           lines: [
-            "pipeline = Pipeline(",
+            "app = AppSpec(",
             "    ImagePreprocess(",
             "        \"image\", \"pixels\",",
             "        size=(32, 32), color=\"rgb\", resize=\"bilinear\", layout=\"NHWC\",",

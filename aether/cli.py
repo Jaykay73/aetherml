@@ -1,4 +1,4 @@
-"""Command-line tools for local pipeline work."""
+"""Command-line tools for local AetherML app specs."""
 
 import argparse
 from contextlib import contextmanager, redirect_stdout
@@ -11,18 +11,18 @@ from tempfile import TemporaryDirectory
 
 from .bundle import read_manifest
 from .compatibility import TARGET, finding, load_contract
-from .pipeline import Pipeline
-from .schema import PipelineError, check_key
-from .targets import check_bundle, check_pipeline, definition_error, failure_report, preflight
+from .pipeline import AppSpec
+from .schema import SpecError, check_key
+from .targets import check_bundle, check_spec, definition_error, failure_report, preflight
 
 
-def _load_pipeline(definition):
+def _load_spec(definition):
     path = Path(definition).resolve()
     if path.suffix != ".py" or not path.is_file():
-        raise PipelineError("Supply a Python file that defines a variable named pipeline.")
+        raise SpecError("Supply a Python file that defines an AppSpec named app (or spec / pipeline).")
     check_key(path.stem)
     if path.stem in sys.modules:
-        raise PipelineError("Choose a definition filename that does not shadow an imported module.")
+        raise SpecError("Choose a definition filename that does not shadow an imported module.")
     cwd = str(Path.cwd())
     if cwd not in sys.path:
         sys.path.insert(0, cwd)
@@ -33,10 +33,14 @@ def _load_pipeline(definition):
     module = importlib.util.module_from_spec(spec)
     sys.modules[path.stem] = module
     spec.loader.exec_module(module)
-    pipeline = getattr(module, "pipeline", None)
-    if not isinstance(pipeline, Pipeline):
-        raise PipelineError("Define a Pipeline instance named pipeline.")
-    return pipeline
+    for attr in ("app", "spec", "pipeline"):
+        candidate = getattr(module, attr, None)
+        if isinstance(candidate, AppSpec):
+            return candidate
+    raise SpecError("Define an AppSpec instance named app (or spec / pipeline).")
+
+
+_load_pipeline = _load_spec
 
 
 @contextmanager
@@ -45,9 +49,9 @@ def _project_bundle(path, target):
         yield path
     elif path.suffix.lower() == ".py":
         with TemporaryDirectory() as directory:
-            yield _load_pipeline(path).package(Path(directory) / "project.aether", target=target)
+            yield _load_spec(path).package(Path(directory) / "project.aether", target=target)
     else:
-        raise PipelineError("Supply a .py pipeline definition or a .aether bundle.")
+        raise SpecError("Supply a .py app spec or a .aether bundle.")
 
 
 def _check(args):
@@ -58,18 +62,18 @@ def _check(args):
     if args.project.suffix.lower() == ".aether":
         return check_bundle(args.project, args.target, device=device)[1]
     try:
-        pipeline = _load_pipeline(args.project)
+        app_spec = _load_spec(args.project)
     except Exception as error:
         return definition_error(args.target, error)
-    report = check_pipeline(pipeline, args.target, device=device)
-    if args.static_only or not report["compatible"] or not any(example.expected is not None for example in pipeline.examples):
+    report = check_spec(app_spec, args.target, device=device)
+    if args.static_only or not report["compatible"] or not any(example.expected is not None for example in app_spec.examples):
         return report
     try:
-        examples = pipeline.check()
+        examples = app_spec.check()
         report["examples"] = [{"index": index, "passed": result["passed"], "elapsed_ms": result["elapsed_ms"]}
                               for index, result in enumerate(examples, start=1)]
         passed = all(result["passed"] for result in examples)
-    except (PipelineError, OSError, ImportError, ValueError):
+    except (SpecError, OSError, ImportError, ValueError):
         passed = False
     if not passed:
         report["compatible"] = False
@@ -100,11 +104,11 @@ def _print_check(report, as_json):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="aether", description=__doc__)
     subcommands = parser.add_subparsers(dest="command", required=True)
-    package = subcommands.add_parser("package", help="Build a .aether file from a pipeline.")
+    package = subcommands.add_parser("package", help="Build a .aether bundle from an app spec.")
     package.add_argument("definition", type=Path)
     package.add_argument("-o", "--output", type=Path)
     package.add_argument("--target", default=TARGET, help=f"App target. Use desktop for an explicit legacy archive. Defaults to {TARGET}.")
-    run = subcommands.add_parser("run", help="Run a pipeline on this computer.")
+    run = subcommands.add_parser("run", help="Run an app spec on this computer.")
     run.add_argument("definition", type=Path)
     run.add_argument("--input", type=Path, required=True, help="JSON file with input values.")
     check = subcommands.add_parser("check", help="Check Android compatibility and desktop reference examples.",
@@ -151,7 +155,7 @@ def main(argv=None):
     init_cmd = subcommands.add_parser("init", help="Create a starter train.py and app.py project template.")
     init_cmd.add_argument("directory", nargs="?", type=Path, default=Path("."), help="Target folder (defaults to current directory).")
     init_cmd.add_argument("--runtime", choices=("onnx", "litert"), default="onnx", help="Target mobile runtime.")
-    init_cmd.add_argument("--kind", choices=("tabular", "image"), default="tabular", help="Starter pipeline template kind.")
+    init_cmd.add_argument("--kind", choices=("tabular", "image"), default="tabular", help="Starter app spec template kind.")
     init_cmd.add_argument("--force", action="store_true", help="Overwrite existing template files.")
     args = parser.parse_args(argv)
     try:
@@ -181,7 +185,7 @@ def main(argv=None):
 
             serve_watch(
                 args.project,
-                _load_pipeline,
+                _load_spec,
                 args.host,
                 args.port,
                 args.qr_dir,
@@ -226,18 +230,18 @@ def main(argv=None):
                         app_url=args.app_url,
                     )
             return 0
-        pipeline = _load_pipeline(args.definition)
+        app_spec = _load_spec(args.definition)
         if args.command == "package":
             destination = args.output or args.definition.with_suffix(".aether")
-            print(pipeline.package(destination, target=None if args.target == "desktop" else args.target))
+            print(app_spec.package(destination, target=None if args.target == "desktop" else args.target))
         else:
             inputs = json.loads(args.input.read_text(encoding="utf-8-sig"))
-            print(json.dumps(pipeline.run(inputs), indent=2))
-    except (PipelineError, OSError, ImportError, json.JSONDecodeError, SyntaxError) as error:
+            print(json.dumps(app_spec.run(inputs), indent=2))
+    except (SpecError, OSError, ImportError, json.JSONDecodeError, SyntaxError) as error:
         response = {"error": str(error)}
-        if isinstance(error, PipelineError) and error.events:
+        if isinstance(error, SpecError) and error.events:
             response["events"] = error.events
-        if isinstance(error, PipelineError) and error.report:
+        if isinstance(error, SpecError) and error.report:
             response["compatibility"] = error.report
         print(json.dumps(response), file=sys.stderr)
         return 1
