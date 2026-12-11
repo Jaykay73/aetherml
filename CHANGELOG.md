@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-11
+
+### Added
+- Tabular CSV test-set evaluation across Python SDK (`AppSpec(..., eval_set=...)`, `AppSpec.evaluate()`, `evaluate_spec`), CLI (`aether eval`), and Android (`Evaluate test set`) with regression (MAE, RMSE, R², max error, mean bias) and classification (accuracy, macro-F1, per-class metrics, confusion matrix) summaries.
+- Interactive radio-button target-column picker with sample CSV values on Android when a test CSV's label column name differs from the output name.
+- Direct `Export result as JSON` button on the Android live result screen with contextual filenames (`aether-run-*`, `aether-benchmark-*`, `aether-eval-*`) and in-memory fallback.
+
+### Changed
+- Overhauled Android result display boxes, timing breakdown, safe-area system bars, compact 360dp layouts, and QR scan viewfinder.
+
 ## [0.8.3] - 2026-12-11
 
 ### Added
