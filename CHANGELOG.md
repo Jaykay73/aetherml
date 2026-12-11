@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-11
+
+### Added
+- Accept `"float"`, `"int"`, `"bool"`, and `"str"` string aliases for `Input(..., kind=...)` while keeping `"number"`, `"integer"`, `"toggle"`, and `"text"` as the internal manifest wire types.
+
 ## [0.8.2] - 2026-12-11
 
 ### Changed
