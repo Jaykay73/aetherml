@@ -11,6 +11,7 @@ import re
 
 MISSING = object()
 _INPUT_TYPES = {int: "integer", float: "number", str: "text", bool: "toggle"}
+_INPUT_KIND_ALIASES = {"int": "integer", "float": "number", "str": "text", "bool": "toggle"}
 
 
 class SpecError(ValueError):
@@ -95,6 +96,8 @@ class Input:
         kind = self.kind
         if type(kind) is type:
             kind = _INPUT_TYPES.get(kind, kind)
+        elif isinstance(kind, str):
+            kind = _INPUT_KIND_ALIASES.get(kind, kind)
         if kind is None:
             if not self.choices:
                 raise PipelineError(f"Input '{self.name}' needs a type or at least one choice.")

@@ -716,3 +716,13 @@ class NativeModelAndPackagingTests(unittest.TestCase):
             missing_var.write_text("value = 123\n", encoding="utf-8")
             with self.assertRaises(SpecError):
                 _load_spec(missing_var)
+
+    def test_input_string_kind_aliases(self):
+        self.assertEqual(Input("a", "float").kind, "number")
+        self.assertEqual(Input("a", "float").manifest()["type"], "number")
+        self.assertEqual(Input("a", "float", default=1.5).default, 1.5)
+        self.assertEqual(Input("b", "int").kind, "integer")
+        self.assertEqual(Input("c", "bool").kind, "toggle")
+        self.assertEqual(Input("d", "str").kind, "text")
+        with self.assertRaises(SpecError):
+            Input("b", "int", default=True)
