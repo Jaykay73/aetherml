@@ -387,11 +387,16 @@ public final class MainActivity extends Activity {
             test.addView(previousInputs, prevLp);
             previousInputs.setVisibility(View.GONE);
 
-            resultActions = new LinearLayout(this);
-            resultActions.setOrientation(LinearLayout.HORIZONTAL);
+            resultActions = column();
             test.addView(resultActions);
-            if (!project.isImageOnly() && !project.isAudioOnly()) button(resultActions, "Edit inputs", false, () -> editTest(false));
-            button(resultActions, "New test", true, () -> editTest(true));
+            LinearLayout primaryResultRow = new LinearLayout(this);
+            primaryResultRow.setOrientation(LinearLayout.HORIZONTAL);
+            resultActions.addView(primaryResultRow);
+            if (!project.isImageOnly() && !project.isAudioOnly()) {
+                button(primaryResultRow, "Edit inputs", false, () -> editTest(false));
+            }
+            button(primaryResultRow, "New test", true, () -> editTest(true));
+            button(resultActions, "Export result as JSON", false, () -> chooseExportLocation(session.record));
             resultActions.setVisibility(View.GONE);
 
             timelineContainer = column();
@@ -870,6 +875,17 @@ public final class MainActivity extends Activity {
         return fallback;
     }
 
+    private static String sampleCsvValue(CsvTable table, String column) {
+        int limit = Math.min(10, table.rows.size());
+        for (int i = 0; i < limit; i++) {
+            String cell = table.rows.get(i).cell(column).trim();
+            if (!cell.isEmpty()) {
+                return cell.length() > 24 ? cell.substring(0, 21) + "..." : cell;
+            }
+        }
+        return null;
+    }
+
     private void runEvaluation(File bundledFile, Uri pickedUri, String sourceLabel) {
         if (busy || session.state == TestState.RUNNING || project == null) return;
         session.record = null;
@@ -945,17 +961,53 @@ public final class MainActivity extends Activity {
                     JSONObject primaryOut = evaluableOutputs.get(0);
                     String primaryName = primaryOut.getString("name");
                     String primaryLabel = primaryOut.optString("label", primaryName);
-                    String[] candidateArray = candidates.toArray(new String[0]);
 
                     runOnUiThread(() -> {
                         attempt.state = TestState.EDITING;
                         MainActivity view = attempt.activeView();
                         if (view == null) return;
                         view.setBusy(false, "Choose the target column in " + sourceLabel);
+
+                        LinearLayout box = view.column();
+                        box.setPadding(view.dp(20), view.dp(12), view.dp(20), view.dp(4));
+
+                        TextView subtitle = view.text(
+                                sourceLabel + " has no '" + primaryName + "' column. Choose the column with expected "
+                                        + primaryLabel + " values:",
+                                13, MUTED, false);
+                        subtitle.setPadding(0, 0, 0, view.dp(10));
+                        box.addView(subtitle);
+
+                        ScrollView scroll = new ScrollView(view);
+                        RadioGroup group = new RadioGroup(view);
+                        for (int i = 0; i < candidates.size(); i++) {
+                            String col = candidates.get(i);
+                            String sample = sampleCsvValue(table, col);
+                            RadioButton rb = new RadioButton(view);
+                            rb.setId(View.generateViewId());
+                            rb.setTag(col);
+                            rb.setText(sample != null ? col + "  (e.g. " + sample + ")" : col);
+                            rb.setTextColor(INK);
+                            rb.setTextSize(15);
+                            rb.setPadding(view.dp(6), view.dp(8), view.dp(4), view.dp(8));
+                            group.addView(rb);
+                            if (i == 0) {
+                                rb.setChecked(true);
+                            }
+                        }
+                        scroll.addView(group);
+                        box.addView(scroll);
+
                         new AlertDialog.Builder(view)
-                                .setTitle("Expected column for " + primaryLabel)
-                                .setItems(candidateArray, (dialog, which) -> {
-                                    String chosenCol = candidateArray[which];
+                                .setTitle("Select expected column")
+                                .setView(box)
+                                .setNegativeButton("Cancel", (dialog, which) -> view.status.setText("Evaluation canceled."))
+                                .setPositiveButton("Evaluate", (dialog, which) -> {
+                                    int checkedId = group.getCheckedRadioButtonId();
+                                    View checked = group.findViewById(checkedId);
+                                    String chosenCol = checked != null && checked.getTag() instanceof String
+                                            ? (String) checked.getTag()
+                                            : candidates.get(0);
                                     List<JSONObject> chosenOuts = new ArrayList<>();
                                     chosenOuts.add(primaryOut);
                                     Map<String, String> chosenMap = new LinkedHashMap<>();
@@ -965,7 +1017,6 @@ public final class MainActivity extends Activity {
                                     executor.submit(() -> executeEvaluationTable(
                                             selected, table, sourceLabel, inputColMap, chosenOuts, chosenMap, attempt));
                                 })
-                                .setNegativeButton("Cancel", (dialog, which) -> view.status.setText("Evaluation canceled."))
                                 .setOnCancelListener(dialog -> view.status.setText("Evaluation canceled."))
                                 .show();
                     });
@@ -1883,12 +1934,24 @@ public final class MainActivity extends Activity {
     }
 
     private void chooseExportLocation(RunStore.Record record) {
-        exportId = record.id();
-        Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-        picker.addCategory(Intent.CATEGORY_OPENABLE);
-        picker.setType("application/json");
-        picker.putExtra(Intent.EXTRA_TITLE, "aether-run-" + record.id().substring(0, 8) + ".json");
-        startActivityForResult(picker, EXPORT_RUN);
+        if (busy || record == null) {
+            return;
+        }
+        try {
+            exportId = record.id();
+            String prefix = record.json.has("evaluation")
+                    ? "aether-eval-"
+                    : (record.json.has("benchmark") ? "aether-benchmark-" : "aether-run-");
+            String shortId = exportId.length() >= 8 ? exportId.substring(0, 8) : exportId;
+            Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            picker.addCategory(Intent.CATEGORY_OPENABLE);
+            picker.setType("application/json");
+            picker.putExtra(Intent.EXTRA_TITLE, prefix + shortId + ".json");
+            startActivityForResult(picker, EXPORT_RUN);
+        } catch (ActivityNotFoundException error) {
+            exportId = null;
+            status.setText("No file picker is available on this phone.");
+        }
     }
 
     private void writeExport(Uri uri) {
@@ -1897,10 +1960,16 @@ public final class MainActivity extends Activity {
         if (id == null) {
             return;
         }
+        RunStore.Record fallbackRecord = (session.record != null && id.equals(session.record.id()))
+                ? session.record
+                : null;
         setBusy(true, "Saving result");
         executor.submit(() -> {
             try {
                 RunStore.Record record = runStore.find(id);
+                if (record == null) {
+                    record = fallbackRecord;
+                }
                 if (record == null) {
                     update(() -> setBusy(false, "This run has already been deleted."));
                     return;
@@ -1912,7 +1981,10 @@ public final class MainActivity extends Activity {
                     }
                     output.write(data);
                 }
-                update(() -> setBusy(false, "Run result saved."));
+                update(() -> {
+                    setBusy(false, "Run result saved.");
+                    Toast.makeText(this, "Exported JSON", Toast.LENGTH_SHORT).show();
+                });
             } catch (Exception error) {
                 update(() -> setBusy(false, "Could not save the run result to that location."));
             }
