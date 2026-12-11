@@ -4,27 +4,34 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Rect;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.MediaStore;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowInsetsController;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import androidx.core.content.FileProvider;
 import org.json.JSONArray;
 import java.io.File;
@@ -58,9 +65,9 @@ public final class MainActivity extends Activity {
     private static final int HISTORY = 2;
     private static final int RUN_DETAIL = 3;
     private static final long IMAGE_LIMIT = 32L * 1024 * 1024;
-    private static final int INK = 0xff172239;
-    private static final int MUTED = 0xff4c5d76;
-    private static final int ACCENT = 0xff174ca4;
+    private static final int INK = AppTheme.INK;
+    private static final int MUTED = AppTheme.MUTED;
+    private static final int ACCENT = AppTheme.COBALT;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final List<Button> actions = new ArrayList<>();
     private ProjectStore store;
@@ -69,8 +76,9 @@ public final class MainActivity extends Activity {
     private PipelineRunner runner;
     private TabularForm form;
     private TextView status;
-    private TextView results;
-    private TextView log;
+    private ProgressBar busySpinner;
+    private LinearLayout resultBoxContainer;
+    private LinearLayout timelineContainer;
     private String exportId;
     private boolean busy;
     private int screen;
@@ -116,6 +124,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        configureSystemBars();
         exportId = state == null ? null : state.getString("export_id");
         pickerProject = state == null ? null : state.getString("picker_project");
         pendingCameraPath = state == null ? null : state.getString("pending_camera_path");
@@ -200,25 +209,65 @@ public final class MainActivity extends Activity {
         if (screen == HOME && form != null) session.draft = form.snapshot();
     }
 
+    @SuppressWarnings("deprecation")
+    private void configureSystemBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsAppearance(
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+            }
+        } else {
+            View decor = getWindow().getDecorView();
+            decor.setSystemUiVisibility(decor.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        }
+    }
+
     private LinearLayout page(int destination) {
         saveDraft();
         form = null;
         screen = destination;
         actions.clear();
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(0xfff2f5fb);
-        LinearLayout page = column();
-        page.setOnApplyWindowInsetsListener((view, insets) -> {
-            view.setPadding(dp(20), dp(20) + insets.getSystemWindowInsetTop(), dp(20),
-                    dp(20) + insets.getSystemWindowInsetBottom());
+        LinearLayout root = column();
+        root.setBackgroundColor(AppTheme.PAPER);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            view.setPadding(0, insets.getSystemWindowInsetTop(), 0, insets.getSystemWindowInsetBottom());
             return insets;
         });
-        page.setPadding(dp(20), dp(20), dp(20), dp(20));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(AppTheme.PAPER);
+        LinearLayout page = column();
+        page.setPadding(dp(20), dp(14), dp(20), dp(24));
         scroll.addView(page);
-        setContentView(scroll);
-        scroll.requestApplyInsets();
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        setContentView(root);
+        root.requestApplyInsets();
         return page;
+    }
+
+    private LinearLayout createStatusRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+        rowLp.setMargins(0, dp(10), 0, 0);
+        row.setLayoutParams(rowLp);
+
+        busySpinner = new ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
+        busySpinner.setIndeterminate(true);
+        busySpinner.setIndeterminateTintList(ColorStateList.valueOf(AppTheme.COBALT));
+        busySpinner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams spinLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        spinLp.setMarginEnd(dp(8));
+        row.addView(busySpinner, spinLp);
+
+        status = text("", 14, MUTED, false);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        row.addView(status, new LinearLayout.LayoutParams(0, -2, 1f));
+        return row;
     }
 
     private void render() {
@@ -233,37 +282,49 @@ public final class MainActivity extends Activity {
         ImageView brandMark = new ImageView(this);
         brandMark.setImageResource(R.drawable.ic_brand_mark);
         brandMark.setContentDescription(null);
-        LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(dp(32), dp(32));
         markLp.setMarginEnd(dp(10));
         brandRow.addView(brandMark, markLp);
-        brandRow.addView(text("AetherML", 34, INK, true));
+        brandRow.addView(text("AetherML", 30, INK, true));
         page.addView(brandRow);
         String hardwareSpec = DeviceSpecs.homeSummary(this);
         if (!hardwareSpec.isEmpty()) {
-            TextView specLine = text(hardwareSpec, 13, MUTED, false);
-            specLine.setPadding(0, dp(2), 0, dp(6));
+            TextView specLine = AppTheme.mono(this, hardwareSpec, 12, MUTED, false);
+            specLine.setPadding(0, dp(3), 0, dp(8));
             page.addView(specLine);
         }
         LinearLayout shortcuts = new LinearLayout(this);
         shortcuts.setOrientation(LinearLayout.HORIZONTAL);
         page.addView(shortcuts);
-        button(shortcuts, "Projects", false, this::showProjects);
-        button(shortcuts, "Run history", false, this::showHistory);
-        button(shortcuts, "Runtime", false, this::showRuntimeDialog);
+        compactNavButton(shortcuts, "Projects", this::showProjects);
+        compactNavButton(shortcuts, "Run history", this::showHistory);
+        compactNavButton(shortcuts, "Runtime", this::showRuntimeDialog);
         if (!message.isEmpty()) {
-            TextView notice = text(message, 15, MUTED, false);
-            notice.setPadding(0, dp(12), 0, 0);
-            page.addView(notice);
+            TextView notice = text(message, 14, AppTheme.COBALT, true);
+            notice.setBackground(AppTheme.bordered(this, AppTheme.COBALT_SOFT, AppTheme.BORDER, 1, 10));
+            notice.setPadding(dp(12), dp(8), dp(12), dp(8));
+            LinearLayout.LayoutParams noticeLp = new LinearLayout.LayoutParams(-1, -2);
+            noticeLp.setMargins(0, dp(12), 0, 0);
+            page.addView(notice, noticeLp);
         }
         form = null;
-        status = text("", 15, MUTED, false);
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout statusRow = createStatusRow();
         if (project != null) {
             LinearLayout test = card(page);
-            test.addView(text(project.name, 23, INK, true));
+            test.addView(text(project.name, 22, INK, true));
             RuntimeConfig rtCfg = RuntimeConfig.load(this);
-            test.addView(text("Version " + project.version + " \u00b7 " + rtCfg.acceleratorLabel()
-                    + " \u00b7 " + rtCfg.threadLabel() + " threads", 14, MUTED, false));
+            LinearLayout metaPills = new LinearLayout(this);
+            metaPills.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams mpLp = new LinearLayout.LayoutParams(-1, -2);
+            mpLp.setMargins(0, dp(6), 0, dp(4));
+            metaPills.addView(AppTheme.pill(this, "v" + project.version, AppTheme.SURFACE, AppTheme.MUTED));
+            TextView rtPill = AppTheme.pill(this, rtCfg.acceleratorLabel() + " \u00b7 " + rtCfg.threadLabel() + "T",
+                    AppTheme.COBALT_SOFT, AppTheme.COBALT);
+            LinearLayout.LayoutParams rtLp = new LinearLayout.LayoutParams(-2, -2);
+            rtLp.setMargins(dp(6), 0, 0, 0);
+            metaPills.addView(rtPill, rtLp);
+            test.addView(metaPills, mpLp);
+
             if (project.isImageOnly()) {
                 button(test, "Choose " + project.imageLabel, true, () -> openImage(TEST_IMAGE));
                 button(test, "Take photo", false, this::capturePhotoWithPermission);
@@ -285,36 +346,48 @@ public final class MainActivity extends Activity {
                     status.setText("The saved input form could not be opened.");
                 }
             }
+            LinearLayout benchRow = new LinearLayout(this);
+            benchRow.setOrientation(LinearLayout.HORIZONTAL);
+            test.addView(benchRow);
             if (project.examples.length() > 0) {
-                button(test, "Try an example", false, this::chooseExample);
+                button(benchRow, "Try an example", false, this::chooseExample);
             }
-            button(test, "Benchmark (" + BENCHMARK_WARM_RUNS + "\u00d7)", false, this::startBenchmark);
-            test.addView(status);
+            button(benchRow, "Benchmark (" + BENCHMARK_WARM_RUNS + "\u00d7)", false, this::startBenchmark);
+            test.addView(statusRow);
+
             detectionPreview = new ImageView(this);
             detectionPreview.setAdjustViewBounds(true);
             detectionPreview.setScaleType(ImageView.ScaleType.FIT_CENTER);
             LinearLayout.LayoutParams imgParams = new LinearLayout.LayoutParams(-1, -2);
-            imgParams.setMargins(0, dp(10), 0, dp(8));
+            imgParams.setMargins(0, dp(10), 0, dp(4));
             detectionPreview.setVisibility(View.GONE);
             test.addView(detectionPreview, imgParams);
-            results = text("", 18, INK, false);
-            results.setTextIsSelectable(true);
-            test.addView(results);
-            previousInputs = text("Inputs changed since this result. Run again to test these values.", 15, MUTED, true);
-            test.addView(previousInputs);
+
+            resultBoxContainer = column();
+            test.addView(resultBoxContainer);
+
+            previousInputs = text("Inputs changed since this result. Run again to test these values.",
+                    13, AppTheme.VERMILION, true);
+            previousInputs.setBackground(AppTheme.bordered(this, AppTheme.VERMILION_SOFT, AppTheme.VERMILION, 1, 10));
+            previousInputs.setPadding(dp(12), dp(8), dp(12), dp(8));
+            LinearLayout.LayoutParams prevLp = new LinearLayout.LayoutParams(-1, -2);
+            prevLp.setMargins(0, dp(10), 0, 0);
+            test.addView(previousInputs, prevLp);
             previousInputs.setVisibility(View.GONE);
-            resultActions = column();
+
+            resultActions = new LinearLayout(this);
+            resultActions.setOrientation(LinearLayout.HORIZONTAL);
             test.addView(resultActions);
             if (!project.isImageOnly() && !project.isAudioOnly()) button(resultActions, "Edit inputs", false, () -> editTest(false));
             button(resultActions, "New test", true, () -> editTest(true));
             resultActions.setVisibility(View.GONE);
-            log = text("", 14, MUTED, false);
-            log.setVisibility(View.GONE);
-            test.addView(log);
-            if (session.record != null) displayResult(session.record.summary());
+
+            timelineContainer = column();
+            test.addView(timelineContainer);
+            if (session.record != null) displayResult();
         } else {
             connectControls(page);
-            page.addView(status);
+            page.addView(statusRow);
         }
     }
 
@@ -324,9 +397,9 @@ public final class MainActivity extends Activity {
         previousInputs.setVisibility(changed ? View.VISIBLE : View.GONE);
     }
 
-    private void displayResult(String display) {
+    private void displayResult() {
         RunStore.Record record = session.record;
-        String example = record.json.optString("example_name");
+        if (record == null) return;
         status.setText(session.outcome);
         if (detectionPreview != null) {
             if (session.overlayBitmap != null) {
@@ -337,10 +410,9 @@ public final class MainActivity extends Activity {
                 detectionPreview.setVisibility(View.GONE);
             }
         }
-        results.setText(display + "\n" + (example.isEmpty() ? "" : example + " · ") + "Run " + record.id().substring(0, 8));
+        ResultViewBuilder.renderResultAndPerformance(this, resultBoxContainer, record);
+        ResultViewBuilder.renderTimelineBox(this, timelineContainer, record, false);
         resultActions.setVisibility(View.VISIBLE);
-        log.setText("Run log\n" + record.logs());
-        log.setVisibility(View.VISIBLE);
         markPreviousInputs();
     }
 
@@ -357,8 +429,29 @@ public final class MainActivity extends Activity {
     }
 
     private void connectControls(LinearLayout page) {
+        if (project == null) {
+            LinearLayout guide = column();
+            guide.setBackground(AppTheme.rounded(this, AppTheme.NAVY, 18));
+            guide.setPadding(dp(18), dp(16), dp(18), dp(16));
+            LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(-1, -2);
+            gLp.setMargins(0, dp(16), 0, dp(4));
+            guide.addView(AppTheme.mono(this, "LAPTOP QUICKSTART", 11, 0xFF93A7C3, true));
+            TextView heading = text("Package and serve a model offline", 18, 0xFFF8FAFC, true);
+            heading.setPadding(0, dp(6), 0, dp(8));
+            guide.addView(heading);
+            TextView cmd = AppTheme.mono(this, "$ pip install aether-mobile\n$ aether serve app.py",
+                    13, 0xFFFCEEE8, false);
+            cmd.setBackground(AppTheme.bordered(this, 0xFF0B1C34, 0xFF1F3656, 1, 10));
+            cmd.setPadding(dp(12), dp(10), dp(12), dp(10));
+            guide.addView(cmd);
+            page.addView(guide, gLp);
+        }
         LinearLayout connect = card(page);
-        connect.addView(text("Import a project", 20, INK, true));
+        connect.addView(text("Import a project", 19, INK, true));
+        TextView sub = text("Scan the QR code printed by `aether serve` or select a saved QR PNG.",
+                13, MUTED, false);
+        sub.setPadding(0, dp(4), 0, dp(4));
+        connect.addView(sub);
         button(connect, "Scan project QR", project == null,
                 () -> startActivityForResult(new Intent(this, ScanActivity.class), SCAN));
         button(connect, "Open QR image", false, () -> openImage(QR_IMAGE));
@@ -752,17 +845,16 @@ public final class MainActivity extends Activity {
         }));
         Project selected = project;
         hideKeyboard();
-        setBusy(true, "Benchmarking (cold + " + BENCHMARK_WARM_RUNS + " warm runs)");
-        results.setText("");
-        log.setText("");
-        log.setVisibility(View.GONE);
+        setBusy(true, "Benchmarking (1st + " + BENCHMARK_WARM_RUNS + " warm runs)");
+        if (resultBoxContainer != null) resultBoxContainer.removeAllViews();
+        if (timelineContainer != null) timelineContainer.removeAllViews();
         executor.submit(() -> {
             JSONObject output = null;
             String failure = null;
-            String prepared = null;
             BenchmarkStats stats = null;
             Bitmap overlay = null;
             File imageSource = null;
+            boolean traceStopped = false;
             try {
                 Map<String, Object> inputs = new HashMap<>();
                 if (selected.tabularInputs.length() > 0) {
@@ -784,6 +876,8 @@ public final class MainActivity extends Activity {
                 long coldStart = SystemClock.elapsedRealtimeNanos();
                 JSONObject values = runner.result(inputs, trace);
                 double coldMs = (SystemClock.elapsedRealtimeNanos() - coldStart) / 1e6;
+                trace.stop(null);
+                traceStopped = true;
 
                 double[] warmSamples = new double[BENCHMARK_WARM_RUNS];
                 for (int i = 0; i < BENCHMARK_WARM_RUNS; i++) {
@@ -797,13 +891,12 @@ public final class MainActivity extends Activity {
                     warmSamples[i] = (SystemClock.elapsedRealtimeNanos() - wStart) / 1e6;
                 }
                 stats = BenchmarkStats.compute(coldMs, warmSamples);
-                prepared = RunPresentation.outputs(selected.outputs, values);
                 output = values;
                 overlay = maybeRenderDetectionOverlay(selected, imageSource, values);
             } catch (Exception | LinkageError error) {
                 failure = runError(trace.stage(), error);
             } finally {
-                trace.stop(failure);
+                if (!traceStopped) trace.stop(failure);
             }
             try {
                 RunStore.Record record = trace.finish(this, selected, output, failure, runner, stats);
@@ -815,7 +908,6 @@ public final class MainActivity extends Activity {
                     message += ". Could not save this run to history.";
                 }
                 String outcome = message;
-                String display = record.summary(prepared);
                 Bitmap finalOverlay = overlay;
                 runOnUiThread(() -> {
                     attempt.record = record;
@@ -825,7 +917,7 @@ public final class MainActivity extends Activity {
                     MainActivity view = attempt.activeView();
                     if (view != null) {
                         view.setBusy(false, outcome);
-                        view.displayResult(display);
+                        view.displayResult();
                         view.revealResult();
                     }
                 });
@@ -868,15 +960,13 @@ public final class MainActivity extends Activity {
         Project selected = project;
         hideKeyboard();
         setBusy(true, "Running on this phone");
-        results.setText("");
-        log.setText("");
-        log.setVisibility(View.GONE);
+        if (resultBoxContainer != null) resultBoxContainer.removeAllViews();
+        if (timelineContainer != null) timelineContainer.removeAllViews();
         executor.submit(() -> {
             File temporaryImage = null;
             File temporaryAudio = null;
             JSONObject output = null;
             String failure = null;
-            String prepared = null;
             Bitmap overlay = null;
             try {
                 Map<String, Object> inputs = new HashMap<>();
@@ -918,7 +1008,7 @@ public final class MainActivity extends Activity {
                 }
                 JSONObject values = runner.result(inputs, trace);
                 trace.accept("Preparing output for display");
-                prepared = RunPresentation.outputs(selected.outputs, values);
+                RunPresentation.outputs(selected.outputs, values);
                 output = values;
                 overlay = maybeRenderDetectionOverlay(selected, imageSource, values);
             } catch (Exception | LinkageError error) {
@@ -939,7 +1029,6 @@ public final class MainActivity extends Activity {
                     message += ". Could not save this run to history.";
                 }
                 String outcome = message;
-                String display = record.summary(prepared);
                 Bitmap finalOverlay = overlay;
                 runOnUiThread(() -> {
                     attempt.record = record;
@@ -949,7 +1038,7 @@ public final class MainActivity extends Activity {
                     MainActivity view = attempt.activeView();
                     if (view != null) {
                         view.setBusy(false, outcome);
-                        view.displayResult(display);
+                        view.displayResult();
                         view.revealResult();
                     }
                 });
@@ -1002,11 +1091,12 @@ public final class MainActivity extends Activity {
     }
 
     private void revealResult() {
-        TextView latest = results;
+        View latest = resultBoxContainer;
+        if (latest == null) return;
         latest.post(() -> {
             Rect bounds = new Rect();
             latest.getDrawingRect(bounds);
-            bounds.top -= dp(35);
+            bounds.top -= dp(24);
             latest.requestRectangleOnScreen(bounds, true);
         });
     }
@@ -1044,12 +1134,36 @@ public final class MainActivity extends Activity {
                 List<ProjectStore.Entry> saved = store.projects();
                 update(() -> {
                     setBusy(false, "");
-                    for (ProjectStore.Entry candidate : saved) {
-                        String id = candidate.id;
-                        button(page, candidate.name, project != null && project.id.equals(id), () -> selectProject(id));
+                    if (saved.isEmpty()) {
+                        LinearLayout empty = card(page);
+                        empty.addView(text("No projects saved on this phone.", 16, MUTED, false));
+                    } else {
+                        for (ProjectStore.Entry candidate : saved) {
+                            String id = candidate.id;
+                            boolean active = project != null && project.id.equals(id);
+                            LinearLayout item = column();
+                            item.setBackground(AppTheme.bordered(this,
+                                    active ? AppTheme.COBALT_SOFT : AppTheme.CARD,
+                                    active ? AppTheme.COBALT : AppTheme.BORDER, 1, 14));
+                            item.setPadding(dp(16), dp(14), dp(16), dp(14));
+                            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                            lp.setMargins(0, dp(8), 0, 0);
+
+                            LinearLayout row = new LinearLayout(this);
+                            row.setOrientation(LinearLayout.HORIZONTAL);
+                            row.setGravity(Gravity.CENTER_VERTICAL);
+                            TextView nameView = text(candidate.name, 16, active ? AppTheme.COBALT : INK, true);
+                            nameView.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+                            row.addView(nameView);
+                            if (active) {
+                                row.addView(AppTheme.pill(this, "ACTIVE", AppTheme.COBALT, 0xFFFFFFFF));
+                            }
+                            item.addView(row);
+                            item.setOnClickListener(v -> selectProject(id));
+                            page.addView(item, lp);
+                        }
                     }
-                    if (saved.isEmpty()) page.addView(text("No projects saved on this phone.", 16, MUTED, false));
-                    if (project != null) button(page, "Delete current project", false, this::confirmDeleteProject);
+                    if (project != null) destructiveButton(page, "Delete current project", this::confirmDeleteProject);
                     connectControls(page);
                 });
             } catch (Exception error) {
@@ -1133,8 +1247,12 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < Math.min(records.size(), RunStore.PAGE_SIZE); i++) {
             RunStore.Summary record = records.get(i);
             LinearLayout entry = card(page);
-            button(entry, record.caption, false, () -> openRun(record.id));
-            entry.addView(text(dateFormat.format(new Date(record.started)), 14, MUTED, false));
+            TextView captionView = text(record.caption, 16, INK, true);
+            entry.addView(captionView);
+            TextView dateView = AppTheme.mono(this, dateFormat.format(new Date(record.started)), 12, MUTED, false);
+            dateView.setPadding(0, dp(4), 0, 0);
+            entry.addView(dateView);
+            entry.setOnClickListener(v -> openRun(record.id));
         }
         if (records.size() > RunStore.PAGE_SIZE) button(page, "Older runs", false, () -> showHistory(offset + RunStore.PAGE_SIZE));
     }
@@ -1157,35 +1275,67 @@ public final class MainActivity extends Activity {
 
     private void showRun(RunStore.Record record) {
         LinearLayout page = secondaryPage(RUN_DETAIL, "Run details", () -> showHistory(historyOffset));
-        LinearLayout detail = card(page);
-        detail.addView(text(record.projectLine(), 20, INK, true));
+        LinearLayout metaCard = card(page);
+        metaCard.addView(text(record.projectLine(), 19, INK, true));
+        TextView dateView = AppTheme.mono(this, record.date(), 12, MUTED, false);
+        dateView.setPadding(0, dp(4), 0, 0);
+        metaCard.addView(dateView);
+
+        String deviceLine = record.deviceLine();
+        if (!deviceLine.isEmpty()) {
+            TextView devView = text(deviceLine, 13, MUTED, false);
+            devView.setPadding(0, dp(4), 0, 0);
+            metaCard.addView(devView);
+        }
+
         JSONObject identity = record.json.optJSONObject("project");
         String fingerprint = identity == null ? "" : identity.optString("content_sha256");
         if (!fingerprint.isEmpty()) {
-            detail.addView(text("Bundle SHA-256 " + fingerprint, 13, MUTED, false));
+            String shortSha = fingerprint.length() > 16
+                    ? fingerprint.substring(0, 8) + "\u2026" + fingerprint.substring(fingerprint.length() - 8)
+                    : fingerprint;
+            TextView shaChip = AppTheme.mono(this, "Bundle SHA-256  " + shortSha + "  (tap to copy)",
+                    11, AppTheme.MUTED, false);
+            shaChip.setBackground(AppTheme.bordered(this, AppTheme.SURFACE, AppTheme.BORDER, 1, 8));
+            shaChip.setPadding(dp(10), dp(6), dp(10), dp(6));
+            LinearLayout.LayoutParams shaLp = new LinearLayout.LayoutParams(-1, -2);
+            shaLp.setMargins(0, dp(8), 0, 0);
+            shaChip.setOnClickListener(v -> {
+                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("Bundle SHA-256", fingerprint));
+                    Toast.makeText(this, "Copied Bundle SHA-256", Toast.LENGTH_SHORT).show();
+                }
+            });
+            metaCard.addView(shaChip, shaLp);
         }
-        detail.addView(text(record.date(), 14, MUTED, false));
-        String deviceLine = record.deviceLine();
-        if (!deviceLine.isEmpty()) {
-            detail.addView(text(deviceLine, 14, MUTED, false));
-        }
-        detail.addView(text(record.summary(), 18, INK, false));
-        button(detail, "Save result as JSON", true, () -> chooseExportLocation(record));
-        button(detail, "Delete run", false, () -> confirmDeleteRun(record));
-        LinearLayout progress = card(page);
-        progress.addView(text("Run log", 20, INK, true));
-        TextView logText = text(record.logs(), 15, MUTED, false);
-        logText.setTextIsSelectable(true);
-        progress.addView(logText);
+
+        LinearLayout boxes = column();
+        ResultViewBuilder.renderResultAndPerformance(this, boxes, record);
+        page.addView(boxes);
+
+        LinearLayout detailActions = new LinearLayout(this);
+        detailActions.setOrientation(LinearLayout.HORIZONTAL);
+        page.addView(detailActions);
+        button(detailActions, "Save result as JSON", true, () -> chooseExportLocation(record));
+        destructiveButton(detailActions, "Delete run", () -> confirmDeleteRun(record));
+
+        LinearLayout timeline = column();
+        ResultViewBuilder.renderTimelineBox(this, timeline, record, true);
+        page.addView(timeline);
     }
 
     private LinearLayout secondaryPage(int destination, String title, Runnable back) {
         LinearLayout page = page(destination);
-        button(page, "Back", false, back);
-        page.addView(text(title, 30, INK, true));
-        status = text("", 15, MUTED, false);
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        page.addView(status);
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        compactNavButton(topRow, "Back", back);
+        TextView heading = text(title, 26, INK, true);
+        heading.setPadding(dp(12), 0, 0, 0);
+        topRow.addView(heading);
+        page.addView(topRow);
+        page.addView(createStatusRow());
         return page;
     }
 
@@ -1277,8 +1427,10 @@ public final class MainActivity extends Activity {
     private void setBusy(boolean running, String message) {
         busy = running;
         if (form != null) form.setEnabled(!running);
+        if (busySpinner != null) busySpinner.setVisibility(running ? View.VISIBLE : View.GONE);
         for (Button action : actions) {
             action.setEnabled(!running);
+            action.setAlpha(running ? 0.45f : 1.0f);
         }
         status.setText(message);
     }
@@ -1291,33 +1443,57 @@ public final class MainActivity extends Activity {
 
     private LinearLayout card(LinearLayout parent) {
         LinearLayout card = column();
-        card.setBackground(background(0xffffffff, 19));
-        card.setPadding(dp(18), dp(16), dp(18), dp(16));
+        card.setBackground(AppTheme.bordered(this, AppTheme.CARD, AppTheme.BORDER, 1, 16));
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.setMargins(0, dp(16), 0, dp(12));
+        params.setMargins(0, dp(12), 0, dp(4));
         parent.addView(card, params);
         return card;
     }
 
     private TextView text(String value, int size, int color, boolean bold) {
-        TextView view = new TextView(this);
-        view.setText(value);
-        view.setTextSize(size);
-        view.setTextColor(color);
-        if (bold) {
-            view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        }
-        return view;
+        return AppTheme.text(this, value, size, color, bold);
     }
 
-    private void button(LinearLayout layout, String label, boolean primary, Runnable action) {
+    private void compactNavButton(LinearLayout layout, String label, Runnable action) {
         Button button = new Button(this);
         button.setAllCaps(false);
         button.setText(label);
-        button.setTextSize(16);
+        button.setTextSize(13);
+        button.setSingleLine(true);
+        button.setEllipsize(TextUtils.TruncateAt.END);
+        button.setMinHeight(dp(40));
+        button.setTextColor(ACCENT);
+        button.setBackground(background(AppTheme.COBALT_SOFT, 10));
+        button.setPadding(dp(8), dp(6), dp(8), dp(6));
+        button.setOnClickListener(view -> action.run());
+        boolean row = layout.getOrientation() == LinearLayout.HORIZONTAL;
+        LinearLayout.LayoutParams params = row ? new LinearLayout.LayoutParams(0, -2, 1)
+                : new LinearLayout.LayoutParams(-2, -2);
+        params.setMargins(row && layout.getChildCount() > 0 ? dp(6) : 0, dp(6), 0, 0);
+        layout.addView(button, params);
+        actions.add(button);
+    }
+
+    private void button(LinearLayout layout, String label, boolean primary, Runnable action) {
+        styledButton(layout, label, primary ? 0xFFFFFFFF : ACCENT,
+                primary ? ACCENT : AppTheme.COBALT_SOFT, action);
+    }
+
+    private void destructiveButton(LinearLayout layout, String label, Runnable action) {
+        styledButton(layout, label, AppTheme.DANGER, AppTheme.DANGER_SOFT, action);
+    }
+
+    private void styledButton(LinearLayout layout, String label, int textColor, int bgColor, Runnable action) {
+        Button button = new Button(this);
+        button.setAllCaps(false);
+        button.setText(label);
+        button.setTextSize(15);
+        button.setMaxLines(1);
+        button.setEllipsize(TextUtils.TruncateAt.END);
         button.setMinHeight(dp(48));
-        button.setTextColor(primary ? 0xffffffff : ACCENT);
-        button.setBackground(background(primary ? ACCENT : 0xffe7eefc, 12));
+        button.setTextColor(textColor);
+        button.setBackground(background(bgColor, 12));
         button.setPadding(dp(12), dp(8), dp(12), dp(8));
         button.setOnClickListener(view -> action.run());
         boolean row = layout.getOrientation() == LinearLayout.HORIZONTAL;
@@ -1329,10 +1505,7 @@ public final class MainActivity extends Activity {
     }
 
     private GradientDrawable background(int color, int radius) {
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(color);
-        shape.setCornerRadius(dp(radius));
-        return shape;
+        return AppTheme.rounded(this, color, radius);
     }
 
     private int dp(int value) {

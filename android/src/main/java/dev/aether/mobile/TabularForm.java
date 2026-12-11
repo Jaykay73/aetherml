@@ -2,19 +2,23 @@ package dev.aether.mobile;
 
 import android.content.Context;
 import android.os.Build;
-import android.text.InputType;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.TextWatcher;
 import android.text.method.DigitsKeyListener;
-import android.widget.AdapterView;
+import android.view.Gravity;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -24,24 +28,66 @@ final class TabularForm {
     private final Map<String, View> controls = new LinkedHashMap<>();
 
     TabularForm(Context context, LinearLayout card, JSONArray fields, int labelColor, int gap, Runnable changed) throws JSONException {
+        List<EditText> entries = new ArrayList<>();
         for (int i = 0; i < fields.length(); i++) {
             JSONObject field = fields.getJSONObject(i);
             String label = field.getString("label");
             String unit = field.optString("unit");
-            TextView title = new TextView(context);
-            title.setText(unit.isEmpty() ? label : label + " (" + unit + ")");
-            title.setTextSize(15);
-            title.setTextColor(labelColor);
-            title.setPadding(0, gap, 0, 0);
+            String kind = field.getString("type");
+            String titleText = unit.isEmpty() ? label : label + " (" + unit + ")";
+            String description = field.has("description") ? field.optString("description") : "";
+            String rangeHint = formatRangeHint(field, kind);
+
+            View control;
+            if ("toggle".equals(kind)) {
+                LinearLayout row = new LinearLayout(context);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setBackground(AppTheme.bordered(context, AppTheme.PAPER, AppTheme.BORDER, 1, 10));
+                int hPad = AppTheme.dp(context, 12);
+                int vPad = AppTheme.dp(context, 10);
+                row.setPadding(hPad, vPad, hPad, vPad);
+                LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+                rowLp.setMargins(0, gap, 0, 0);
+
+                LinearLayout labelCol = new LinearLayout(context);
+                labelCol.setOrientation(LinearLayout.VERTICAL);
+                TextView title = AppTheme.text(context, titleText, 14, AppTheme.INK, true);
+                labelCol.addView(title);
+                if (!description.isEmpty()) {
+                    TextView help = AppTheme.text(context, description, 12, AppTheme.MUTED, false);
+                    help.setPadding(0, AppTheme.dp(context, 2), 0, 0);
+                    labelCol.addView(help);
+                }
+                row.addView(labelCol, new LinearLayout.LayoutParams(0, -2, 1f));
+
+                Switch toggle = new Switch(context);
+                toggle.setChecked(field.optBoolean("default"));
+                toggle.setOnCheckedChangeListener((view, checked) -> changed.run());
+                toggle.setId(View.generateViewId());
+                toggle.setSaveEnabled(false);
+                toggle.setContentDescription(label);
+                toggle.setMinimumHeight(AppTheme.dp(context, 44));
+                title.setLabelFor(toggle.getId());
+                row.addView(toggle);
+                card.addView(row, rowLp);
+                controls.put(field.getString("name"), toggle);
+                continue;
+            }
+
+            TextView title = AppTheme.text(context, titleText, 14, AppTheme.INK, true);
+            title.setPadding(0, gap, 0, AppTheme.dp(context, 4));
             card.addView(title);
-            if (field.has("description")) {
-                TextView help = new TextView(context);
-                help.setText(field.getString("description"));
-                help.setTextColor(labelColor);
+
+            if (!description.isEmpty() || !rangeHint.isEmpty()) {
+                String helper = description.isEmpty()
+                        ? rangeHint
+                        : (rangeHint.isEmpty() ? description : description + " (" + rangeHint + ")");
+                TextView help = AppTheme.text(context, helper, 12, labelColor, false);
+                help.setPadding(0, 0, 0, AppTheme.dp(context, 4));
                 card.addView(help);
             }
-            String kind = field.getString("type");
-            View control;
+
             if ("choice".equals(kind)) {
                 JSONArray options = field.getJSONArray("choices");
                 boolean hasDefault = field.has("default");
@@ -66,53 +112,88 @@ final class TabularForm {
                     public void onItemSelected(AdapterView<?> parent, View view, int position, long id) { changed.run(); }
                     public void onNothingSelected(AdapterView<?> parent) { changed.run(); }
                 });
+                spinner.setBackground(AppTheme.bordered(context, AppTheme.PAPER, AppTheme.BORDER, 1, 10));
+                int hPad = AppTheme.dp(context, 10);
+                int vPad = AppTheme.dp(context, 8);
+                spinner.setPadding(hPad, vPad, hPad, vPad);
                 control = spinner;
-            } else if ("toggle".equals(kind)) {
-                Switch toggle = new Switch(context);
-                toggle.setChecked(field.optBoolean("default"));
-                toggle.setOnCheckedChangeListener((view, checked) -> changed.run());
-                control = toggle;
             } else if ("text".equals(kind)) {
-                EditText entry = new EditText(context);
+                EditText entry = styledEditText(context);
                 entry.setInputType(InputType.TYPE_CLASS_TEXT);
                 entry.setSingleLine(true);
                 entry.setText(field.optString("default", ""));
-                entry.addTextChangedListener(new TextWatcher() {
-                    public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-                    public void onTextChanged(CharSequence s, int start, int before, int count) { changed.run(); }
-                    public void afterTextChanged(Editable value) {}
-                });
-                if (Build.VERSION.SDK_INT >= 26) {
-                    entry.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-                }
+                entry.addTextChangedListener(watcher(changed));
+                entries.add(entry);
                 control = entry;
             } else {
-                EditText entry = new EditText(context);
+                EditText entry = styledEditText(context);
                 int type = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED;
                 boolean decimal = "number".equals(kind);
                 char separator = java.text.DecimalFormatSymbols.getInstance().getDecimalSeparator();
                 entry.setKeyListener(DigitsKeyListener.getInstance(decimal ? "0123456789+-.eE" + separator : "0123456789+-"));
                 entry.setRawInputType(decimal ? type | InputType.TYPE_NUMBER_FLAG_DECIMAL : type);
                 entry.setSingleLine(true);
-                entry.setText(field.has("default") ? NumericText.display(field.get("default")) : "");
-                entry.addTextChangedListener(new TextWatcher() {
-                    public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-                    public void onTextChanged(CharSequence s, int start, int before, int count) { changed.run(); }
-                    public void afterTextChanged(Editable value) {}
-                });
-                if (Build.VERSION.SDK_INT >= 26) {
-                    entry.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+                if (!rangeHint.isEmpty()) {
+                    entry.setHint(rangeHint);
+                    entry.setHintTextColor(0xFF93A1B5);
                 }
+                entry.setText(field.has("default") ? NumericText.display(field.get("default")) : "");
+                entry.addTextChangedListener(watcher(changed));
+                entries.add(entry);
                 control = entry;
             }
             control.setId(View.generateViewId());
             control.setSaveEnabled(false);
             title.setLabelFor(control.getId());
             control.setContentDescription(label);
-            control.setMinimumHeight(gap * 4);
+            control.setMinimumHeight(AppTheme.dp(context, 46));
             controls.put(field.getString("name"), control);
             card.addView(control, new LinearLayout.LayoutParams(-1, -2));
         }
+        for (int i = 0; i < entries.size(); i++) {
+            entries.get(i).setImeOptions(i == entries.size() - 1 ? EditorInfo.IME_ACTION_DONE : EditorInfo.IME_ACTION_NEXT);
+        }
+    }
+
+    private static EditText styledEditText(Context context) {
+        EditText entry = new EditText(context);
+        entry.setTextSize(15);
+        entry.setTextColor(AppTheme.INK);
+        entry.setBackground(AppTheme.bordered(context, AppTheme.PAPER, AppTheme.BORDER, 1, 10));
+        int hPad = AppTheme.dp(context, 12);
+        int vPad = AppTheme.dp(context, 10);
+        entry.setPadding(hPad, vPad, hPad, vPad);
+        if (Build.VERSION.SDK_INT >= 26) {
+            entry.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        }
+        return entry;
+    }
+
+    private static TextWatcher watcher(Runnable changed) {
+        return new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) { changed.run(); }
+            public void afterTextChanged(Editable value) {}
+        };
+    }
+
+    private static String formatRangeHint(JSONObject field, String kind) {
+        if (!"integer".equals(kind) && !"number".equals(kind)) {
+            return "";
+        }
+        boolean hasMin = field.has("minimum");
+        boolean hasMax = field.has("maximum");
+        if (hasMin && hasMax) {
+            return "Range " + NumericText.display(field.opt("minimum"))
+                    + " to " + NumericText.display(field.opt("maximum"));
+        }
+        if (hasMin) {
+            return "Min " + NumericText.display(field.opt("minimum"));
+        }
+        if (hasMax) {
+            return "Max " + NumericText.display(field.opt("maximum"));
+        }
+        return "";
     }
 
     JSONObject snapshot() {

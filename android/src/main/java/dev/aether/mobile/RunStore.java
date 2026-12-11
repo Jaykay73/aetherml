@@ -212,6 +212,7 @@ final class RunStore extends SQLiteOpenHelper {
             if (benchmark != null) {
                 report.put("benchmark", new JSONObject()
                         .put("warm_runs", benchmark.warmRuns)
+                        .put("first_run_was_warm", "warm".equals(timing.modelState))
                         .put("cold_ms", benchmark.coldMs)
                         .put("min_ms", benchmark.minMs)
                         .put("median_ms", benchmark.medianMs)
@@ -361,40 +362,88 @@ final class RunStore extends SQLiteOpenHelper {
                     ? "Total pipeline time" : "Partial pipeline time", json.optDouble("total_pipeline_ms"));
         }
 
-        String logs() {
-            JSONArray events = json.optJSONArray("log");
-            StringBuilder display = new StringBuilder();
-            JSONArray steps = json.optJSONArray("step_timings");
-            if (steps != null && steps.length() > 0) {
-                display.append("Step timings\n");
-                appendSpans(display, steps);
-                JSONArray loads = json.optJSONArray("model_loads");
-                display.append("\nModel state   ").append(json.optString("model_state")).append('\n');
-                appendSpans(display, loads);
-                display.append("\nTotal includes time between steps and runtime overhead. Model load spans can overlap steps.\n\nEvents\n");
-            }
-            if (events == null) {
-                return display.toString();
-            }
-            for (int i = 0; i < events.length(); i++) {
-                JSONObject event = events.optJSONObject(i);
-                if (event == null) continue;
-                display.append(String.format(Locale.ROOT, "%s   %.0f ms\n",
-                        event.optString("message"), event.optDouble("elapsed_ms")));
-            }
-            return display.toString();
+        RunTimingBreakdown breakdown() {
+            boolean hasTotal = json.has("timing_schema_version")
+                    ? !json.isNull("total_pipeline_ms")
+                    : json.has("elapsed_ms");
+            double totalMs = json.has("timing_schema_version")
+                    ? (json.isNull("total_pipeline_ms") ? 0.0 : json.optDouble("total_pipeline_ms", 0.0))
+                    : json.optDouble("elapsed_ms", 0.0);
+            double attemptMs = json.has("attempt_elapsed_ms")
+                    ? json.optDouble("attempt_elapsed_ms", totalMs)
+                    : totalMs;
+            String state = json.optString("model_state", "unknown");
+            return RunTimingBreakdown.compute(
+                    hasTotal,
+                    totalMs,
+                    attemptMs,
+                    state,
+                    toSpanData(json.optJSONArray("step_timings")),
+                    toSpanData(json.optJSONArray("model_loads")),
+                    toEventData(json.optJSONArray("log")));
         }
 
-        private static void appendSpans(StringBuilder display, JSONArray spans) {
-            if (spans == null) {
-                return;
-            }
+        private static List<RunTimingBreakdown.SpanData> toSpanData(JSONArray spans) {
+            List<RunTimingBreakdown.SpanData> list = new ArrayList<>();
+            if (spans == null) return list;
             for (int i = 0; i < spans.length(); i++) {
                 JSONObject span = spans.optJSONObject(i);
                 if (span == null) continue;
-                display.append(String.format(Locale.ROOT, "%s   %.1f ms%s\n", span.optString("display_name"),
-                        span.optDouble("duration_ms"), "failed".equals(span.optString("status")) ? " (failed)" : ""));
+                double start = span.optDouble("start_ms", 0.0);
+                double end = span.has("end_ms")
+                        ? span.optDouble("end_ms", start + span.optDouble("duration_ms", 0.0))
+                        : start + span.optDouble("duration_ms", 0.0);
+                list.add(new RunTimingBreakdown.SpanData(
+                        span.optString("step_id"),
+                        span.optString("display_name"),
+                        start,
+                        end,
+                        "failed".equals(span.optString("status"))));
             }
+            return list;
+        }
+
+        private static List<RunTimingBreakdown.EventData> toEventData(JSONArray events) {
+            List<RunTimingBreakdown.EventData> list = new ArrayList<>();
+            if (events == null) return list;
+            for (int i = 0; i < events.length(); i++) {
+                JSONObject ev = events.optJSONObject(i);
+                if (ev == null) continue;
+                list.add(new RunTimingBreakdown.EventData(
+                        ev.optString("message"),
+                        ev.optDouble("elapsed_ms", 0.0)));
+            }
+            return list;
+        }
+
+        String logs() {
+            RunTimingBreakdown bd = breakdown();
+            StringBuilder display = new StringBuilder();
+            if (!bd.steps.isEmpty()) {
+                display.append("Breakdown (").append(bd.modelState).append(")\n");
+                if (bd.modelLoadMs > 0.05) {
+                    display.append("Model load (cold)   ").append(RunTimingBreakdown.formatMs(bd.modelLoadMs)).append('\n');
+                }
+                for (RunTimingBreakdown.StepRow step : bd.steps) {
+                    display.append(step.label).append("   ").append(RunTimingBreakdown.formatMs(step.pureMs));
+                    if (step.failed) display.append(" (failed)");
+                    display.append('\n');
+                }
+                if (bd.overheadMs >= 0.05) {
+                    display.append("Overhead   ").append(RunTimingBreakdown.formatMs(bd.overheadMs)).append('\n');
+                }
+                if (bd.validationMs >= 0.05) {
+                    display.append("Input validation   ").append(RunTimingBreakdown.formatMs(bd.validationMs)).append('\n');
+                }
+                display.append("End-to-end (from tap)   ").append(RunTimingBreakdown.formatMs(bd.endToEndMs)).append("\n\n");
+            }
+            display.append("Events\n");
+            for (RunTimingBreakdown.TimelineRow row : bd.timeline) {
+                display.append(RunTimingBreakdown.formatOffsetMs(row.offsetMs))
+                        .append(" (").append(RunTimingBreakdown.formatDeltaMs(row.deltaMs)).append(")   ")
+                        .append(row.message).append('\n');
+            }
+            return display.toString();
         }
     }
 }
