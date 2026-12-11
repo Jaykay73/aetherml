@@ -36,6 +36,7 @@ Homepage = "https://github.com/Jaykay73/aetherml"
 Documentation = "https://jaykay73.github.io/aetherml/docs.html"
 Repository = "https://github.com/Jaykay73/aetherml"
 Issues = "https://github.com/Jaykay73/aetherml/issues"
+Funding = "https://myhappr.com/aether"
 
 [project.optional-dependencies]
 preview = ["qrcode[pil]>=7.4", "cryptography>=42"]

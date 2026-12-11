@@ -86,4 +86,4 @@ See the [Online Documentation](https://jaykay73.github.io/aetherml/docs.html) ([
 
 ## Support
 
-If AetherML helps you test and ship on-device models, you can support the project here: [Buy me a malt](https://buymeamalt.com/@jermaine).
+AetherML is free and open source under Apache-2.0. To fund ongoing development and testing hardware, you can [sponsor AetherML](https://myhappr.com/aether).

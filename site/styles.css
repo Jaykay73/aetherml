@@ -1275,14 +1275,14 @@ body.handoff-page {
   }
 }
 
-/* ── Support Band & Buy Me a Malt CTA ──────────────────────────────────────── */
+/* ── Support Band & Sponsor CTA ────────────────────────────────────────────── */
 
-.malt-btn {
+.sponsor-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 11px 20px;
-  background: #75452d;
+  background: #0d213d;
   color: #ffffff;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 4px;
@@ -1293,8 +1293,8 @@ body.handoff-page {
   transition: background 0.15s ease;
 }
 
-.malt-btn:hover {
-  background: #5f3723;
+.sponsor-btn:hover {
+  background: #163259;
 }
 
 .support-band {
