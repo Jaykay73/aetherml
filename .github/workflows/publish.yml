@@ -4,6 +4,12 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      attestations:
+        description: Generate Sigstore attestations during PyPI publish
+        required: false
+        type: boolean
+        default: true
 
 jobs:
   build:
@@ -38,3 +44,5 @@ jobs:
           name: python-package-distributions
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          attestations: ${{ github.event_name != 'workflow_dispatch' || inputs.attestations }}
