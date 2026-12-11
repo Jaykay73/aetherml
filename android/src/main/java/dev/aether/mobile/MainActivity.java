@@ -124,7 +124,6 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        configureSystemBars();
         exportId = state == null ? null : state.getString("export_id");
         pickerProject = state == null ? null : state.getString("picker_project");
         pendingCameraPath = state == null ? null : state.getString("pending_camera_path");
@@ -211,6 +210,8 @@ public final class MainActivity extends Activity {
 
     @SuppressWarnings("deprecation")
     private void configureSystemBars() {
+        View decor = getWindow().getDecorView();
+        if (decor == null) return;
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = getWindow().getInsetsController();
             if (controller != null) {
@@ -219,7 +220,6 @@ public final class MainActivity extends Activity {
                         WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
             }
         } else {
-            View decor = getWindow().getDecorView();
             decor.setSystemUiVisibility(decor.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         }
     }
@@ -244,6 +244,7 @@ public final class MainActivity extends Activity {
         scroll.addView(page);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
+        configureSystemBars();
         root.requestApplyInsets();
         return page;
     }
@@ -448,7 +449,7 @@ public final class MainActivity extends Activity {
         }
         LinearLayout connect = card(page);
         connect.addView(text("Import a project", 19, INK, true));
-        TextView sub = text("Scan the QR code printed by `aether serve` or select a saved QR PNG.",
+        TextView sub = text("Scan the QR code printed by aether serve or select a saved QR PNG.",
                 13, MUTED, false);
         sub.setPadding(0, dp(4), 0, dp(4));
         connect.addView(sub);
@@ -1291,11 +1292,13 @@ public final class MainActivity extends Activity {
         JSONObject identity = record.json.optJSONObject("project");
         String fingerprint = identity == null ? "" : identity.optString("content_sha256");
         if (!fingerprint.isEmpty()) {
-            String shortSha = fingerprint.length() > 16
-                    ? fingerprint.substring(0, 8) + "\u2026" + fingerprint.substring(fingerprint.length() - 8)
+            String shortSha = fingerprint.length() > 12
+                    ? fingerprint.substring(0, 6) + "\u2026" + fingerprint.substring(fingerprint.length() - 4)
                     : fingerprint;
-            TextView shaChip = AppTheme.mono(this, "Bundle SHA-256  " + shortSha + "  (tap to copy)",
+            TextView shaChip = AppTheme.mono(this, "Bundle SHA-256  " + shortSha + " \u00b7 Copy",
                     11, AppTheme.MUTED, false);
+            shaChip.setSingleLine(true);
+            shaChip.setEllipsize(TextUtils.TruncateAt.MIDDLE);
             shaChip.setBackground(AppTheme.bordered(this, AppTheme.SURFACE, AppTheme.BORDER, 1, 8));
             shaChip.setPadding(dp(10), dp(6), dp(10), dp(6));
             LinearLayout.LayoutParams shaLp = new LinearLayout.LayoutParams(-1, -2);
@@ -1314,11 +1317,8 @@ public final class MainActivity extends Activity {
         ResultViewBuilder.renderResultAndPerformance(this, boxes, record);
         page.addView(boxes);
 
-        LinearLayout detailActions = new LinearLayout(this);
-        detailActions.setOrientation(LinearLayout.HORIZONTAL);
-        page.addView(detailActions);
-        button(detailActions, "Save result as JSON", true, () -> chooseExportLocation(record));
-        destructiveButton(detailActions, "Delete run", () -> confirmDeleteRun(record));
+        button(page, "Save result as JSON", true, () -> chooseExportLocation(record));
+        destructiveButton(page, "Delete run", () -> confirmDeleteRun(record));
 
         LinearLayout timeline = column();
         ResultViewBuilder.renderTimelineBox(this, timeline, record, true);
@@ -1330,7 +1330,7 @@ public final class MainActivity extends Activity {
         LinearLayout topRow = new LinearLayout(this);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
         topRow.setGravity(Gravity.CENTER_VERTICAL);
-        compactNavButton(topRow, "Back", back);
+        compactNavButton(topRow, "Back", false, back);
         TextView heading = text(title, 26, INK, true);
         heading.setPadding(dp(12), 0, 0, 0);
         topRow.addView(heading);
@@ -1456,6 +1456,10 @@ public final class MainActivity extends Activity {
     }
 
     private void compactNavButton(LinearLayout layout, String label, Runnable action) {
+        compactNavButton(layout, label, true, action);
+    }
+
+    private void compactNavButton(LinearLayout layout, String label, boolean fillWidth, Runnable action) {
         Button button = new Button(this);
         button.setAllCaps(false);
         button.setText(label);
@@ -1465,12 +1469,13 @@ public final class MainActivity extends Activity {
         button.setMinHeight(dp(40));
         button.setTextColor(ACCENT);
         button.setBackground(background(AppTheme.COBALT_SOFT, 10));
-        button.setPadding(dp(8), dp(6), dp(8), dp(6));
+        int hPad = dp(fillWidth ? 8 : 14);
+        button.setPadding(hPad, dp(6), hPad, dp(6));
         button.setOnClickListener(view -> action.run());
         boolean row = layout.getOrientation() == LinearLayout.HORIZONTAL;
-        LinearLayout.LayoutParams params = row ? new LinearLayout.LayoutParams(0, -2, 1)
+        LinearLayout.LayoutParams params = (row && fillWidth) ? new LinearLayout.LayoutParams(0, -2, 1)
                 : new LinearLayout.LayoutParams(-2, -2);
-        params.setMargins(row && layout.getChildCount() > 0 ? dp(6) : 0, dp(6), 0, 0);
+        params.setMargins(row && layout.getChildCount() > 0 ? dp(6) : 0, dp(fillWidth ? 6 : 0), 0, 0);
         layout.addView(button, params);
         actions.add(button);
     }

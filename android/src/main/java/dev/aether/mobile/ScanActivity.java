@@ -68,7 +68,6 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        configureDarkBars();
         cameraManager = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
 
         FrameLayout root = new FrameLayout(this);
@@ -122,6 +121,7 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
 
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
+        configureDarkBars();
         overlay.requestApplyInsets();
 
         previewStage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updatePreviewBounds());
@@ -147,6 +147,8 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
 
     @SuppressWarnings("deprecation")
     private void configureDarkBars() {
+        View decor = getWindow().getDecorView();
+        if (decor == null) return;
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = getWindow().getInsetsController();
             if (controller != null) {
@@ -154,7 +156,6 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
                         WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
             }
         } else {
-            View decor = getWindow().getDecorView();
             decor.setSystemUiVisibility(decor.getSystemUiVisibility() & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         }
     }

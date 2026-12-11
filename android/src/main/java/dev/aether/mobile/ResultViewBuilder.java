@@ -381,13 +381,13 @@ final class ResultViewBuilder {
 
             addMiniTile(context, kpiGrid, firstWarm ? "1ST RUN" : "COLD",
                     RunTimingBreakdown.formatMs(bench.optDouble("cold_ms")),
-                    firstWarm ? AppTheme.COBALT : AppTheme.VERMILION, false);
+                    firstWarm ? AppTheme.COBALT : AppTheme.VERMILION, false, true);
             addMiniTile(context, kpiGrid, "MEDIAN",
-                    RunTimingBreakdown.formatMs(bench.optDouble("median_ms")), AppTheme.INK, true);
+                    RunTimingBreakdown.formatMs(bench.optDouble("median_ms")), AppTheme.INK, true, true);
             addMiniTile(context, kpiGrid, "P95",
-                    RunTimingBreakdown.formatMs(bench.optDouble("p95_ms")), AppTheme.INK, true);
+                    RunTimingBreakdown.formatMs(bench.optDouble("p95_ms")), AppTheme.INK, true, true);
             addMiniTile(context, kpiGrid, "RATE",
-                    String.format(Locale.ROOT, "%.0f/s", bench.optDouble("throughput_rps")), AppTheme.COBALT, true);
+                    String.format(Locale.ROOT, "%.0f/s", bench.optDouble("throughput_rps")), AppTheme.COBALT, true, true);
             perf.addView(kpiGrid, kpiLp);
         }
 
@@ -460,9 +460,9 @@ final class ResultViewBuilder {
             long d = mem.has("rss_delta_mb") ? mem.optLong("rss_delta_mb", Long.MIN_VALUE) : Long.MIN_VALUE;
             String delta = d == Long.MIN_VALUE ? "\u2014" : ((d >= 0 ? "+" : "") + d + " MB");
 
-            addMiniTile(context, memGrid, "RSS", rss, AppTheme.INK, false);
-            addMiniTile(context, memGrid, "PEAK", peak, AppTheme.INK, true);
-            addMiniTile(context, memGrid, "DELTA", delta, d > 0 ? AppTheme.VERMILION : AppTheme.MUTED, true);
+            addMiniTile(context, memGrid, "RSS", rss, AppTheme.INK, false, false);
+            addMiniTile(context, memGrid, "PEAK", peak, AppTheme.INK, true, false);
+            addMiniTile(context, memGrid, "DELTA", delta, d > 0 ? AppTheme.VERMILION : AppTheme.MUTED, true, false);
             perf.addView(memGrid, memLp);
         }
 
@@ -496,25 +496,26 @@ final class ResultViewBuilder {
             String label,
             String value,
             int valueColor,
-            boolean leftMargin) {
+            boolean leftMargin,
+            boolean compact) {
         LinearLayout tile = new LinearLayout(context);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setBackground(AppTheme.bordered(context, AppTheme.CARD, AppTheme.BORDER, 1, 10));
-        tile.setPadding(AppTheme.dp(context, 8), AppTheme.dp(context, 7),
-                AppTheme.dp(context, 8), AppTheme.dp(context, 7));
+        int hPad = AppTheme.dp(context, compact ? 6 : 8);
+        tile.setPadding(hPad, AppTheme.dp(context, 7), hPad, AppTheme.dp(context, 7));
 
-        TextView lbl = AppTheme.mono(context, label, 10, AppTheme.MUTED, true);
+        TextView lbl = AppTheme.mono(context, label, compact ? 9 : 10, AppTheme.MUTED, true);
         lbl.setSingleLine(true);
         tile.addView(lbl);
 
-        TextView val = AppTheme.mono(context, value, 13, valueColor, true);
+        TextView val = AppTheme.mono(context, value, compact ? 11 : 13, valueColor, true);
         val.setSingleLine(true);
         val.setPadding(0, AppTheme.dp(context, 2), 0, 0);
         tile.addView(val);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
         if (leftMargin) {
-            lp.setMargins(AppTheme.dp(context, 6), 0, 0, 0);
+            lp.setMargins(AppTheme.dp(context, compact ? 4 : 6), 0, 0, 0);
         }
         row.addView(tile, lp);
     }
