@@ -4,12 +4,9 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
-import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Rect;
@@ -19,7 +16,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.MediaStore;
-import android.provider.OpenableColumns;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -29,30 +25,22 @@ import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.core.content.FileProvider;
 import org.json.JSONArray;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.text.DateFormat;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONException;
@@ -65,18 +53,19 @@ public final class MainActivity extends Activity {
     private static final int EXPORT_RUN = 4;
     private static final int CAMERA_IMAGE = 5;
     private static final int TEST_AUDIO = 6;
-    private static final int EVAL_CSV = 7;
+    static final int EVAL_CSV = 7;
     private static final int CAMERA_PERMISSION = 10;
     private static final int BENCHMARK_WARM_RUNS = 20;
-    private static final int HOME = 0;
-    private static final int PROJECTS = 1;
-    private static final int HISTORY = 2;
-    private static final int RUN_DETAIL = 3;
+    static final int HOME = 0;
+    static final int PROJECTS = 1;
+    static final int HISTORY = 2;
+    static final int RUN_DETAIL = 3;
     private static final long IMAGE_LIMIT = 32L * 1024 * 1024;
     private static final int INK = AppTheme.INK;
     private static final int MUTED = AppTheme.MUTED;
     private static final int ACCENT = AppTheme.COBALT;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final EvaluationController evaluationController = new EvaluationController();
     private final List<Button> actions = new ArrayList<>();
     private ProjectStore store;
     private RunStore runStore;
@@ -85,12 +74,14 @@ public final class MainActivity extends Activity {
     private TabularForm form;
     private TextView status;
     private ProgressBar busySpinner;
+    private Button cancelEvalButton;
+    private Runnable cancelEvalAction;
     private LinearLayout resultBoxContainer;
     private LinearLayout timelineContainer;
     private String exportId;
     private boolean busy;
     private int screen;
-    private enum TestState { EDITING, RUNNING, RESULT, FAILED }
+    enum TestState { EDITING, RUNNING, RESULT, FAILED }
     private static final class PickerResult {
         final int request, result;
         final Intent data;
@@ -102,7 +93,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private static final class TestSession {
+    static final class TestSession {
         // Attached only on the main thread, including when a run outlives a configuration change.
         MainActivity view;
         PickerResult pendingPicker;
@@ -294,7 +285,10 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(dp(32), dp(32));
         markLp.setMarginEnd(dp(10));
         brandRow.addView(brandMark, markLp);
-        brandRow.addView(text("AetherML", 30, INK, true));
+        TextView brandTitle = text("AetherML", 30, INK, true);
+        brandTitle.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        brandRow.addView(brandTitle);
+        brandRow.addView(AppTheme.pill(this, "v" + BuildConfig.VERSION_NAME, AppTheme.SURFACE, MUTED));
         page.addView(brandRow);
         String hardwareSpec = DeviceSpecs.homeSummary(this);
         if (!hardwareSpec.isEmpty()) {
@@ -305,9 +299,9 @@ public final class MainActivity extends Activity {
         LinearLayout shortcuts = new LinearLayout(this);
         shortcuts.setOrientation(LinearLayout.HORIZONTAL);
         page.addView(shortcuts);
-        compactNavButton(shortcuts, "Projects", this::showProjects);
-        compactNavButton(shortcuts, "Run history", this::showHistory);
-        compactNavButton(shortcuts, "Runtime", this::showRuntimeDialog);
+        compactNavButton(shortcuts, "Projects", () -> LibraryScreens.showProjects(this, store, project));
+        compactNavButton(shortcuts, "Run history", () -> LibraryScreens.showHistory(this, runStore, 0, ""));
+        compactNavButton(shortcuts, "Runtime", () -> LibraryScreens.showRuntimeDialog(this));
         if (!message.isEmpty()) {
             TextView notice = text(message, 14, AppTheme.COBALT, true);
             notice.setBackground(AppTheme.bordered(this, AppTheme.COBALT_SOFT, AppTheme.BORDER, 1, 10));
@@ -362,10 +356,28 @@ public final class MainActivity extends Activity {
                 button(benchRow, "Try an example", false, this::chooseExample);
             }
             button(benchRow, "Benchmark (" + BENCHMARK_WARM_RUNS + "\u00d7)", false, this::startBenchmark);
-            if (!project.hasMediaInput()) {
-                button(test, "Evaluate test set", false, this::startEvaluation);
-            }
+            button(test, "Evaluate test set", false, () -> evaluationController.start(this, project));
             test.addView(statusRow);
+
+            cancelEvalButton = new Button(this);
+            cancelEvalButton.setAllCaps(false);
+            cancelEvalButton.setText("Cancel evaluation");
+            cancelEvalButton.setTextSize(14);
+            cancelEvalButton.setMinHeight(dp(44));
+            cancelEvalButton.setTextColor(AppTheme.DANGER);
+            cancelEvalButton.setBackground(background(AppTheme.DANGER_SOFT, 10));
+            cancelEvalButton.setPadding(dp(12), dp(6), dp(12), dp(6));
+            LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(-1, -2);
+            cancelLp.setMargins(0, dp(8), 0, 0);
+            cancelEvalButton.setVisibility(evaluationController.isRunning() ? View.VISIBLE : View.GONE);
+            cancelEvalButton.setOnClickListener(v -> {
+                if (cancelEvalAction != null) {
+                    cancelEvalAction.run();
+                } else {
+                    evaluationController.cancelActive(this);
+                }
+            });
+            test.addView(cancelEvalButton, cancelLp);
 
             detectionPreview = new ImageView(this);
             detectionPreview.setAdjustViewBounds(true);
@@ -418,7 +430,7 @@ public final class MainActivity extends Activity {
         previousInputs.setVisibility(changed ? View.VISIBLE : View.GONE);
     }
 
-    private void displayResult() {
+    void displayResult() {
         RunStore.Record record = session.record;
         if (record == null) return;
         status.setText(session.outcome);
@@ -449,7 +461,7 @@ public final class MainActivity extends Activity {
         if (form != null) form.focusFirst();
     }
 
-    private void connectControls(LinearLayout page) {
+    void connectControls(LinearLayout page) {
         if (project == null) {
             LinearLayout guide = column();
             guide.setBackground(AppTheme.rounded(this, AppTheme.NAVY, 18));
@@ -578,75 +590,87 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void showRuntimeDialog() {
-        if (busy) return;
-        RuntimeConfig current = RuntimeConfig.load(this);
-        LinearLayout box = column();
-        int pad = dp(20);
-        box.setPadding(pad, dp(12), pad, dp(4));
+    void renderHome() {
+        render("");
+    }
 
-        box.addView(text("Threads", 15, INK, true));
-        RadioGroup threadGroup = new RadioGroup(this);
-        int[] threadValues = new int[] {1, 2, 4, 0};
-        String[] threadLabels = new String[] {"1 thread (reproducible baseline)", "2 threads", "4 threads", "Auto"};
-        for (int i = 0; i < threadValues.length; i++) {
-            RadioButton rb = new RadioButton(this);
-            rb.setId(View.generateViewId());
-            rb.setText(threadLabels[i]);
-            rb.setTag(threadValues[i]);
-            threadGroup.addView(rb);
-            if (current.threads == threadValues[i]) {
-                rb.setChecked(true);
-            }
+    boolean isBusy() {
+        return busy;
+    }
+
+    boolean isSessionRunning() {
+        return session.state == TestState.RUNNING;
+    }
+
+    void markPickerProject(String folderName) {
+        pickerProject = folderName;
+    }
+
+    Project currentProject() {
+        return project;
+    }
+
+    PipelineRunner currentRunner() {
+        return runner;
+    }
+
+    RunStore currentRunStore() {
+        return runStore;
+    }
+
+    ExecutorService executor() {
+        return executor;
+    }
+
+    int historyOffset() {
+        return historyOffset;
+    }
+
+    void setHistoryOffset(int offset) {
+        historyOffset = offset;
+    }
+
+    void setStatusText(String textValue) {
+        if (status != null) {
+            status.setText(textValue);
         }
-        box.addView(threadGroup);
+    }
 
-        TextView accTitle = text("Hardware accelerator", 15, INK, true);
-        accTitle.setPadding(0, dp(14), 0, 0);
-        box.addView(accTitle);
-        RadioGroup accGroup = new RadioGroup(this);
-        String[] accValues = new String[] {"cpu", "nnapi"};
-        String[] accLabels = new String[] {"CPU only", "NNAPI delegate (with CPU fallback)"};
-        for (int i = 0; i < accValues.length; i++) {
-            RadioButton rb = new RadioButton(this);
-            rb.setId(View.generateViewId());
-            rb.setText(accLabels[i]);
-            rb.setTag(accValues[i]);
-            accGroup.addView(rb);
-            if (current.accelerator.equals(accValues[i])) {
-                rb.setChecked(true);
-            }
+    TestSession prepareSessionForEvaluation() {
+        session.record = null;
+        session.overlayBitmap = null;
+        session.submitted = null;
+        session.state = TestState.RUNNING;
+        previousInputs.setVisibility(View.GONE);
+        resultActions.setVisibility(View.GONE);
+        if (detectionPreview != null) detectionPreview.setVisibility(View.GONE);
+        hideKeyboard();
+        setBusy(true, "Loading test set");
+        if (resultBoxContainer != null) resultBoxContainer.removeAllViews();
+        if (timelineContainer != null) timelineContainer.removeAllViews();
+        return session;
+    }
+
+    void setEvaluationUiRunning(boolean running, Runnable cancelAction) {
+        cancelEvalAction = cancelAction;
+        if (cancelEvalButton != null) {
+            cancelEvalButton.setVisibility(running ? View.VISIBLE : View.GONE);
+            cancelEvalButton.setEnabled(running);
         }
-        box.addView(accGroup);
+    }
 
-        new AlertDialog.Builder(this)
-                .setTitle("Runtime settings")
-                .setView(box)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Apply", (dialog, which) -> {
-                    int checkedThreadId = threadGroup.getCheckedRadioButtonId();
-                    View tView = threadGroup.findViewById(checkedThreadId);
-                    int nextThreads = tView != null ? (Integer) tView.getTag() : 1;
-
-                    int checkedAccId = accGroup.getCheckedRadioButtonId();
-                    View aView = accGroup.findViewById(checkedAccId);
-                    String nextAcc = aView != null ? (String) aView.getTag() : "cpu";
-
-                    RuntimeConfig updated = new RuntimeConfig(nextThreads, nextAcc);
-                    updated.save(this);
-                    if (project == null) {
-                        status.setText("Saved: " + updated.acceleratorLabel() + ", " + updated.threadLabel() + " threads.");
-                        return;
-                    }
-                    setBusy(true, "Reloading runtime (" + updated.acceleratorLabel() + ")");
-                    Project selected = project;
-                    executor.submit(() -> {
-                        changeRunner(selected);
-                        update(() -> showProject(selected, "Runtime: " + updated.acceleratorLabel()
-                                + " \u00b7 " + updated.threadLabel() + " threads."));
-                    });
-                })
-                .show();
+    void applyRuntimeConfig(RuntimeConfig updated) {
+        if (project == null) {
+            status.setText("Saved: " + updated.acceleratorLabel() + ", " + updated.threadLabel() + " threads.");
+            return;
+        }
+        setBusy(true, "Reloading runtime (" + updated.acceleratorLabel() + ")");
+        Project selected = project;
+        executor.submit(() -> {
+            changeRunner(selected);
+            update(() -> showProject(selected, "Runtime: " + updated.acceleratorLabel()
+                    + " \u00b7 " + updated.threadLabel() + " threads."));
+        });
     }
 
     @Override
@@ -710,10 +734,11 @@ public final class MainActivity extends Activity {
         } else if (request == EVAL_CSV && data.getData() != null) {
             if (project != null && project.folder.getName().equals(pickerProject)) {
                 Uri csvUri = data.getData();
-                String label = resolveDisplayName(csvUri, "test.csv");
-                runEvaluation(null, csvUri, label);
+                String fallbackName = project.hasMediaInput() ? "test.zip" : "test.csv";
+                String label = EvaluationController.resolveDisplayName(this, csvUri, fallbackName);
+                evaluationController.runEvaluation(this, null, csvUri, label);
             } else {
-                status.setText("The project changed. Choose a CSV file for the current project.");
+                status.setText("The project changed. Choose a dataset file for the current project.");
             }
             pickerProject = null;
         }
@@ -825,496 +850,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void startEvaluation() {
-        if (busy || session.state == TestState.RUNNING || project == null || project.hasMediaInput()) return;
-        if (project.hasBundledEvalSet()) {
-            String assetName = new File(project.evalSetAsset).getName();
-            String[] choices = new String[] {"Run bundled test set (" + assetName + ")", "Choose CSV file..."};
-            new AlertDialog.Builder(this).setTitle("Evaluate test set")
-                    .setItems(choices, (dialog, which) -> {
-                        if (which == 0) {
-                            runEvaluation(project.assetFile(project.evalSetAsset), null, "Bundled " + assetName);
-                        } else {
-                            openEvalCsv();
-                        }
-                    }).show();
-        } else {
-            openEvalCsv();
-        }
-    }
-
-    private void openEvalCsv() {
-        if (project == null) return;
-        try {
-            pickerProject = project.folder.getName();
-            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            picker.addCategory(Intent.CATEGORY_OPENABLE);
-            picker.setType("*/*");
-            picker.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
-                    "text/csv", "text/comma-separated-values", "application/csv",
-                    "text/plain", "application/vnd.ms-excel"
-            });
-            startActivityForResult(picker, EVAL_CSV);
-        } catch (ActivityNotFoundException error) {
-            pickerProject = null;
-            status.setText("No file picker is available on this phone.");
-        }
-    }
-
-    private String resolveDisplayName(Uri uri, String fallback) {
-        try (Cursor cursor = getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                String name = cursor.getString(0);
-                if (name != null && !name.trim().isEmpty()) {
-                    return name.trim();
-                }
-            }
-        } catch (Exception ignored) {
-            // Fall back to default filename below.
-        }
-        return fallback;
-    }
-
-    private static String sampleCsvValue(CsvTable table, String column) {
-        int limit = Math.min(10, table.rows.size());
-        for (int i = 0; i < limit; i++) {
-            String cell = table.rows.get(i).cell(column).trim();
-            if (!cell.isEmpty()) {
-                return cell.length() > 24 ? cell.substring(0, 21) + "..." : cell;
-            }
-        }
-        return null;
-    }
-
-    private void runEvaluation(File bundledFile, Uri pickedUri, String sourceLabel) {
-        if (busy || session.state == TestState.RUNNING || project == null) return;
-        session.record = null;
-        session.overlayBitmap = null;
-        session.submitted = null;
-        session.state = TestState.RUNNING;
-        previousInputs.setVisibility(View.GONE);
-        resultActions.setVisibility(View.GONE);
-        if (detectionPreview != null) detectionPreview.setVisibility(View.GONE);
-        TestSession attempt = session;
-        Project selected = project;
-        hideKeyboard();
-        setBusy(true, "Loading test set");
-        if (resultBoxContainer != null) resultBoxContainer.removeAllViews();
-        if (timelineContainer != null) timelineContainer.removeAllViews();
-
-        executor.submit(() -> {
-            try {
-                CsvTable table;
-                if (bundledFile != null) {
-                    try (InputStream in = new FileInputStream(bundledFile)) {
-                        table = CsvTable.parse(in, CsvTable.DEFAULT_MAX_BYTES, CsvTable.DEFAULT_MAX_ROWS);
-                    }
-                } else {
-                    try (InputStream in = getContentResolver().openInputStream(pickedUri)) {
-                        table = CsvTable.parse(in, CsvTable.DEFAULT_MAX_BYTES, CsvTable.DEFAULT_MAX_ROWS);
-                    }
-                }
-
-                Map<String, String> inputColMap = new LinkedHashMap<>();
-                for (int i = 0; i < selected.tabularInputs.length(); i++) {
-                    JSONObject field = selected.tabularInputs.getJSONObject(i);
-                    String name = field.getString("name");
-                    String resolved = table.resolveHeader(name);
-                    if (resolved != null) {
-                        inputColMap.put(name, resolved);
-                    } else if (field.optBoolean("required", true) && !field.has("default")) {
-                        throw new IOException("Evaluation CSV is missing required column '" + name
-                                + "'. Found columns: " + TextUtils.join(", ", table.headers) + ".");
-                    }
-                }
-
-                List<JSONObject> evaluableOutputs = new ArrayList<>();
-                List<JSONObject> matchedOutputs = new ArrayList<>();
-                Map<String, String> outputColMap = new LinkedHashMap<>();
-                for (int i = 0; i < selected.outputs.length(); i++) {
-                    JSONObject out = selected.outputs.getJSONObject(i);
-                    String name = out.getString("name");
-                    String view = out.optString("view");
-                    if ("score".equals(view) || "label".equals(view)) {
-                        evaluableOutputs.add(out);
-                        String resolved = table.resolveHeader(name);
-                        if (resolved != null) {
-                            matchedOutputs.add(out);
-                            outputColMap.put(name, resolved);
-                        }
-                    }
-                }
-                if (evaluableOutputs.isEmpty()) {
-                    throw new IOException("Evaluation requires at least one 'score' or 'label' output.");
-                }
-
-                if (matchedOutputs.isEmpty()) {
-                    Set<String> matchedInputCols = new HashSet<>(inputColMap.values());
-                    List<String> extraCols = new ArrayList<>();
-                    for (String col : table.headers) {
-                        if (!matchedInputCols.contains(col)) {
-                            extraCols.add(col);
-                        }
-                    }
-                    List<String> candidates = EvalMetrics.rankTargetCandidates(
-                            extraCols.isEmpty() ? table.headers : extraCols);
-                    JSONObject primaryOut = evaluableOutputs.get(0);
-                    String primaryName = primaryOut.getString("name");
-                    String primaryLabel = primaryOut.optString("label", primaryName);
-
-                    runOnUiThread(() -> {
-                        attempt.state = TestState.EDITING;
-                        MainActivity view = attempt.activeView();
-                        if (view == null) return;
-                        view.setBusy(false, "Choose the target column in " + sourceLabel);
-
-                        LinearLayout box = view.column();
-                        box.setPadding(view.dp(20), view.dp(12), view.dp(20), view.dp(4));
-
-                        TextView subtitle = view.text(
-                                sourceLabel + " has no '" + primaryName + "' column. Choose the column with expected "
-                                        + primaryLabel + " values:",
-                                13, MUTED, false);
-                        subtitle.setPadding(0, 0, 0, view.dp(10));
-                        box.addView(subtitle);
-
-                        ScrollView scroll = new ScrollView(view);
-                        RadioGroup group = new RadioGroup(view);
-                        for (int i = 0; i < candidates.size(); i++) {
-                            String col = candidates.get(i);
-                            String sample = sampleCsvValue(table, col);
-                            RadioButton rb = new RadioButton(view);
-                            rb.setId(View.generateViewId());
-                            rb.setTag(col);
-                            rb.setText(sample != null ? col + "  (e.g. " + sample + ")" : col);
-                            rb.setTextColor(INK);
-                            rb.setTextSize(15);
-                            rb.setPadding(view.dp(6), view.dp(8), view.dp(4), view.dp(8));
-                            group.addView(rb);
-                            if (i == 0) {
-                                rb.setChecked(true);
-                            }
-                        }
-                        scroll.addView(group);
-                        box.addView(scroll);
-
-                        new AlertDialog.Builder(view)
-                                .setTitle("Select expected column")
-                                .setView(box)
-                                .setNegativeButton("Cancel", (dialog, which) -> view.status.setText("Evaluation canceled."))
-                                .setPositiveButton("Evaluate", (dialog, which) -> {
-                                    int checkedId = group.getCheckedRadioButtonId();
-                                    View checked = group.findViewById(checkedId);
-                                    String chosenCol = checked != null && checked.getTag() instanceof String
-                                            ? (String) checked.getTag()
-                                            : candidates.get(0);
-                                    List<JSONObject> chosenOuts = new ArrayList<>();
-                                    chosenOuts.add(primaryOut);
-                                    Map<String, String> chosenMap = new LinkedHashMap<>();
-                                    chosenMap.put(primaryName, chosenCol);
-                                    attempt.state = TestState.RUNNING;
-                                    view.setBusy(true, "Evaluating target '" + chosenCol + "'");
-                                    executor.submit(() -> executeEvaluationTable(
-                                            selected, table, sourceLabel, inputColMap, chosenOuts, chosenMap, attempt));
-                                })
-                                .setOnCancelListener(dialog -> view.status.setText("Evaluation canceled."))
-                                .show();
-                    });
-                    return;
-                }
-
-                executeEvaluationTable(selected, table, sourceLabel, inputColMap, matchedOutputs, outputColMap, attempt);
-            } catch (Exception | LinkageError error) {
-                String failure = error instanceof IOException && error.getMessage() != null
-                        ? error.getMessage()
-                        : runError("Reading CSV test set", error);
-                finishFailedEvaluation(selected, sourceLabel, failure, attempt);
-            }
-        });
-    }
-
-    private void finishFailedEvaluation(Project selected, String sourceLabel, String failure, TestSession attempt) {
-        RunStore.Trace trace = new RunStore.Trace(msg -> {});
-        trace.begin(runner.modelLoaded());
-        trace.accept("Preparing CSV test set");
-        trace.stop(failure);
-        try {
-            JSONObject evaluation = new JSONObject()
-                    .put("source", sourceLabel)
-                    .put("rows_total", 0)
-                    .put("rows_evaluated", 0)
-                    .put("rows_failed", 0)
-                    .put("errors", new JSONArray())
-                    .put("primary_output", "");
-            RunStore.Record record = trace.finishEvaluation(this, selected, evaluation, failure, runner);
-            String message = "Evaluation failed";
-            try {
-                runStore.save(record);
-            } catch (RuntimeException ignored) {
-                message += ". Could not save this evaluation to history.";
-            }
-            String outcome = message;
-            runOnUiThread(() -> {
-                attempt.record = record;
-                attempt.overlayBitmap = null;
-                attempt.outcome = outcome;
-                attempt.state = TestState.FAILED;
-                MainActivity view = attempt.activeView();
-                if (view != null) {
-                    view.setBusy(false, outcome);
-                    view.displayResult();
-                    view.revealResult();
-                }
-            });
-        } catch (Exception error) {
-            runOnUiThread(() -> {
-                attempt.state = TestState.EDITING;
-                MainActivity view = attempt.activeView();
-                if (view != null) view.setBusy(false, failure);
-            });
-        }
-    }
-
-    private void executeEvaluationTable(
-            Project selected,
-            CsvTable table,
-            String sourceLabel,
-            Map<String, String> inputColMap,
-            List<JSONObject> evalOutputs,
-            Map<String, String> outputColMap,
-            TestSession attempt) {
-        RunStore.Trace trace = new RunStore.Trace(message -> runOnUiThread(() -> {
-            MainActivity view = attempt.activeView();
-            if (view != null) view.status.setText(message);
-        }));
-        JSONObject evaluation = null;
-        String failure = null;
-        try {
-            trace.begin(runner.modelLoaded());
-            runner.ensureLoaded();
-            Map<String, String> scoreLinks = classifyScoreLinks(selected);
-            Map<String, EvalMetrics.RegressionAccumulator> regAccs = new LinkedHashMap<>();
-            Map<String, EvalMetrics.ClassificationAccumulator> clfAccs = new LinkedHashMap<>();
-            for (JSONObject out : evalOutputs) {
-                String name = out.getString("name");
-                if ("score".equals(out.optString("view"))) {
-                    regAccs.put(name, new EvalMetrics.RegressionAccumulator());
-                } else {
-                    clfAccs.put(name, new EvalMetrics.ClassificationAccumulator());
-                }
-            }
-
-            int totalRows = table.rows.size();
-            int stepNotify = totalRows <= 25 ? 1 : Math.max(1, totalRows / 50);
-            double[] rawDurations = new double[totalRows];
-            int evaluatedCount = 0;
-            int failedCount = 0;
-            JSONArray rowErrors = new JSONArray();
-
-            for (int idx = 0; idx < totalRows; idx++) {
-                if (idx % stepNotify == 0 || idx == totalRows - 1) {
-                    int displayIdx = idx + 1;
-                    runOnUiThread(() -> {
-                        MainActivity view = attempt.activeView();
-                        if (view != null) view.status.setText("Evaluating " + displayIdx + "/" + totalRows);
-                    });
-                }
-                CsvTable.Row row = table.rows.get(idx);
-                try {
-                    JSONObject rawInputs = buildCsvInputs(selected.tabularInputs, row, inputColMap);
-                    Map<String, Object> inputs = TabularInputs.validate(selected.tabularInputs, rawInputs);
-
-                    Map<String, Double> expectedScores = new HashMap<>();
-                    Map<String, String> expectedLabels = new HashMap<>();
-                    for (JSONObject out : evalOutputs) {
-                        String outName = out.getString("name");
-                        String csvCol = outputColMap.get(outName);
-                        String cellVal = row.cell(csvCol);
-                        if ("score".equals(out.optString("view"))) {
-                            String trimmed = cellVal.trim();
-                            if (trimmed.isEmpty()) {
-                                throw new IOException("Missing expected score for '" + outName + "'.");
-                            }
-                            double parsed = Double.parseDouble(trimmed);
-                            if (!Double.isFinite(parsed)) {
-                                throw new IOException("Expected value for '" + outName + "' must be finite.");
-                            }
-                            expectedScores.put(outName, parsed);
-                        } else {
-                            String trimmed = cellVal.trim();
-                            if (trimmed.isEmpty()) {
-                                throw new IOException("Missing expected label for '" + outName + "'.");
-                            }
-                            expectedLabels.put(outName, trimmed);
-                        }
-                    }
-
-                    long tStart = SystemClock.elapsedRealtimeNanos();
-                    JSONObject outJson = runner.result(inputs, msg -> {});
-                    double rowMs = (SystemClock.elapsedRealtimeNanos() - tStart) / 1e6;
-
-                    for (JSONObject out : evalOutputs) {
-                        String outName = out.getString("name");
-                        if ("score".equals(out.optString("view"))) {
-                            double pred = outJson.getDouble(outName);
-                            if (!Double.isFinite(pred)) {
-                                throw new IOException("Predicted value for '" + outName + "' is not finite.");
-                            }
-                            regAccs.get(outName).add(row.rowNumber, expectedScores.get(outName), pred);
-                        } else {
-                            String pred = outJson.getString(outName);
-                            Double conf = null;
-                            String scoresKey = scoreLinks.get(outName);
-                            if (scoresKey != null) {
-                                JSONArray scoresArr = outJson.optJSONArray(scoresKey);
-                                if (scoresArr != null && scoresArr.length() > 0) {
-                                    double best = Double.NEGATIVE_INFINITY;
-                                    for (int s = 0; s < scoresArr.length(); s++) {
-                                        best = Math.max(best, scoresArr.optDouble(s, Double.NEGATIVE_INFINITY));
-                                    }
-                                    if (Double.isFinite(best)) conf = best;
-                                }
-                            }
-                            clfAccs.get(outName).add(row.rowNumber, expectedLabels.get(outName), pred, conf);
-                        }
-                    }
-                    rawDurations[evaluatedCount++] = rowMs;
-                } catch (Exception | LinkageError rowErr) {
-                    failedCount++;
-                    if (rowErrors.length() < EvalMetrics.WORST_LIMIT) {
-                        String msg = rowErr.getMessage();
-                        if (msg == null || msg.trim().isEmpty()) {
-                            msg = rowErr.getClass().getSimpleName();
-                        }
-                        rowErrors.put(new JSONObject().put("row", row.rowNumber).put("message", msg));
-                    }
-                }
-            }
-
-            double[] durations = new double[evaluatedCount];
-            System.arraycopy(rawDurations, 0, durations, 0, evaluatedCount);
-            EvalMetrics.LatencySummary latency = EvalMetrics.LatencySummary.compute(durations);
-
-            JSONObject metricsJson = new JSONObject();
-            for (JSONObject out : evalOutputs) {
-                String outName = out.getString("name");
-                if (evaluatedCount == 0) continue;
-                if ("score".equals(out.optString("view"))) {
-                    metricsJson.put(outName, regressionToJson(regAccs.get(outName).finish()));
-                } else {
-                    metricsJson.put(outName, classificationToJson(clfAccs.get(outName).finish()));
-                }
-            }
-
-            evaluation = new JSONObject()
-                    .put("source", sourceLabel)
-                    .put("rows_total", totalRows)
-                    .put("rows_evaluated", evaluatedCount)
-                    .put("rows_failed", failedCount)
-                    .put("errors", rowErrors)
-                    .put("primary_output", evalOutputs.get(0).getString("name"))
-                    .put("latency", latencyToJson(latency))
-                    .put("metrics", metricsJson);
-            if (evaluatedCount == 0) {
-                failure = "No rows could be evaluated. Check column values in the CSV.";
-            }
-        } catch (Exception | LinkageError error) {
-            failure = error instanceof IOException && error.getMessage() != null
-                    ? error.getMessage()
-                    : runError(trace.stage(), error);
-        } finally {
-            trace.stop(failure);
-        }
-
-        try {
-            RunStore.Record record = trace.finishEvaluation(this, selected, evaluation, failure, runner);
-            String message = failure == null ? "Evaluation complete" : "Evaluation failed";
-            try {
-                runStore.save(record);
-            } catch (RuntimeException error) {
-                message += ". Could not save this evaluation to history.";
-            }
-            String outcome = message;
-            runOnUiThread(() -> {
-                attempt.record = record;
-                attempt.overlayBitmap = null;
-                attempt.outcome = outcome;
-                attempt.state = "success".equals(record.json.optString("status")) ? TestState.RESULT : TestState.FAILED;
-                MainActivity view = attempt.activeView();
-                if (view != null) {
-                    view.setBusy(false, outcome);
-                    view.displayResult();
-                    view.revealResult();
-                }
-            });
-        } catch (Exception error) {
-            runOnUiThread(() -> {
-                attempt.state = TestState.EDITING;
-                MainActivity view = attempt.activeView();
-                if (view != null) view.setBusy(false, "Could not prepare evaluation result.");
-            });
-        }
-    }
-
-    private static JSONObject buildCsvInputs(JSONArray fields, CsvTable.Row row, Map<String, String> inputColMap)
-            throws JSONException, IOException {
-        JSONObject raw = new JSONObject();
-        for (int i = 0; i < fields.length(); i++) {
-            JSONObject field = fields.getJSONObject(i);
-            String name = field.getString("name");
-            String kind = field.getString("type");
-            String csvCol = inputColMap.get(name);
-            if (csvCol == null) {
-                if (field.has("default")) {
-                    raw.put(name, field.get("default"));
-                }
-                continue;
-            }
-            String cell = row.cell(csvCol);
-            boolean blank = "text".equals(kind) ? cell.isEmpty() : cell.trim().isEmpty();
-            if (blank) {
-                if (field.has("default")) {
-                    raw.put(name, field.get("default"));
-                } else if (!field.optBoolean("required", true)) {
-                    raw.put(name, JSONObject.NULL);
-                } else if ("text".equals(kind)) {
-                    raw.put(name, cell);
-                } else {
-                    throw new IOException("Missing required value for '" + name + "'.");
-                }
-                continue;
-            }
-            if ("toggle".equals(kind)) {
-                raw.put(name, EvalMetrics.parseBool(cell));
-            } else if ("integer".equals(kind)) {
-                raw.put(name, EvalMetrics.parseIntegralInt(cell));
-            } else if ("number".equals(kind)) {
-                raw.put(name, Double.parseDouble(cell.trim()));
-            } else if ("choice".equals(kind)) {
-                JSONArray choices = field.optJSONArray("choices");
-                raw.put(name, TabularInputs.containsSafe(choices, cell) ? cell : cell.trim());
-            } else {
-                raw.put(name, cell);
-            }
-        }
-        return raw;
-    }
-
-    private static Map<String, String> classifyScoreLinks(Project selected) {
-        Map<String, String> links = new HashMap<>();
-        for (int i = 0; i < selected.steps.length(); i++) {
-            JSONObject step = selected.steps.optJSONObject(i);
-            if (step != null && "classify".equals(step.optString("kind"))) {
-                JSONArray outputs = step.optJSONArray("outputs");
-                if (outputs != null && outputs.length() == 2) {
-                    links.put(outputs.optString(0), outputs.optString(1));
-                }
-            }
-        }
-        return links;
-    }
-
-    private static JSONObject latencyToJson(EvalMetrics.LatencySummary latency) throws JSONException {
+    static JSONObject latencyToJson(EvalMetrics.LatencySummary latency) throws JSONException {
         return new JSONObject()
                 .put("min_ms", latency.minMs)
                 .put("median_ms", latency.medianMs)
@@ -1325,7 +861,7 @@ public final class MainActivity extends Activity {
                 .put("throughput_rps", latency.throughputRps);
     }
 
-    private static JSONObject regressionToJson(EvalMetrics.RegressionSummary r) throws JSONException {
+    static JSONObject regressionToJson(EvalMetrics.RegressionSummary r) throws JSONException {
         JSONArray worst = new JSONArray();
         for (EvalMetrics.RegressionMiss m : r.worst) {
             worst.put(new JSONObject()
@@ -1346,7 +882,7 @@ public final class MainActivity extends Activity {
                 .put("worst", worst);
     }
 
-    private static JSONObject classificationToJson(EvalMetrics.ClassificationSummary c) throws JSONException {
+    static JSONObject classificationToJson(EvalMetrics.ClassificationSummary c) throws JSONException {
         JSONObject perClass = new JSONObject();
         for (Map.Entry<String, EvalMetrics.ClassStats> entry : c.perClass.entrySet()) {
             EvalMetrics.ClassStats cs = entry.getValue();
@@ -1685,7 +1221,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void revealResult() {
+    void revealResult() {
         View latest = resultBoxContainer;
         if (latest == null) return;
         latest.post(() -> {
@@ -1696,7 +1232,7 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private static String runError(String stage, Throwable error) {
+    static String runError(String stage, Throwable error) {
         switch (stage) {
             case "Validating input fields":
                 return error instanceof IOException ? error.getMessage() : "Check the required input fields.";
@@ -1717,60 +1253,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void showProjects() {
-        LinearLayout page = secondaryPage(PROJECTS, "Projects", this::render);
-        if (store == null) {
-            connectControls(page);
-            return;
-        }
-        setBusy(true, "Opening project list");
-        executor.submit(() -> {
-            try {
-                List<ProjectStore.Entry> saved = store.projects();
-                update(() -> {
-                    setBusy(false, "");
-                    if (saved.isEmpty()) {
-                        LinearLayout empty = card(page);
-                        empty.addView(text("No projects saved on this phone.", 16, MUTED, false));
-                    } else {
-                        for (ProjectStore.Entry candidate : saved) {
-                            String id = candidate.id;
-                            boolean active = project != null && project.id.equals(id);
-                            LinearLayout item = column();
-                            item.setBackground(AppTheme.bordered(this,
-                                    active ? AppTheme.COBALT_SOFT : AppTheme.CARD,
-                                    active ? AppTheme.COBALT : AppTheme.BORDER, 1, 14));
-                            item.setPadding(dp(16), dp(14), dp(16), dp(14));
-                            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-                            lp.setMargins(0, dp(8), 0, 0);
-
-                            LinearLayout row = new LinearLayout(this);
-                            row.setOrientation(LinearLayout.HORIZONTAL);
-                            row.setGravity(Gravity.CENTER_VERTICAL);
-                            TextView nameView = text(candidate.name, 16, active ? AppTheme.COBALT : INK, true);
-                            nameView.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-                            row.addView(nameView);
-                            if (active) {
-                                row.addView(AppTheme.pill(this, "ACTIVE", AppTheme.COBALT, 0xFFFFFFFF));
-                            }
-                            item.addView(row);
-                            item.setOnClickListener(v -> selectProject(id));
-                            page.addView(item, lp);
-                        }
-                    }
-                    if (project != null) destructiveButton(page, "Delete current project", this::confirmDeleteProject);
-                    connectControls(page);
-                });
-            } catch (Exception error) {
-                update(() -> {
-                    setBusy(false, "The saved projects could not be listed.");
-                    connectControls(page);
-                });
-            }
-        });
-    }
-
-    private void selectProject(String id) {
+    void selectProjectFromLibrary(String id) {
         if (project != null && project.id.equals(id)) {
             render();
             return;
@@ -1787,139 +1270,40 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void confirmDeleteProject() {
-        Project selected = project;
-        new AlertDialog.Builder(this).setTitle("Delete " + selected.name + "?")
-                .setMessage("This removes the installed project from this phone. You can manage its saved runs in Run history.")
-                .setNegativeButton("Cancel", null).setPositiveButton("Delete", (dialog, which) -> {
-                    setBusy(true, "Deleting project");
-                    executor.submit(() -> {
-                        try {
-                            Project next = store.delete(selected.id);
-                            changeRunner(next);
-                            update(() -> showProject(next, "Project deleted."));
-                        } catch (Exception error) {
-                            update(() -> setBusy(false, "Could not delete that project."));
-                        }
-                    });
-                }).show();
-    }
-
-    private void showHistory() {
-        showHistory(0);
-    }
-
-    private void showHistory(int offset) {
-        showHistory(offset, "");
-    }
-
-    private void showHistory(int offset, String notice) {
-        historyOffset = offset;
-        LinearLayout page = secondaryPage(HISTORY, "Run history", this::render);
-        setBusy(true, "Loading run history");
+    void deleteProjectFromLibrary(String id) {
+        setBusy(true, "Deleting project");
         executor.submit(() -> {
             try {
-                List<RunStore.Summary> records = runStore.recent(offset);
+                Project next = store.delete(id);
+                changeRunner(next);
+                update(() -> showProject(next, "Project deleted."));
+            } catch (Exception error) {
+                update(() -> setBusy(false, "Could not delete that project."));
+            }
+        });
+    }
+
+    void deleteRunFromLibrary(String id) {
+        setBusy(true, "Deleting run");
+        executor.submit(() -> {
+            try {
+                runStore.delete(id);
                 update(() -> {
-                    if (offset > 0 && records.isEmpty()) {
-                        showHistory(offset - RunStore.PAGE_SIZE, notice);
-                        return;
+                    busy = false;
+                    if (session.record != null && id.equals(session.record.id())) {
+                        session.record = null;
+                        session.submitted = null;
+                        session.state = TestState.EDITING;
                     }
-                    renderHistoryPage(page, offset, records);
-                    status.setText(notice);
+                    LibraryScreens.showHistory(this, runStore, historyOffset, "Run deleted.");
                 });
             } catch (Exception error) {
-                update(() -> setBusy(false, "The run history could not be opened."));
+                update(() -> setBusy(false, "Could not delete that run."));
             }
         });
     }
 
-    private void renderHistoryPage(LinearLayout page, int offset, List<RunStore.Summary> records) {
-        setBusy(false, "");
-        if (records.isEmpty()) page.addView(text("No runs saved on this phone.", 16, MUTED, false));
-        if (offset > 0) button(page, "Newer runs", false, () -> showHistory(offset - RunStore.PAGE_SIZE));
-        DateFormat dateFormat = DateFormat.getDateTimeInstance();
-        for (int i = 0; i < Math.min(records.size(), RunStore.PAGE_SIZE); i++) {
-            RunStore.Summary record = records.get(i);
-            LinearLayout entry = card(page);
-            TextView captionView = text(record.caption, 16, INK, true);
-            entry.addView(captionView);
-            TextView dateView = AppTheme.mono(this, dateFormat.format(new Date(record.started)), 12, MUTED, false);
-            dateView.setPadding(0, dp(4), 0, 0);
-            entry.addView(dateView);
-            entry.setOnClickListener(v -> openRun(record.id));
-        }
-        if (records.size() > RunStore.PAGE_SIZE) button(page, "Older runs", false, () -> showHistory(offset + RunStore.PAGE_SIZE));
-    }
-
-    private void openRun(String id) {
-        setBusy(true, "Opening run");
-        executor.submit(() -> {
-            try {
-                RunStore.Record record = runStore.find(id);
-                update(() -> {
-                    setBusy(false, "");
-                    if (record != null) showRun(record);
-                    else showHistory();
-                });
-            } catch (Exception error) {
-                update(() -> setBusy(false, "The saved run could not be opened."));
-            }
-        });
-    }
-
-    private void showRun(RunStore.Record record) {
-        LinearLayout page = secondaryPage(RUN_DETAIL, "Run details", () -> showHistory(historyOffset));
-        LinearLayout metaCard = card(page);
-        metaCard.addView(text(record.projectLine(), 19, INK, true));
-        TextView dateView = AppTheme.mono(this, record.date(), 12, MUTED, false);
-        dateView.setPadding(0, dp(4), 0, 0);
-        metaCard.addView(dateView);
-
-        String deviceLine = record.deviceLine();
-        if (!deviceLine.isEmpty()) {
-            TextView devView = text(deviceLine, 13, MUTED, false);
-            devView.setPadding(0, dp(4), 0, 0);
-            metaCard.addView(devView);
-        }
-
-        JSONObject identity = record.json.optJSONObject("project");
-        String fingerprint = identity == null ? "" : identity.optString("content_sha256");
-        if (!fingerprint.isEmpty()) {
-            String shortSha = fingerprint.length() > 12
-                    ? fingerprint.substring(0, 6) + "\u2026" + fingerprint.substring(fingerprint.length() - 4)
-                    : fingerprint;
-            TextView shaChip = AppTheme.mono(this, "Bundle SHA-256  " + shortSha + " \u00b7 Copy",
-                    11, AppTheme.MUTED, false);
-            shaChip.setSingleLine(true);
-            shaChip.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-            shaChip.setBackground(AppTheme.bordered(this, AppTheme.SURFACE, AppTheme.BORDER, 1, 8));
-            shaChip.setPadding(dp(10), dp(6), dp(10), dp(6));
-            LinearLayout.LayoutParams shaLp = new LinearLayout.LayoutParams(-1, -2);
-            shaLp.setMargins(0, dp(8), 0, 0);
-            shaChip.setOnClickListener(v -> {
-                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                if (cm != null) {
-                    cm.setPrimaryClip(ClipData.newPlainText("Bundle SHA-256", fingerprint));
-                    Toast.makeText(this, "Copied Bundle SHA-256", Toast.LENGTH_SHORT).show();
-                }
-            });
-            metaCard.addView(shaChip, shaLp);
-        }
-
-        LinearLayout boxes = column();
-        ResultViewBuilder.renderResultAndPerformance(this, boxes, record);
-        page.addView(boxes);
-
-        button(page, "Save result as JSON", true, () -> chooseExportLocation(record));
-        destructiveButton(page, "Delete run", () -> confirmDeleteRun(record));
-
-        LinearLayout timeline = column();
-        ResultViewBuilder.renderTimelineBox(this, timeline, record, true);
-        page.addView(timeline);
-    }
-
-    private LinearLayout secondaryPage(int destination, String title, Runnable back) {
+    LinearLayout secondaryPage(int destination, String title, Runnable back) {
         LinearLayout page = page(destination);
         LinearLayout topRow = new LinearLayout(this);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1933,7 +1317,7 @@ public final class MainActivity extends Activity {
         return page;
     }
 
-    private void chooseExportLocation(RunStore.Record record) {
+    void chooseExportLocation(RunStore.Record record) {
         if (busy || record == null) {
             return;
         }
@@ -1991,37 +1375,17 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void confirmDeleteRun(RunStore.Record record) {
-        new AlertDialog.Builder(this).setTitle("Delete this run?")
-                .setMessage("This removes the result and its log from this phone.")
-                .setNegativeButton("Cancel", null).setPositiveButton("Delete", (dialog, which) -> {
-                    setBusy(true, "Deleting run");
-                    executor.submit(() -> {
-                        try {
-                            runStore.delete(record.id());
-                            update(() -> {
-                                busy = false;
-                                if (session.record != null && record.id().equals(session.record.id())) {
-                                    session.record = null;
-                                    session.submitted = null;
-                                    session.state = TestState.EDITING;
-                                }
-                                showHistory(historyOffset, "Run deleted.");
-                            });
-                        } catch (Exception error) {
-                            update(() -> setBusy(false, "Could not delete that run."));
-                        }
-                    });
-                }).show();
-    }
-
     @Override
     public void onBackPressed() {
+        if (evaluationController.isRunning()) {
+            evaluationController.cancelActive(this);
+            return;
+        }
         if (busy) {
             return;
         }
         if (screen == RUN_DETAIL) {
-            showHistory(historyOffset);
+            LibraryScreens.showHistory(this, runStore, historyOffset, "");
         } else if (screen != HOME) {
             render();
         } else if (session.state == TestState.RESULT || session.state == TestState.FAILED) {
@@ -2031,7 +1395,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void update(Runnable action) {
+    void update(Runnable action) {
         runOnUiThread(() -> {
             if (!isFinishing() && !isDestroyed()) {
                 action.run();
@@ -2039,7 +1403,7 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void setBusy(boolean running, String message) {
+    void setBusy(boolean running, String message) {
         busy = running;
         if (form != null) form.setEnabled(!running);
         if (busySpinner != null) busySpinner.setVisibility(running ? View.VISIBLE : View.GONE);
@@ -2050,13 +1414,13 @@ public final class MainActivity extends Activity {
         status.setText(message);
     }
 
-    private LinearLayout column() {
+    LinearLayout column() {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         return column;
     }
 
-    private LinearLayout card(LinearLayout parent) {
+    LinearLayout card(LinearLayout parent) {
         LinearLayout card = column();
         card.setBackground(AppTheme.bordered(this, AppTheme.CARD, AppTheme.BORDER, 1, 16));
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
@@ -2066,7 +1430,7 @@ public final class MainActivity extends Activity {
         return card;
     }
 
-    private TextView text(String value, int size, int color, boolean bold) {
+    TextView text(String value, int size, int color, boolean bold) {
         return AppTheme.text(this, value, size, color, bold);
     }
 
@@ -2095,12 +1459,12 @@ public final class MainActivity extends Activity {
         actions.add(button);
     }
 
-    private void button(LinearLayout layout, String label, boolean primary, Runnable action) {
+    void button(LinearLayout layout, String label, boolean primary, Runnable action) {
         styledButton(layout, label, primary ? 0xFFFFFFFF : ACCENT,
                 primary ? ACCENT : AppTheme.COBALT_SOFT, action);
     }
 
-    private void destructiveButton(LinearLayout layout, String label, Runnable action) {
+    void destructiveButton(LinearLayout layout, String label, Runnable action) {
         styledButton(layout, label, AppTheme.DANGER, AppTheme.DANGER_SOFT, action);
     }
 
@@ -2128,7 +1492,7 @@ public final class MainActivity extends Activity {
         return AppTheme.rounded(this, color, radius);
     }
 
-    private int dp(int value) {
+    int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 }
