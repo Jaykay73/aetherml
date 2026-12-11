@@ -29,7 +29,7 @@ from torch import nn
 from aether import (
     AffineValues, AppSpec, AudioPreprocess, Classify, DetectBoxes, Example, ExtractScalar, ImagePreprocess, Input,
     LiteRTModel, MathTransform, OneHotEncode, OnnxModel, Output, Pipeline,
-    PipelineError, SpecError, TabularFeatures, TextTokenize, read_manifest,
+    PipelineError, SpecError, TabularFeatures, TextTokenize, __version__, compare_reports, read_manifest,
 )
 from aether.android_profile import parse_manifest
 from aether.cli import _load_spec, main
@@ -919,3 +919,143 @@ class NativeModelAndPackagingTests(unittest.TestCase):
                     root=root,
                     eval_set="reg_test.csv",
                 )
+
+    def test_eval_bundle_media_zip_multiline_nan_version_and_diff(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. Version exposure and CLI --version
+            self.assertTrue(__version__)
+            ver_out = StringIO()
+            with redirect_stdout(ver_out), self.assertRaises(SystemExit) as sys_exit:
+                main(["--version"])
+            self.assertEqual(sys_exit.exception.code, 0)
+            self.assertIn(__version__, ver_out.getvalue())
+
+            # 2. Multiline quoted CSV cell + per-row NaN resilience
+            class NaNOnNegative(nn.Module):
+                def forward(self, x):
+                    neg = (x[:, 0:1] < 0).to(torch.float32)
+                    nan_val = torch.log(torch.clamp(1.0 - neg * 2.0, min=-1.0))
+                    return torch.where(neg > 0.5, nan_val, x[:, 0:1] * 2.0 + 1.0)
+
+            nan_onnx = root / "nan_reg.onnx"
+            torch.onnx.export(
+                NaNOnNegative().eval(),
+                torch.zeros(1, 1),
+                str(nan_onnx),
+                input_names=["features"],
+                output_names=["pred"],
+                opset_version=17,
+                dynamo=False,
+            )
+            ml_csv = root / "multiline.csv"
+            ml_csv.write_text(
+                'x,note,y\n'
+                '2.0,"line one\nline two",5.0\n'
+                '-1.0,"produces\nNaN",0.0\n'
+                '3.0,"clean row",7.0\n',
+                encoding="utf-8",
+            )
+            ml_app = AppSpec(
+                TabularFeatures(("x",)),
+                OnnxModel("nan_reg.onnx", inputs={"features": "features"}, outputs={"pred": "raw"}),
+                ExtractScalar("raw", "y"),
+                name="Multiline Eval", project_id="ml-eval", version="1", root=root,
+                inputs=[Input("x", "float"), Input("note", "str", required=False)],
+                outputs=[Output("y", "score")],
+                eval_set="multiline.csv",
+            )
+            ml_report = ml_app.evaluate()
+            self.assertEqual(ml_report["rows_total"], 3)
+            self.assertEqual(ml_report["rows_evaluated"], 2)
+            self.assertEqual(ml_report["rows_failed"], 1)
+            self.assertEqual(ml_report["errors"][0]["row"], 2)
+            self.assertAlmostEqual(ml_report["metrics"]["y"]["mae"], 0.0, places=5)
+
+            # 3. `aether eval` directly on a packaged .aether bundle
+            bundle_path = ml_app.package(root / "ml_eval.aether")
+            bundle_out = StringIO()
+            with redirect_stdout(bundle_out):
+                self.assertEqual(main(["eval", str(bundle_path), "--json"]), 0)
+            bundle_rep = json.loads(bundle_out.getvalue())
+            self.assertEqual(bundle_rep["rows_evaluated"], 2)
+            self.assertAlmostEqual(bundle_rep["metrics"]["y"]["mae"], 0.0, places=5)
+
+            # 4. Media ZIP evaluation (manifest.csv + PNG images)
+            class ImgColorNet(nn.Module):
+                def __init__(self):
+                    super().__init__()
+                    self.head = nn.Linear(3, 2)
+                    with torch.no_grad():
+                        self.head.weight.copy_(torch.tensor([[3.0, -2.0, -2.0], [-2.0, 3.0, -2.0]]))
+                        self.head.bias.zero_()
+
+                def forward(self, x):
+                    return self.head(x.mean(dim=(2, 3)))
+
+            img_onnx = root / "tiny_img.onnx"
+            torch.onnx.export(
+                ImgColorNet().eval(),
+                torch.zeros(1, 3, 8, 8),
+                str(img_onnx),
+                input_names=["image"],
+                output_names=["logits"],
+                opset_version=17,
+                dynamo=False,
+            )
+            img_spec = AppSpec(
+                ImagePreprocess("image", "pixels", size=(8, 8), layout="NCHW", scale=1 / 255.0),
+                OnnxModel("tiny_img.onnx", inputs="pixels", outputs="logits"),
+                Classify("logits", ("red", "green"), scores_output="scores", softmax=True),
+                name="Image Eval", project_id="img-eval", version="1", root=root,
+                inputs=[Input("image", "image")],
+                outputs=[Output.label("prediction"), Output("scores", "scores")],
+            )
+            red_png = root / "r.png"
+            green_png = root / "g.png"
+            Image.new("RGB", (8, 8), (220, 20, 20)).save(red_png)
+            Image.new("RGB", (8, 8), (20, 220, 20)).save(green_png)
+            zip_path = root / "img_test.zip"
+            with ZipFile(zip_path, "w", compression=ZIP_DEFLATED) as zf:
+                zf.writestr("manifest.csv", "image,prediction\nr.png,red\ng.png,green\n")
+                zf.write(red_png, "r.png")
+                zf.write(green_png, "g.png")
+            img_report = img_spec.evaluate(zip_path)
+            self.assertEqual(img_report["rows_evaluated"], 2)
+            self.assertEqual(img_report["rows_failed"], 0)
+            self.assertAlmostEqual(img_report["metrics"]["prediction"]["accuracy"], 1.0, places=6)
+
+            # 5. Desktop-vs-Phone comparison via compare_reports and `aether diff`
+            phone_export = {
+                "schema_version": 2,
+                "run_id": "12345678-1234-1234-1234-1234567890ab",
+                "project": {"id": "ml-eval", "name": "Multiline Eval", "version": "1", "content_sha256": "abc"},
+                "device": {"model": "TECNO KM4k", "chip": "MediaTek MT6769", "app_version": "0.8.5"},
+                "memory": {"rss_after_mb": 140, "rss_peak_mb": 148, "rss_delta_mb": 20},
+                "evaluation": {
+                    "source": "multiline.csv",
+                    "rows_total": 3,
+                    "rows_evaluated": 2,
+                    "rows_failed": 1,
+                    "latency": {"median_ms": 1.2, "p95_ms": 2.4, "min_ms": 0.9, "max_ms": 3.0, "mean_ms": 1.3, "total_ms": 2.6, "throughput_rps": 833.3},
+                    "metrics": {
+                        "y": {
+                            "task": "regression", "count": 2, "mae": 0.05, "rmse": 0.06, "r2": 0.99, "max_error": 0.08, "mean_bias": 0.02, "worst": [],
+                        }
+                    },
+                },
+            }
+            diff_res = compare_reports(ml_report, phone_export, baseline_label="Laptop", candidate_label="Phone")
+            self.assertEqual(diff_res["kind"], "evaluation")
+            self.assertAlmostEqual(diff_res["metrics"]["y"]["delta"]["mae"], 0.05, places=6)
+
+            desk_json = root / "desktop_eval.json"
+            phone_json = root / "phone_eval.json"
+            desk_json.write_text(json.dumps(ml_report), encoding="utf-8")
+            phone_json.write_text(json.dumps(phone_export), encoding="utf-8")
+            diff_out = StringIO()
+            with redirect_stdout(diff_out):
+                self.assertEqual(main(["diff", str(desk_json), str(phone_json), "--json"]), 0)
+            parsed_diff = json.loads(diff_out.getvalue())
+            self.assertEqual(parsed_diff["candidate"]["device"]["model"], "TECNO KM4k")
+            self.assertAlmostEqual(parsed_diff["metrics"]["y"]["delta"]["mae"], 0.05, places=6)

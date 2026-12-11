@@ -168,7 +168,7 @@ def render_terminal_qr(payload, encoding=None):
     try:
         import qrcode
     except ImportError as error:
-        raise PipelineError("Install the Aether preview extras with pip install -e .[preview].") from error
+        raise PipelineError("Missing QR/TLS dependencies. Reinstall with: pip install aether-mobile") from error
     qr = qrcode.QRCode(border=2)
     qr.add_data(payload)
     qr.make(fit=True)
@@ -212,7 +212,7 @@ def serve(
         import qrcode
         import cryptography  # noqa: F401
     except ImportError as error:
-        raise PipelineError("Install the Aether preview extras with pip install -e .[preview].") from error
+        raise PipelineError("Missing QR/TLS dependencies. Reinstall with: pip install aether-mobile") from error
     if not 0 <= port <= 65535 or not 1 <= seconds <= 1800:
         raise PipelineError("Choose a valid port and a preview duration up to 1,800 seconds.")
     if install_url:

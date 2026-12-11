@@ -3,14 +3,19 @@
 from collections.abc import Mapping
 import csv
 from dataclasses import dataclass
+import io
 import math
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 from time import perf_counter_ns
+import zipfile
 
-from .schema import MISSING, SpecError, check_json, finite_number, local_file
+from .schema import Input, MISSING, Output, SpecError, check_json, finite_number, local_file
 
 EVAL_CSV_LIMIT = 16 * 1024 * 1024
+EVAL_ZIP_LIMIT = 64 * 1024 * 1024
+EVAL_ZIP_MAX_FILES = 5_000
 EVAL_MAX_ROWS = 50_000
 EVAL_WORST_LIMIT = 5
 
@@ -56,7 +61,7 @@ def parse_csv_int(text, name):
     return int(value)
 
 
-def coerce_input_cell(control, raw_text):
+def coerce_input_cell(control, raw_text, *, media_root=None):
     """Coerce a raw CSV string cell to the Input control's Python type and validate bounds."""
     text = "" if raw_text is None else str(raw_text)
     if text == "" or (control.kind != "text" and text.strip() == ""):
@@ -68,6 +73,11 @@ def coerce_input_cell(control, raw_text):
             raise SpecError(f"Missing required text value for '{control.name}'.")
         raise SpecError(f"Missing required value for '{control.name}'.")
 
+    if control.kind in ("image", "audio"):
+        if media_root is None:
+            raise SpecError(f"Supply a dataset folder or ZIP with media files for '{control.name}'.")
+        purpose = "Image file" if control.kind == "image" else "Audio file"
+        return local_file(media_root, text.strip(), purpose)
     if control.kind == "integer":
         value = parse_csv_int(text, control.name)
     elif control.kind == "number":
@@ -130,9 +140,11 @@ def _resolve_header(headers, name):
     return None
 
 
-def load_tabular_csv(path, inputs, outputs, *, targets=None, max_bytes=EVAL_CSV_LIMIT, max_rows=EVAL_MAX_ROWS):
-    """Load and validate header/columns from a tabular evaluation CSV."""
-    if any(control.kind in ("image", "audio") for control in inputs):
+def load_tabular_csv(
+    path, inputs, outputs, *, targets=None, max_bytes=EVAL_CSV_LIMIT, max_rows=EVAL_MAX_ROWS, allow_media=False,
+):
+    """Load and validate header/columns from an evaluation CSV."""
+    if not allow_media and any(control.kind in ("image", "audio") for control in inputs):
         raise SpecError("Tabular CSV evaluation supports tabular app specs (no image or audio inputs).")
 
     csv_path = Path(path)
@@ -147,7 +159,7 @@ def load_tabular_csv(path, inputs, outputs, *, targets=None, max_bytes=EVAL_CSV_
     except UnicodeDecodeError as error:
         raise SpecError("Evaluation CSV must be valid UTF-8 text.") from error
 
-    reader = csv.reader(raw_text.splitlines())
+    reader = csv.reader(io.StringIO(raw_text, newline=""))
     headers = None
     rows = []
     data_row_num = 0
@@ -412,74 +424,361 @@ def _classify_score_links(spec):
     return links
 
 
-def evaluate_spec(spec, data=None, *, targets=None):
-    """Run a tabular AppSpec across a CSV test set and compute evaluation + latency metrics."""
-    if data is None:
-        if getattr(spec, "eval_set", None) is None:
-            raise SpecError("Supply a CSV path or set eval_set on AppSpec.")
-        csv_path = local_file(spec.root, spec.eval_set, "Evaluation CSV")
-        source_name = spec.eval_set
-    else:
-        csv_path = Path(data)
-        source_name = csv_path.name
+def _is_zip_symlink(info):
+    mode = (info.external_attr >> 16) & 0o170000
+    return mode == 0o120000
 
-    rows, eval_outputs, input_col_map, output_col_map = load_tabular_csv(
-        csv_path, spec.inputs, spec.outputs, targets=targets,
+
+def _find_manifest_csv(root_dir):
+    root = Path(root_dir)
+    csvs = [p for p in root.iterdir() if p.is_file() and p.suffix.lower() == ".csv"]
+    for candidate in csvs:
+        if candidate.name.lower() == "manifest.csv":
+            return candidate
+    if len(csvs) == 1:
+        return csvs[0]
+    if not csvs:
+        raise SpecError("Evaluation dataset folder or ZIP must contain manifest.csv (or a single root .csv).")
+    raise SpecError("Multiple CSV files found in evaluation folder/ZIP; name the evaluation table manifest.csv.")
+
+
+def _extract_eval_zip(zip_path, dest_dir):
+    root = Path(dest_dir).resolve()
+    total = 0
+    count = 0
+    try:
+        with zipfile.ZipFile(zip_path, "r") as archive:
+            for info in archive.infolist():
+                count += 1
+                if count > EVAL_ZIP_MAX_FILES:
+                    raise SpecError(f"Evaluation ZIP exceeds {EVAL_ZIP_MAX_FILES} entries.")
+                if _is_zip_symlink(info):
+                    raise SpecError(f"Evaluation ZIP cannot contain symlinks ({info.filename}).")
+                name = info.filename.replace("\\", "/")
+                if not name or name.startswith("/") or ":" in name:
+                    raise SpecError(f"Unsafe path '{info.filename}' in evaluation ZIP.")
+                parts = [p for p in name.split("/") if p]
+                if any(p in (".", "..") for p in parts):
+                    raise SpecError(f"Unsafe traversal path '{info.filename}' in evaluation ZIP.")
+                target = (root / Path(*parts)).resolve() if parts else root
+                if not target.is_relative_to(root):
+                    raise SpecError(f"Unsafe path '{info.filename}' in evaluation ZIP.")
+                if info.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(info, "r") as src, target.open("wb") as dst:
+                    while chunk := src.read(65536):
+                        total += len(chunk)
+                        if total > EVAL_ZIP_LIMIT:
+                            raise SpecError(f"Evaluation ZIP exceeds the {EVAL_ZIP_LIMIT // (1024 * 1024)} MB limit.")
+                        dst.write(chunk)
+    except zipfile.BadZipFile as error:
+        raise SpecError(f"Could not read evaluation ZIP '{zip_path}': {error}") from error
+    return _find_manifest_csv(root)
+
+
+def _reconstruct_input(field):
+    default = field.get("default", MISSING)
+    return Input(
+        field["name"],
+        kind=field["type"],
+        label=field.get("label"),
+        default=default,
+        required=field.get("required", True),
+        minimum=field.get("minimum"),
+        maximum=field.get("maximum"),
+        choices=tuple(field.get("choices", ())),
+        formats=tuple(field["formats"]) if "formats" in field else None,
+        orientation=field.get("orientation", "preserve"),
+        unit=field.get("unit"),
+        description=field.get("description"),
     )
-    score_links = _classify_score_links(spec)
 
-    samples_by_output = {out.name: [] for out in eval_outputs}
-    durations_ms = []
-    errors = []
-    rows_failed = 0
 
-    for row in rows:
-        try:
-            row_inputs = {}
-            for control in spec.inputs:
-                csv_col = input_col_map.get(control.name)
-                if csv_col is not None:
-                    row_inputs[control.name] = coerce_input_cell(control, row.cells[csv_col])
-                elif control.default is not MISSING:
-                    row_inputs[control.name] = control.default
-                elif not control.required:
-                    row_inputs[control.name] = None
-            expected_by_output = {
-                out.name: _coerce_expected_cell(out, row.cells[output_col_map[out.name]])
-                for out in eval_outputs
-            }
-        except SpecError as error:
-            rows_failed += 1
-            if len(errors) < EVAL_WORST_LIMIT:
-                errors.append({"row": row.row_number, "message": str(error)})
-            continue
+def _reconstruct_output(field):
+    return Output(
+        field["name"],
+        view=field.get("view", "json"),
+        label=field.get("label"),
+        unit=field.get("unit"),
+        description=field.get("description"),
+    )
 
-        start_ns = perf_counter_ns()
-        try:
-            run_result = spec.run(row_inputs)
-        except Exception as error:
-            rows_failed += 1
-            if len(errors) < EVAL_WORST_LIMIT:
-                errors.append({"row": row.row_number, "message": str(error)})
-            continue
-        elapsed_ms = (perf_counter_ns() - start_ns) / 1e6
-        durations_ms.append(elapsed_ms)
 
-        outputs_map = run_result["outputs"]
-        for out in eval_outputs:
-            predicted = outputs_map[out.name]
-            if out.view == "score":
-                if not finite_number(predicted):
-                    raise SpecError(f"Output '{out.name}' produced a non-finite score on row {row.row_number}.")
-                samples_by_output[out.name].append((row.row_number, expected_by_output[out.name], float(predicted)))
+def _reconstruct_step(step):
+    from .models import LiteRTModel, OnnxModel
+    from .native_ops import (
+        AffineValues, AudioPreprocess, Classify, DetectBoxes, ExtractScalar, ImagePreprocess,
+        MathTransform, OneHotEncode, TabularFeatures, TextTokenize,
+    )
+
+    kind = step["kind"]
+    name = step["name"]
+    label = step.get("display_name")
+    if kind in ("onnx", "litert"):
+        model_rel = step["model"].removeprefix("assets/")
+        in_map = {
+            spec["name"]: step["inputs"][f"in_{i}"]["value"]
+            for i, spec in enumerate(step["input_specs"])
+        }
+        out_map = {
+            spec["name"]: var
+            for spec, var in zip(step["output_specs"], step["outputs"], strict=True)
+        }
+        cls = OnnxModel if kind == "onnx" else LiteRTModel
+        return cls(model_rel, inputs=in_map, outputs=out_map, name=name, label=label)
+    if kind == "image_preprocess":
+        return ImagePreprocess(
+            step["inputs"]["image"]["value"],
+            step["outputs"][0],
+            size=tuple(step["size"]),
+            color=step["color"],
+            resize=step["resize"],
+            layout=step["layout"],
+            scale=step["scale"],
+            mean=step.get("mean"),
+            std=step.get("std"),
+            dtype=step["dtype"],
+            name=name,
+            label=label,
+        )
+    if kind == "audio_preprocess":
+        return AudioPreprocess(
+            step["inputs"]["audio"]["value"],
+            step["outputs"][0],
+            sample_rate=step["sample_rate"],
+            max_samples=step["max_samples"],
+            frame_length=step["frame_length"],
+            frame_step=step["frame_step"],
+            n_mels=step.get("n_mels"),
+            log_offset=step.get("log_offset"),
+            layout=step["layout"],
+            name=name,
+            label=label,
+        )
+    if kind == "tabular_features":
+        return TabularFeatures(
+            tuple(step["order"]),
+            output=step["outputs"][0],
+            dtype=step["dtype"],
+            rank=step["rank"],
+            name=name,
+            label=label,
+        )
+    if kind == "affine_values":
+        transforms = {
+            out_name: (step["inputs"][out_name]["value"], rule[0], rule[1])
+            for out_name, rule in step["rules"].items()
+        }
+        return AffineValues(name, transforms, label=label)
+    if kind == "math_transform":
+        transforms = {
+            out_name: (step["inputs"][out_name]["value"], *rule)
+            for out_name, rule in step["rules"].items()
+        }
+        return MathTransform(name, transforms, label=label)
+    if kind == "one_hot_encode":
+        return OneHotEncode(
+            step["inputs"]["value"]["value"],
+            tuple(step["choices"]),
+            tuple(step["outputs"]),
+            name=name,
+            label=label,
+        )
+    if kind == "text_tokenize":
+        outputs = step["outputs"]
+        return TextTokenize(
+            step["inputs"]["text"]["value"],
+            vocab=step["vocab"],
+            output=outputs[0],
+            mask_output=outputs[1] if len(outputs) > 1 else None,
+            max_length=step["max_length"],
+            lowercase=step["lowercase"],
+            mode=step["mode"],
+            unk_token=step["unk_token"],
+            pad_id=step["pad_id"],
+            cls_id=step.get("cls_id"),
+            sep_id=step.get("sep_id"),
+            dtype=step["dtype"],
+            name=name,
+            label=label,
+        )
+    if kind == "classify":
+        outputs = step["outputs"]
+        return Classify(
+            step["inputs"]["value"]["value"],
+            tuple(step["labels"]),
+            output=outputs[0],
+            scores_output=outputs[1] if len(outputs) > 1 else None,
+            softmax=step["softmax"],
+            name=name,
+            label=label,
+        )
+    if kind == "detect_boxes":
+        return DetectBoxes(
+            step["inputs"]["value"]["value"],
+            tuple(step["labels"]),
+            output=step["outputs"][0],
+            box_format=step["box_format"],
+            score_threshold=step["score_threshold"],
+            iou_threshold=step["iou_threshold"],
+            max_detections=step["max_detections"],
+            score_mode=step["score_mode"],
+            name=name,
+            label=label,
+        )
+    if kind == "extract_scalar":
+        return ExtractScalar(
+            step["inputs"]["value"]["value"],
+            output=step["outputs"][0],
+            index=step["index"],
+            name=name,
+            label=label,
+        )
+    raise SpecError(f"Unsupported bundle step kind '{kind}' for aether eval.")
+
+
+def load_bundle_spec(bundle_path, workdir):
+    """Verify and reconstruct a runnable AppSpec from a native .aether archive."""
+    from .android_profile import BUNDLE_LIMIT
+    from .bundle import _verify, open_bundle
+    from .pipeline import AppSpec
+
+    work = Path(workdir).resolve()
+    with open_bundle(bundle_path, BUNDLE_LIMIT) as archive:
+        manifest = _verify(archive, verify_project=True, max_bytes=BUNDLE_LIMIT)
+        if manifest.get("execution") != "native-pipeline-v1":
+            raise SpecError("aether eval on .aether bundles requires a native ONNX or LiteRT bundle.")
+        for record in manifest["files"]:
+            rel = record["path"]
+            parts = rel.split("/")
+            target = (work / Path(*parts)).resolve()
+            if not target.is_relative_to(work):
+                raise SpecError(f"Unsafe asset path '{rel}' in bundle.")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(rel, "r") as src, target.open("wb") as dst:
+                while chunk := src.read(65536):
+                    dst.write(chunk)
+
+    proj = manifest["project"]
+    eval_meta = manifest.get("eval_set")
+    eval_rel = eval_meta["asset"].removeprefix("assets/") if isinstance(eval_meta, dict) and eval_meta.get("asset") else None
+    assets_root = work / "assets"
+    assets_root.mkdir(parents=True, exist_ok=True)
+    return AppSpec(
+        *(_reconstruct_step(step) for step in manifest["steps"]),
+        inputs=[_reconstruct_input(field) for field in manifest["inputs"]],
+        outputs=[_reconstruct_output(field) for field in manifest["outputs"]],
+        name=proj["name"],
+        version=proj["version"],
+        project_id=proj["id"],
+        root=assets_root,
+        eval_set=eval_rel,
+    )
+
+
+def evaluate_spec(spec, data=None, *, targets=None):
+    """Run an AppSpec across a CSV, directory, or ZIP test set and compute evaluation + latency metrics."""
+    has_media = any(control.kind in ("image", "audio") for control in spec.inputs)
+    temp_dir = None
+    try:
+        if data is None:
+            if getattr(spec, "eval_set", None) is None:
+                raise SpecError("Supply a CSV/ZIP path or set eval_set on AppSpec.")
+            csv_path = local_file(spec.root, spec.eval_set, "Evaluation CSV")
+            source_name = spec.eval_set
+            media_root = csv_path.parent if has_media else None
+        else:
+            candidate = Path(data)
+            source_name = candidate.name
+            if candidate.is_dir():
+                if not has_media:
+                    csv_path = _find_manifest_csv(candidate)
+                    media_root = None
+                else:
+                    csv_path = _find_manifest_csv(candidate)
+                    media_root = candidate.resolve()
+            elif candidate.is_file() and candidate.suffix.lower() == ".zip":
+                if not has_media:
+                    raise SpecError("ZIP datasets are for image or audio specs; pass a .csv file for tabular specs.")
+                temp_dir = TemporaryDirectory()
+                csv_path = _extract_eval_zip(candidate, temp_dir.name)
+                media_root = Path(temp_dir.name).resolve()
             else:
-                confidence = None
-                scores_key = score_links.get(out.name)
-                if scores_key and isinstance(outputs_map.get(scores_key), (list, tuple)) and outputs_map[scores_key]:
-                    confidence = max(float(s) for s in outputs_map[scores_key])
-                samples_by_output[out.name].append(
-                    (row.row_number, expected_by_output[out.name], str(predicted), confidence)
-                )
+                csv_path = candidate
+                media_root = candidate.resolve().parent if has_media else None
+
+        rows, eval_outputs, input_col_map, output_col_map = load_tabular_csv(
+            csv_path, spec.inputs, spec.outputs, targets=targets, allow_media=has_media,
+        )
+        score_links = _classify_score_links(spec)
+
+        samples_by_output = {out.name: [] for out in eval_outputs}
+        durations_ms = []
+        errors = []
+        rows_failed = 0
+
+        for row in rows:
+            try:
+                row_inputs = {}
+                for control in spec.inputs:
+                    csv_col = input_col_map.get(control.name)
+                    if csv_col is not None:
+                        row_inputs[control.name] = coerce_input_cell(
+                            control, row.cells[csv_col], media_root=media_root,
+                        )
+                    elif control.default is not MISSING:
+                        row_inputs[control.name] = control.default
+                    elif not control.required:
+                        row_inputs[control.name] = None
+                expected_by_output = {
+                    out.name: _coerce_expected_cell(out, row.cells[output_col_map[out.name]])
+                    for out in eval_outputs
+                }
+            except SpecError as error:
+                rows_failed += 1
+                if len(errors) < EVAL_WORST_LIMIT:
+                    errors.append({"row": row.row_number, "message": str(error)})
+                continue
+
+            start_ns = perf_counter_ns()
+            try:
+                run_result = spec.run(row_inputs)
+            except Exception as error:
+                rows_failed += 1
+                if len(errors) < EVAL_WORST_LIMIT:
+                    errors.append({"row": row.row_number, "message": str(error)})
+                continue
+            elapsed_ms = (perf_counter_ns() - start_ns) / 1e6
+
+            try:
+                outputs_map = run_result["outputs"]
+                per_row = {}
+                for out in eval_outputs:
+                    predicted = outputs_map[out.name]
+                    if out.view == "score":
+                        if not finite_number(predicted):
+                            raise SpecError(f"Output '{out.name}' produced a non-finite score on row {row.row_number}.")
+                        per_row[out.name] = (row.row_number, expected_by_output[out.name], float(predicted))
+                    else:
+                        confidence = None
+                        scores_key = score_links.get(out.name)
+                        if scores_key and isinstance(outputs_map.get(scores_key), (list, tuple)) and outputs_map[scores_key]:
+                            confidence = max(float(s) for s in outputs_map[scores_key])
+                        per_row[out.name] = (row.row_number, expected_by_output[out.name], str(predicted), confidence)
+            except (SpecError, KeyError, TypeError, ValueError) as error:
+                rows_failed += 1
+                if len(errors) < EVAL_WORST_LIMIT:
+                    errors.append({"row": row.row_number, "message": str(error)})
+                continue
+
+            durations_ms.append(elapsed_ms)
+            for out_name, sample in per_row.items():
+                samples_by_output[out_name].append(sample)
+    finally:
+        if temp_dir is not None:
+            temp_dir.cleanup()
 
     rows_evaluated = len(durations_ms)
     metrics = {}

@@ -9,9 +9,11 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
+from . import __version__
 from .bundle import read_manifest
 from .compatibility import TARGET, finding, load_contract
-from .eval import format_eval_report
+from .diff import compare_reports, format_diff_report, load_report_json
+from .eval import format_eval_report, load_bundle_spec
 from .pipeline import AppSpec
 from .schema import SpecError, check_key
 from .targets import check_bundle, check_spec, definition_error, failure_report, preflight
@@ -104,6 +106,7 @@ def _print_check(report, as_json):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="aether", description=__doc__)
+    parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
     subcommands = parser.add_subparsers(dest="command", required=True)
     package = subcommands.add_parser("package", help="Build a .aether bundle from an app spec.")
     package.add_argument("definition", type=Path)
@@ -158,15 +161,27 @@ def main(argv=None):
     init_cmd.add_argument("--runtime", choices=("onnx", "litert"), default="onnx", help="Target mobile runtime.")
     init_cmd.add_argument("--kind", choices=("tabular", "image"), default="tabular", help="Starter app spec template kind.")
     init_cmd.add_argument("--force", action="store_true", help="Overwrite existing template files.")
-    eval_cmd = subcommands.add_parser("eval", help="Evaluate a tabular app spec against a CSV test set.")
-    eval_cmd.add_argument("definition", type=Path, help="Python file defining an AppSpec.")
-    eval_cmd.add_argument("data", nargs="?", type=Path, default=None, help="Optional CSV test set path (defaults to eval_set on AppSpec).")
+    eval_cmd = subcommands.add_parser("eval", help="Evaluate an app spec or .aether bundle against a test dataset.")
+    eval_cmd.add_argument("definition", type=Path, help="Python AppSpec (.py) or packaged .aether bundle.")
+    eval_cmd.add_argument(
+        "data", nargs="?", type=Path, default=None,
+        help="Optional CSV, folder, or media ZIP test dataset (defaults to eval_set on AppSpec).",
+    )
     eval_cmd.add_argument(
         "--target", action="append", default=None,
         help="Map expected CSV column name (e.g. --target price or --target out_name=price).",
     )
     eval_cmd.add_argument("--json", action="store_true", help="Print full evaluation metrics as JSON.")
     eval_cmd.add_argument("-o", "--output", type=Path, default=None, help="Optional path to write evaluation JSON report.")
+    diff_cmd = subcommands.add_parser(
+        "diff", aliases=["compare"], help="Compare two AetherML evaluation, benchmark, or run JSON reports.",
+    )
+    diff_cmd.add_argument("baseline", type=Path, help="Baseline report JSON (e.g. desktop aether eval -o).")
+    diff_cmd.add_argument("candidate", type=Path, help="Candidate report JSON (e.g. exported Android run JSON).")
+    diff_cmd.add_argument("--baseline-label", default=None, help="Optional display label for baseline report.")
+    diff_cmd.add_argument("--candidate-label", default=None, help="Optional display label for candidate report.")
+    diff_cmd.add_argument("--json", action="store_true", help="Print comparison metrics as JSON.")
+    diff_cmd.add_argument("-o", "--output", type=Path, default=None, help="Optional path to write comparison JSON report.")
     args = parser.parse_args(argv)
     try:
         if args.command == "capabilities":
@@ -240,11 +255,21 @@ def main(argv=None):
                         app_url=args.app_url,
                     )
             return 0
-        app_spec = _load_spec(args.definition)
-        if args.command == "package":
-            destination = args.output or args.definition.with_suffix(".aether")
-            print(app_spec.package(destination, target=None if args.target == "desktop" else args.target))
-        elif args.command == "eval":
+        if args.command in ("diff", "compare"):
+            base_json = load_report_json(args.baseline)
+            cand_json = load_report_json(args.candidate)
+            report = compare_reports(
+                base_json,
+                cand_json,
+                baseline_label=args.baseline_label or args.baseline.name,
+                candidate_label=args.candidate_label or args.candidate.name,
+            )
+            if args.output is not None:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+            print(json.dumps(report, indent=2, allow_nan=False) if args.json else format_diff_report(report))
+            return 0
+        if args.command == "eval":
             targets = None
             if args.target:
                 if any("=" in item for item in args.target):
@@ -258,12 +283,22 @@ def main(argv=None):
                     targets = args.target[0].strip()
                 else:
                     raise SpecError("Use --target out_name=col_name when mapping multiple target columns.")
-            report = app_spec.evaluate(args.data, targets=targets)
+            suffix = args.definition.suffix.lower()
+            if suffix == ".aether":
+                with TemporaryDirectory() as directory:
+                    bundle_spec = load_bundle_spec(args.definition, directory)
+                    report = bundle_spec.evaluate(args.data, targets=targets)
+            else:
+                report = _load_spec(args.definition).evaluate(args.data, targets=targets)
             if args.output is not None:
                 args.output.parent.mkdir(parents=True, exist_ok=True)
                 args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
             print(json.dumps(report, indent=2, allow_nan=False) if args.json else format_eval_report(report))
             return 0 if report["rows_evaluated"] > 0 else 1
+        app_spec = _load_spec(args.definition)
+        if args.command == "package":
+            destination = args.output or args.definition.with_suffix(".aether")
+            print(app_spec.package(destination, target=None if args.target == "desktop" else args.target))
         else:
             inputs = json.loads(args.input.read_text(encoding="utf-8-sig"))
             print(json.dumps(app_spec.run(inputs), indent=2))
