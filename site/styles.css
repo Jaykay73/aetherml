@@ -1282,7 +1282,7 @@ body.handoff-page {
   align-items: center;
   justify-content: center;
   padding: 11px 20px;
-  background: #0d213d;
+  background: #1055c9;
   color: #ffffff;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 4px;
@@ -1294,7 +1294,7 @@ body.handoff-page {
 }
 
 .sponsor-btn:hover {
-  background: #163259;
+  background: #0b44a3;
 }
 
 .support-band {
