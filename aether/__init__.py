@@ -2,6 +2,12 @@
 
 from importlib.metadata import PackageNotFoundError, version as _package_version
 
+try:
+    __version__ = _package_version("aether-mobile")
+except PackageNotFoundError:
+    __version__ = "0.8.6"
+
+from .apk_export import export_standalone_apk
 from .bundle import read_manifest
 from .diff import compare_reports
 from .eval import evaluate_spec
@@ -13,15 +19,10 @@ from .native_ops import (
 from .pipeline import AppSpec, Asset, Example, Pipeline, Step
 from .schema import Input, Output, PipelineError, SpecError
 
-try:
-    __version__ = _package_version("aether-mobile")
-except PackageNotFoundError:
-    __version__ = "0.8.5"
-
 __all__ = [
     "AffineValues", "AppSpec", "Asset", "AudioPreprocess", "Classify", "DetectBoxes", "Example",
     "ExtractScalar", "ImagePreprocess", "Input", "LiteRTModel", "MathTransform", "OneHotEncode",
     "OnnxModel", "Output", "Pipeline", "PipelineError", "SklearnModel", "SpecError", "Step",
     "TabularFeatures", "TextTokenize", "__version__", "compare_reports", "evaluate_spec",
-    "read_manifest",
+    "export_standalone_apk", "read_manifest",
 ]

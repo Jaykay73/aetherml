@@ -62,6 +62,8 @@ class JavaParityTests(unittest.TestCase):
 
             android_src = ROOT / "android/src"
             java_files = [
+                android_src / "main/java/dev/aether/mobile/ApkV2Signer.java",
+                android_src / "main/java/dev/aether/mobile/AxmlPatcher.java",
                 android_src / "main/java/dev/aether/mobile/StrictJson.java",
                 android_src / "main/java/dev/aether/mobile/CanonicalJson.java",
                 android_src / "main/java/dev/aether/mobile/BenchmarkStats.java",
@@ -75,6 +77,7 @@ class JavaParityTests(unittest.TestCase):
                 android_src / "main/java/dev/aether/mobile/ProjectActivation.java",
                 android_src / "main/java/dev/aether/mobile/RunTiming.java",
                 android_src / "main/java/dev/aether/mobile/RunTimingBreakdown.java",
+                android_src / "test/java/dev/aether/mobile/ApkExportTest.java",
                 android_src / "test/java/dev/aether/mobile/StrictJsonAndContractTest.java",
                 android_src / "test/java/dev/aether/mobile/BenchmarkStatsTest.java",
                 android_src / "test/java/dev/aether/mobile/DeviceSpecFormatTest.java",
@@ -405,3 +408,13 @@ class JavaParityTests(unittest.TestCase):
             act_dir = work / "activation"
             act_dir.mkdir()
             subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.ProjectActivationTest", str(act_dir), "capability.missing"], check=True)
+            subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.ApkExportTest", str(work)], check=True)
+            apksigner = Path(r"C:\Users\Admin\AppData\Local\AetherPhase0\sdk\build-tools\35.0.0\apksigner.bat")
+            if apksigner.is_file():
+                apksigner_env = os.environ.copy()
+                apksigner_env.setdefault("JAVA_HOME", str(Path(java).resolve().parent.parent))
+                subprocess.run(
+                    [str(apksigner), "verify", "--verbose", "--min-sdk-version", "24", str(work / "java_test_signed.apk")],
+                    env=apksigner_env,
+                    check=True,
+                )

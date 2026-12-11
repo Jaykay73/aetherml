@@ -1059,3 +1059,152 @@ class NativeModelAndPackagingTests(unittest.TestCase):
             parsed_diff = json.loads(diff_out.getvalue())
             self.assertEqual(parsed_diff["candidate"]["device"]["model"], "TECNO KM4k")
             self.assertAlmostEqual(parsed_diff["metrics"]["y"]["delta"]["mae"], 0.05, places=6)
+
+    def test_standalone_apk_export_axml_stripping_and_v2_signing(self):
+        import os
+        import struct
+        import subprocess
+        import zipfile
+        from sklearn.linear_model import Ridge
+        from skl2onnx.common.data_types import FloatTensorType
+        from aether.cli import main as cli_main
+        from aether.apk_export import (
+            export_standalone_apk,
+            patch_axml,
+            sanitize_app_id,
+            validate_app_id,
+        )
+
+        self.assertEqual(sanitize_app_id("house_price"), "dev.aether.app.house_price")
+        self.assertTrue(sanitize_app_id("99-bad!").startswith("dev.aether.app.m_99_bad_"))
+        with self.assertRaises(SpecError):
+            validate_app_id("dev.aether.mobile")
+        with self.assertRaises(SpecError):
+            validate_app_id("bad")
+
+        def build_axml(items, utf8=False):
+            body = bytearray()
+            offs = []
+            for s in items:
+                offs.append(len(body))
+                if utf8:
+                    raw = s.encode("utf-8")
+                    body.extend((len(s), len(raw)))
+                    body.extend(raw + b"\x00")
+                else:
+                    raw = s.encode("utf-16-le")
+                    body.extend(struct.pack("<H", len(s)))
+                    body.extend(raw + b"\x00\x00")
+            while len(body) % 4:
+                body.append(0)
+            strings_start = 28 + 4 * len(items)
+            sp_size = strings_start + len(body)
+            trailing = b"\x00\x01\x08\x00\x08\x00\x00\x00"
+            total = 8 + sp_size + len(trailing)
+            out = bytearray()
+            out.extend(struct.pack("<HHI", 0x0003, 8, total))
+            out.extend(struct.pack("<HHIIIIII", 0x0001, 28, sp_size, len(items), 0, (1 << 8) if utf8 else 0, strings_start, 0))
+            for o in offs:
+                out.extend(struct.pack("<I", o))
+            out.extend(body)
+            out.extend(trailing)
+            return bytes(out)
+
+        patched16 = patch_axml(
+            build_axml(["AetherML", "dev.aether.mobile", "aether"], utf8=False),
+            {"AetherML": "Custom Predictor", "dev.aether.mobile": "dev.aether.app.custom", "aether": "aether-abcd"},
+        )
+        self.assertIn("Custom Predictor", patched16.decode("utf-16-le", errors="ignore"))
+        patched8 = patch_axml(
+            build_axml(["AetherML", "dev.aether.mobile"], utf8=True),
+            {"AetherML": "Custom 8", "dev.aether.mobile": "dev.aether.app.custom8"},
+        )
+        self.assertIn(b"Custom 8", patched8)
+
+        with TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            reg = Ridge().fit([[1.0, 2.0], [3.0, 4.0]], [10.0, 20.0])
+            step = OnnxModel.from_sklearn(
+                reg, "reg.onnx", [("features", FloatTensorType([None, 2]))],
+                root=work, inputs={"features": "features"}, outputs={"variable": "pred"},
+            )
+            pipe = Pipeline(
+                TabularFeatures(("x", "y")),
+                step,
+                ExtractScalar("pred", "y_hat"),
+                name="Unit Price",
+                project_id="unit-price",
+                version="1",
+                root=work,
+                inputs=[Input("x", float, default=1.0), Input("y", float, default=2.0)],
+                outputs=[Output("y_hat", "text")],
+            )
+            bundle = pipe.package(work / "unit.aether")
+
+            # Synthetic template APK containing both ONNX and LiteRT native libs plus old signatures
+            template_apk = work / "template.apk"
+            with zipfile.ZipFile(template_apk, "w") as zf:
+                zf.writestr("META-INF/CERT.SF", "old-sig")
+                zf.writestr("META-INF/CERT.RSA", b"old-rsa")
+                zf.writestr("AndroidManifest.xml", build_axml(["AetherML", "dev.aether.mobile", "aether"], utf8=False))
+                info_res = zipfile.ZipInfo("resources.arsc")
+                info_res.compress_type = zipfile.ZIP_STORED
+                zf.writestr(info_res, b"\x02\x00\x0c\x00\x01\x02\x03\x04")
+                for lib_name in (
+                    "lib/arm64-v8a/libonnxruntime.so",
+                    "lib/arm64-v8a/libonnxruntime4j_jni.so",
+                    "lib/arm64-v8a/libtensorflowlite_jni.so",
+                ):
+                    zi = zipfile.ZipInfo(lib_name)
+                    zi.compress_type = zipfile.ZIP_STORED
+                    zf.writestr(zi, b"\x7fELF" + b"\x00" * 16)
+                zf.writestr("classes.dex", b"dex\n039\x00")
+
+            out_apk = work / "unit-standalone.apk"
+            summary = export_standalone_apk(
+                bundle,
+                out_apk,
+                app_name="House Share",
+                template_apk=template_apk,
+                show_dev_tools=True,
+            )
+            self.assertEqual(summary["runtime"], "onnx")
+            self.assertEqual(summary["app_name"], "House Share")
+            self.assertTrue(summary["app_id"].startswith("dev.aether.app.unit_price_"))
+            self.assertIn(b"APK Sig Block 42", out_apk.read_bytes())
+
+            with zipfile.ZipFile(out_apk, "r") as zf:
+                names = set(zf.namelist())
+                self.assertIn("lib/arm64-v8a/libonnxruntime.so", names)
+                self.assertIn("lib/arm64-v8a/libonnxruntime4j_jni.so", names)
+                self.assertNotIn("lib/arm64-v8a/libtensorflowlite_jni.so", names)
+                self.assertNotIn("META-INF/CERT.SF", names)
+                self.assertNotIn("META-INF/CERT.RSA", names)
+                self.assertIn("assets/standalone/project.aether", names)
+                self.assertIn("assets/standalone/config.json", names)
+                cfg = json.loads(zf.read("assets/standalone/config.json").decode("utf-8"))
+                self.assertEqual(cfg["mode"], "standalone")
+                self.assertEqual(cfg["app_name"], "House Share")
+                self.assertTrue(cfg["show_dev_tools"])
+                self.assertEqual(zf.getinfo("assets/standalone/project.aether").compress_type, zipfile.ZIP_STORED)
+
+            apksigner = Path(r"C:\Users\Admin\AppData\Local\AetherPhase0\sdk\build-tools\35.0.0\apksigner.bat")
+            if apksigner.is_file():
+                apksigner_env = os.environ.copy()
+                apksigner_env.setdefault("JAVA_HOME", r"C:\Users\Admin\AppData\Local\AetherPhase0\jdk-17.0.21.1+2")
+                subprocess.run(
+                    [str(apksigner), "verify", "--verbose", "--min-sdk-version", "24", str(out_apk)],
+                    env=apksigner_env,
+                    check=True,
+                )
+
+            # Verify CLI export-apk invocation
+            cli_out = work / "cli.apk"
+            rc = cli_main([
+                "export-apk", str(bundle),
+                "-o", str(cli_out),
+                "--template", str(template_apk),
+                "--json",
+            ])
+            self.assertEqual(rc, 0)
+            self.assertTrue(cli_out.is_file())

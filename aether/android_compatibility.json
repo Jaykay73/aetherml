@@ -2,8 +2,8 @@
   "contract_version": 2,
   "target": "android-0.8",
   "previous_bundle_targets": [],
-  "app_version": "0.8.5",
-  "app_version_code": 8,
+  "app_version": "0.8.6",
+  "app_version_code": 9,
   "bundle_schemas": [2],
   "bundle_limits": {
     "download_bytes": 134217728,

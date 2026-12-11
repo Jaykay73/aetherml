@@ -1,0 +1,624 @@
+"""Package a verified .aether project as a standalone signed Android APK."""
+
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+from tempfile import TemporaryDirectory
+import urllib.error
+import urllib.request
+import zipfile
+import zlib
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+
+from . import __version__
+from .compatibility import TARGET
+from .schema import SpecError
+from .targets import preflight
+
+TEMPLATE_RELEASE_URLS = (
+    f"https://github.com/Jaykay73/aetherml/releases/download/v{__version__}/AetherML.apk",
+    "https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk",
+)
+ALIGN_NATIVE_LIB = 16384
+ALIGN_STORED = 4
+_CHUNK_SIZE = 1024 * 1024
+_SIG_ECDSA_SHA256 = 0x0201
+_APK_V2_BLOCK_ID = 0x7109871A
+_APK_SIG_BLOCK_MAGIC = b"APK Sig Block 42"
+_PACKAGE_SEGMENT_RE = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$")
+
+
+def sanitize_app_id(project_id: str) -> str:
+    """Derive a valid, collision-resistant Android applicationId from a project ID."""
+    raw = project_id or ""
+    lower = raw.lower()
+    cleaned = re.sub(r"[^a-z0-9_]+", "_", lower)
+    cleaned = re.sub(r"_+", "_", cleaned).strip("_")
+    if not cleaned or cleaned[0].isdigit():
+        cleaned = f"m_{cleaned}"
+    suffix = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:6]
+    if cleaned == lower and len(cleaned) <= 32:
+        segment = cleaned
+    else:
+        stem = cleaned[:24].rstrip("_") or "m"
+        segment = f"{stem}_{suffix}"
+    return f"dev.aether.app.{segment}"
+
+
+def validate_app_id(app_id: str) -> str:
+    """Validate an explicit Android applicationId for standalone export."""
+    value = (app_id or "").strip()
+    if value == "dev.aether.mobile":
+        raise SpecError("Standalone app ID cannot reuse dev.aether.mobile.")
+    if len(value) > 80 or not _PACKAGE_SEGMENT_RE.match(value):
+        raise SpecError(
+            "Invalid --app-id: use dot-separated lowercase segments (e.g. dev.aether.app.house_price)."
+        )
+    return value
+
+
+def standalone_replacements(app_name: str, app_id: str) -> dict[str, str]:
+    """Return the exact AXML string-pool replacements for standalone packaging."""
+    short = hashlib.sha256(app_id.encode("utf-8")).hexdigest()[:8]
+    return {
+        "AetherML": app_name,
+        "dev.aether.mobile": app_id,
+        "dev.aether.mobile.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION": (
+            f"{app_id}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        ),
+        "dev.aether.mobile.androidx-startup": f"{app_id}.androidx-startup",
+        "dev.aether.mobile.fileprovider": f"{app_id}.fileprovider",
+        "aether": f"aether-{short}",
+    }
+
+
+def _decode_utf16(buf: bytes, pos: int) -> str:
+    hi = struct.unpack_from("<H", buf, pos)[0]
+    offset = pos + 2
+    if hi & 0x8000:
+        lo = struct.unpack_from("<H", buf, offset)[0]
+        offset += 2
+        char_len = ((hi & 0x7FFF) << 16) | lo
+    else:
+        char_len = hi
+    return buf[offset:offset + char_len * 2].decode("utf-16-le")
+
+
+def _encode_utf16(value: str) -> bytes:
+    raw = value.encode("utf-16-le")
+    char_len = len(raw) // 2
+    if char_len > 0x7FFF:
+        header = struct.pack("<HH", 0x8000 | ((char_len >> 16) & 0x7FFF), char_len & 0xFFFF)
+    else:
+        header = struct.pack("<H", char_len)
+    return header + raw + b"\x00\x00"
+
+
+def _decode_utf8(buf: bytes, pos: int) -> str:
+    p = pos
+    if buf[p] & 0x80:
+        p += 2
+    else:
+        p += 1
+    b0 = buf[p]
+    p += 1
+    if b0 & 0x80:
+        byte_len = ((b0 & 0x7F) << 8) | buf[p]
+        p += 1
+    else:
+        byte_len = b0
+    return buf[p:p + byte_len].decode("utf-8")
+
+
+def _write_varlen8(value: int) -> bytes:
+    if value > 0x7F:
+        return bytes((0x80 | ((value >> 8) & 0x7F), value & 0xFF))
+    return bytes((value & 0xFF,))
+
+
+def _encode_utf8(value: str) -> bytes:
+    raw = value.encode("utf-8")
+    utf16_len = len(value.encode("utf-16-le")) // 2
+    return _write_varlen8(utf16_len) + _write_varlen8(len(raw)) + raw + b"\x00"
+
+
+def patch_axml(data: bytes, replacements: dict[str, str]) -> bytes:
+    """Patch string entries inside a compiled Android binary XML (AXML) buffer."""
+    if len(data) < 36:
+        raise SpecError("Invalid compiled AndroidManifest.xml (too small).")
+    xml_type, xml_hdr_size, _ = struct.unpack_from("<HHI", data, 0)
+    if xml_type != 0x0003 or xml_hdr_size < 8:
+        raise SpecError("Unexpected binary AndroidManifest.xml root header.")
+
+    sp_start = xml_hdr_size
+    sp_type, sp_hdr_size, sp_chunk_size = struct.unpack_from("<HHI", data, sp_start)
+    if sp_type != 0x0001 or sp_hdr_size < 28 or sp_start + sp_chunk_size > len(data):
+        raise SpecError("Corrupt AXML string pool chunk.")
+
+    string_count, style_count, flags, strings_start_rel, styles_start_rel = struct.unpack_from(
+        "<IIIII", data, sp_start + 8
+    )
+    utf8 = bool(flags & (1 << 8))
+    offsets_base = sp_start + sp_hdr_size
+    strings_abs = sp_start + strings_start_rel
+    styles_abs = (sp_start + styles_start_rel) if (style_count > 0 and styles_start_rel > 0) else (sp_start + sp_chunk_size)
+
+    decoder = _decode_utf8 if utf8 else _decode_utf16
+    encoder = _encode_utf8 if utf8 else _encode_utf16
+
+    strings = []
+    for i in range(string_count):
+        rel = struct.unpack_from("<I", data, offsets_base + i * 4)[0]
+        val = decoder(data, strings_abs + rel)
+        strings.append(replacements.get(val, val))
+
+    encoded_parts = []
+    new_offsets = []
+    cursor = 0
+    for s in strings:
+        new_offsets.append(cursor)
+        item = encoder(s)
+        encoded_parts.append(item)
+        cursor += len(item)
+    string_bytes = b"".join(encoded_parts)
+
+    style_section = data[styles_abs:sp_start + sp_chunk_size] if style_count > 0 else b""
+    new_strings_start = sp_hdr_size + (string_count + style_count) * 4
+    padded_strings_end = new_strings_start + len(string_bytes)
+    pad_before_styles = (4 - (padded_strings_end % 4)) % 4 if style_section else 0
+    new_styles_start = (padded_strings_end + pad_before_styles) if style_section else 0
+    unpadded_total = (new_styles_start + len(style_section)) if style_section else padded_strings_end
+    sp_tail_pad = (4 - (unpadded_total % 4)) % 4
+    new_sp_chunk_size = unpadded_total + sp_tail_pad
+
+    sp_header = bytearray(data[sp_start:sp_start + sp_hdr_size])
+    struct.pack_into("<I", sp_header, 4, new_sp_chunk_size)
+    struct.pack_into("<I", sp_header, 16, flags & ~1)
+    struct.pack_into("<I", sp_header, 20, new_strings_start)
+    struct.pack_into("<I", sp_header, 24, new_styles_start)
+
+    new_offsets_bytes = struct.pack(f"<{string_count}I", *new_offsets) if string_count else b""
+    style_offsets_bytes = data[offsets_base + string_count * 4:offsets_base + (string_count + style_count) * 4]
+
+    rest = data[sp_start + sp_chunk_size:]
+    out = bytearray()
+    out.extend(data[:sp_start])
+    out.extend(sp_header)
+    out.extend(new_offsets_bytes)
+    out.extend(style_offsets_bytes)
+    out.extend(string_bytes)
+    out.extend(b"\x00" * pad_before_styles)
+    out.extend(style_section)
+    out.extend(b"\x00" * sp_tail_pad)
+    out.extend(rest)
+    struct.pack_into("<I", out, 4, len(out))
+    return bytes(out)
+
+
+def load_or_create_signing_identity(
+    key_path: Path | None = None,
+    cert_path: Path | None = None,
+) -> tuple[ec.EllipticCurvePrivateKey, bytes, bytes]:
+    """Load user or cached EC P-256 key and X.509 v3 DER certificate, creating one if absent."""
+    if (key_path is None) != (cert_path is None):
+        raise SpecError("Supply both --key and --cert together, or omit both to use the cached local key.")
+    default_dir = Path.home() / ".aetherml"
+    k_path = Path(key_path) if key_path else default_dir / "standalone-signing-key.pem"
+    c_path = Path(cert_path) if cert_path else default_dir / "standalone-signing-cert.pem"
+
+    if key_path is not None and not k_path.is_file():
+        raise SpecError(f"Signing private key not found: {k_path}")
+    if cert_path is not None and not c_path.is_file():
+        raise SpecError(f"Signing certificate not found: {c_path}")
+
+    if k_path.is_file() and c_path.is_file():
+        private_key = serialization.load_pem_private_key(k_path.read_bytes(), password=None)
+        cert = x509.load_pem_x509_certificate(c_path.read_bytes())
+        return (
+            private_key,
+            cert.public_bytes(serialization.Encoding.DER),
+            cert.public_key().public_bytes(
+                serialization.Encoding.DER,
+                serialization.PublicFormat.SubjectPublicKeyInfo,
+            ),
+        )
+
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    now = datetime.now(timezone.utc)
+    subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "AetherML Standalone")])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(private_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(datetime(2049, 12, 31, 23, 59, 59, tzinfo=timezone.utc))
+        .sign(private_key, hashes.SHA256())
+    )
+    k_path.parent.mkdir(parents=True, exist_ok=True)
+    k_path.write_bytes(
+        private_key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    c_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    return (
+        private_key,
+        cert.public_bytes(serialization.Encoding.DER),
+        private_key.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        ),
+    )
+
+
+def _should_skip_entry(name: str, keep_runtime: str) -> bool:
+    if name.startswith("META-INF/"):
+        upper = name.upper()
+        if upper == "META-INF/MANIFEST.MF" or upper.endswith((".SF", ".RSA", ".DSA", ".EC")):
+            return True
+    if name.startswith("assets/standalone/"):
+        return True
+    if name.startswith("lib/") and name.endswith(".so"):
+        if keep_runtime == "onnx" and name.endswith("/libtensorflowlite_jni.so"):
+            return True
+        if keep_runtime == "litert" and (
+            name.endswith("/libonnxruntime.so") or name.endswith("/libonnxruntime4j_jni.so")
+        ):
+            return True
+    return False
+
+
+def _raw_deflate(data: bytes) -> bytes:
+    comp = zlib.compressobj(level=zlib.Z_BEST_COMPRESSION, method=zlib.DEFLATED, wbits=-zlib.MAX_WBITS)
+    return comp.compress(data) + comp.flush()
+
+
+class _AlignedZipWriter:
+    def __init__(self, path: Path):
+        self._fp = open(path, "wb")
+        self._offset = 0
+        self._records: list[tuple[bytes, int, int, int, int, int]] = []
+
+    def _write(self, chunk: bytes) -> None:
+        self._fp.write(chunk)
+        self._offset += len(chunk)
+
+    def _write_lfh(self, name_bytes: bytes, method: int, crc: int, comp_size: int, uncomp_size: int, align: int) -> int:
+        lfh_offset = self._offset
+        extra_len = 0
+        if method == 0 and align > 1:
+            data_pos = lfh_offset + 30 + len(name_bytes)
+            rem = data_pos % align
+            if rem != 0:
+                extra_len = align - rem
+        header = struct.pack(
+            "<IHHHHHIIIHH",
+            0x04034B50,
+            20,
+            0x0800,
+            method,
+            0,
+            0x0021,
+            crc,
+            comp_size,
+            uncomp_size,
+            len(name_bytes),
+            extra_len,
+        )
+        self._write(header)
+        self._write(name_bytes)
+        if extra_len:
+            self._write(b"\x00" * extra_len)
+        return lfh_offset
+
+    def add_stored_stream(self, name: str, src_fp, size: int, crc: int, align: int) -> None:
+        name_bytes = name.encode("utf-8")
+        lfh_offset = self._write_lfh(name_bytes, 0, crc, size, size, align)
+        copied = 0
+        while True:
+            buf = src_fp.read(65536)
+            if not buf:
+                break
+            self._write(buf)
+            copied += len(buf)
+        if copied != size:
+            raise SpecError(f"Short read copying ZIP entry {name!r}.")
+        self._records.append((name_bytes, 0, crc, size, size, lfh_offset))
+
+    def add_stored_file(self, name: str, file_path: Path, align: int) -> None:
+        crc = 0
+        size = 0
+        with open(file_path, "rb") as fp:
+            while True:
+                buf = fp.read(65536)
+                if not buf:
+                    break
+                crc = zlib.crc32(buf, crc)
+                size += len(buf)
+        with open(file_path, "rb") as fp:
+            self.add_stored_stream(name, fp, size, crc & 0xFFFFFFFF, align)
+
+    def add_deflated_bytes(self, name: str, raw: bytes) -> None:
+        name_bytes = name.encode("utf-8")
+        crc = zlib.crc32(raw) & 0xFFFFFFFF
+        comp = _raw_deflate(raw)
+        lfh_offset = self._write_lfh(name_bytes, 8, crc, len(comp), len(raw), 1)
+        self._write(comp)
+        self._records.append((name_bytes, 8, crc, len(comp), len(raw), lfh_offset))
+
+    def finish(self) -> tuple[int, int, int]:
+        cd_offset = self._offset
+        for name_bytes, method, crc, comp_size, uncomp_size, lfh_offset in self._records:
+            cd = struct.pack(
+                "<IHHHHHHIIIHHHHHII",
+                0x02014B50,
+                20,
+                20,
+                0x0800,
+                method,
+                0,
+                0x0021,
+                crc,
+                comp_size,
+                uncomp_size,
+                len(name_bytes),
+                0,
+                0,
+                0,
+                0,
+                0,
+                lfh_offset,
+            )
+            self._write(cd)
+            self._write(name_bytes)
+        eocd_offset = self._offset
+        cd_size = eocd_offset - cd_offset
+        eocd = struct.pack(
+            "<IHHHHIIH",
+            0x06054B50,
+            0,
+            0,
+            len(self._records),
+            len(self._records),
+            cd_size,
+            cd_offset,
+            0,
+        )
+        self._write(eocd)
+        total = self._offset
+        self._fp.close()
+        return cd_offset, eocd_offset, total
+
+
+def _lp32(payload: bytes) -> bytes:
+    return struct.pack("<I", len(payload)) + payload
+
+
+def _compute_v2_digest(apk_path: Path, cd_offset: int, eocd_offset: int, total_len: int) -> bytes:
+    sections = (cd_offset, eocd_offset - cd_offset, total_len - eocd_offset)
+    total_chunks = sum((s + _CHUNK_SIZE - 1) // _CHUNK_SIZE for s in sections)
+    top_parts = [b"\x5a" + struct.pack("<I", total_chunks)]
+    with open(apk_path, "rb") as fp:
+        for sec_len in sections:
+            rem = sec_len
+            while rem > 0:
+                want = min(_CHUNK_SIZE, rem)
+                chunk = fp.read(want)
+                if len(chunk) != want:
+                    raise SpecError("Unexpected EOF hashing unsigned APK.")
+                h = hashlib.sha256()
+                h.update(b"\xa5" + struct.pack("<I", want))
+                h.update(chunk)
+                top_parts.append(h.digest())
+                rem -= want
+    return hashlib.sha256(b"".join(top_parts)).digest()
+
+
+def sign_apk_v2(
+    unsigned_path: Path,
+    cd_offset: int,
+    eocd_offset: int,
+    total_len: int,
+    output_path: Path,
+    private_key: ec.EllipticCurvePrivateKey,
+    cert_der: bytes,
+    spki_der: bytes,
+) -> None:
+    """Sign an aligned unsigned APK using APK Signature Scheme v2."""
+    content_digest = _compute_v2_digest(unsigned_path, cd_offset, eocd_offset, total_len)
+    digests = _lp32(struct.pack("<I", _SIG_ECDSA_SHA256) + _lp32(content_digest))
+    certs = _lp32(cert_der)
+    signed_data = _lp32(digests) + _lp32(certs) + struct.pack("<I", 0)
+
+    signature_bytes = private_key.sign(signed_data, ec.ECDSA(hashes.SHA256()))
+    signatures = _lp32(struct.pack("<I", _SIG_ECDSA_SHA256) + _lp32(signature_bytes))
+    signer = _lp32(signed_data) + _lp32(signatures) + _lp32(spki_der)
+    v2_block = _lp32(_lp32(signer))
+
+    pair_len = 4 + len(v2_block)
+    size_of_block = 8 + pair_len + 8 + len(_APK_SIG_BLOCK_MAGIC)
+    signing_block = (
+        struct.pack("<QQI", size_of_block, pair_len, _APK_V2_BLOCK_ID)
+        + v2_block
+        + struct.pack("<Q", size_of_block)
+        + _APK_SIG_BLOCK_MAGIC
+    )
+
+    with open(unsigned_path, "rb") as src:
+        src.seek(eocd_offset)
+        eocd = bytearray(src.read(total_len - eocd_offset))
+    if len(eocd) < 22 or struct.unpack_from("<I", eocd, 0)[0] != 0x06054B50:
+        raise SpecError("Invalid EOCD in generated APK.")
+    struct.pack_into("<I", eocd, 16, cd_offset + len(signing_block))
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(unsigned_path, "rb") as src, open(output_path, "wb") as dst:
+        rem = cd_offset
+        while rem > 0:
+            buf = src.read(min(65536, rem))
+            if not buf:
+                raise SpecError("Unexpected EOF writing Section 1.")
+            dst.write(buf)
+            rem -= len(buf)
+        dst.write(signing_block)
+        rem = eocd_offset - cd_offset
+        while rem > 0:
+            buf = src.read(min(65536, rem))
+            if not buf:
+                raise SpecError("Unexpected EOF writing Central Directory.")
+            dst.write(buf)
+            rem -= len(buf)
+        dst.write(eocd)
+
+
+def resolve_template_apk(template_apk: Path | None = None) -> Path:
+    """Locate or download the signed base AetherML APK used as the standalone template."""
+    if template_apk is not None:
+        path = Path(template_apk).resolve()
+        if not path.is_file():
+            raise SpecError(f"Template APK not found: {path}")
+        return path
+
+    env_path = os.environ.get("AETHER_TEMPLATE_APK", "").strip()
+    if env_path:
+        path = Path(env_path).resolve()
+        if path.is_file():
+            return path
+
+    repo_apk = Path(__file__).resolve().parent.parent / "android/build/outputs/apk/release/AetherML-release.apk"
+    if repo_apk.is_file():
+        return repo_apk
+
+    cache_dir = Path.home() / ".aetherml" / "templates"
+    cached = cache_dir / f"AetherML-v{__version__}.apk"
+    if cached.is_file():
+        return cached
+
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    tmp_path = cached.with_suffix(".apk.part")
+    last_error = None
+    for url in TEMPLATE_RELEASE_URLS:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": f"aether-mobile/{__version__}"})
+            with urllib.request.urlopen(req, timeout=60) as resp, open(tmp_path, "wb") as dst:
+                shutil.copyfileobj(resp, dst, length=65536)
+            os.replace(tmp_path, cached)
+            return cached
+        except (urllib.error.URLError, OSError) as err:
+            last_error = err
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+    raise SpecError(
+        "Could not locate or download the AetherML.apk template. "
+        "Pass --template path/to/AetherML.apk for offline APK export."
+        + (f" ({last_error})" if last_error else "")
+    )
+
+
+def export_standalone_apk(
+    bundle_path: str | Path,
+    output_path: str | Path | None = None,
+    *,
+    app_name: str | None = None,
+    app_id: str | None = None,
+    template_apk: str | Path | None = None,
+    show_dev_tools: bool = False,
+    key_path: str | Path | None = None,
+    cert_path: str | Path | None = None,
+    target: str | None = TARGET,
+) -> dict:
+    """Repackage a verified .aether bundle into an installable standalone Android APK."""
+    bundle = Path(bundle_path).resolve()
+    if not bundle.is_file():
+        raise SpecError(f"Bundle not found: {bundle}")
+
+    report = preflight(bundle, target)[1]
+    if not report.get("compatible"):
+        reasons = "; ".join(item["message"] for item in report.get("findings", []) if item.get("status") != "ok")
+        raise SpecError(reasons or "This bundle is not compatible with Android standalone export.", report=report)
+
+    with zipfile.ZipFile(bundle) as bz:
+        manifest = json.loads(bz.read("manifest.json").decode("utf-8"))
+    proj_meta = manifest["project"]
+    resolved_name = (app_name or "").strip() or proj_meta["name"]
+    resolved_id = validate_app_id(app_id) if app_id else sanitize_app_id(proj_meta["id"])
+    keep_runtime = (report.get("runtime") or {}).get("id") or ""
+    replacements = standalone_replacements(resolved_name, resolved_id)
+
+    template = resolve_template_apk(Path(template_apk) if template_apk else None)
+    if output_path is None:
+        slug = re.sub(r"[^a-z0-9]+", "-", resolved_name.lower()).strip("-") or "aether-model"
+        out = Path.cwd() / f"{slug}-standalone.apk"
+    else:
+        out = Path(output_path).resolve()
+
+    bundle_sha = hashlib.sha256(bundle.read_bytes()).hexdigest()
+    config_bytes = (
+        json.dumps(
+            {
+                "mode": "standalone",
+                "app_name": resolved_name,
+                "show_dev_tools": bool(show_dev_tools),
+                "bundle_asset": "standalone/project.aether",
+                "bundle_sha256": bundle_sha,
+            },
+            indent=2,
+        )
+        + "\n"
+    ).encode("utf-8")
+
+    private_key, cert_der, spki_der = load_or_create_signing_identity(
+        Path(key_path) if key_path else None,
+        Path(cert_path) if cert_path else None,
+    )
+
+    with TemporaryDirectory() as tmp:
+        unsigned_path = Path(tmp) / "unsigned.apk"
+        writer = _AlignedZipWriter(unsigned_path)
+        with zipfile.ZipFile(template, "r") as tpl_zip:
+            for info in tpl_zip.infolist():
+                if info.is_dir() or _should_skip_entry(info.filename, keep_runtime):
+                    continue
+                if info.filename == "AndroidManifest.xml":
+                    patched = patch_axml(tpl_zip.read(info.filename), replacements)
+                    writer.add_deflated_bytes("AndroidManifest.xml", patched)
+                elif info.compress_type == zipfile.ZIP_STORED:
+                    align = ALIGN_NATIVE_LIB if (info.filename.startswith("lib/") and info.filename.endswith(".so")) else ALIGN_STORED
+                    with tpl_zip.open(info, "r") as member_fp:
+                        writer.add_stored_stream(info.filename, member_fp, info.file_size, info.CRC, align)
+                else:
+                    writer.add_deflated_bytes(info.filename, tpl_zip.read(info.filename))
+        writer.add_stored_file("assets/standalone/project.aether", bundle, ALIGN_STORED)
+        writer.add_deflated_bytes("assets/standalone/config.json", config_bytes)
+        cd_offset, eocd_offset, total_len = writer.finish()
+
+        sign_apk_v2(unsigned_path, cd_offset, eocd_offset, total_len, out, private_key, cert_der, spki_der)
+
+    template_bytes = template.stat().st_size
+    size_bytes = out.stat().st_size
+    return {
+        "output": str(out),
+        "app_name": resolved_name,
+        "app_id": resolved_id,
+        "project_id": proj_meta["id"],
+        "project_version": proj_meta["version"],
+        "runtime": keep_runtime,
+        "show_dev_tools": bool(show_dev_tools),
+        "size_bytes": size_bytes,
+        "template_bytes": template_bytes,
+        "saved_bytes": template_bytes - size_bytes,
+        "bundle_sha256": bundle_sha,
+    }

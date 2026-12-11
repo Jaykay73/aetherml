@@ -22,6 +22,8 @@ import android.view.View;
 import android.view.WindowInsetsController;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -54,6 +56,7 @@ public final class MainActivity extends Activity {
     private static final int CAMERA_IMAGE = 5;
     private static final int TEST_AUDIO = 6;
     static final int EVAL_CSV = 7;
+    private static final int EXPORT_APK = 8;
     private static final int CAMERA_PERMISSION = 10;
     private static final int BENCHMARK_WARM_RUNS = 20;
     static final int HOME = 0;
@@ -118,6 +121,9 @@ public final class MainActivity extends Activity {
     private boolean openingLibrary = true;
     private String pickerProject;
     private String pendingCameraPath;
+    private String pendingApkName;
+    private boolean pendingApkDevTools;
+    private StandaloneConfig standaloneConfig = StandaloneConfig.normal();
     private int historyOffset;
 
     @Override
@@ -126,6 +132,9 @@ public final class MainActivity extends Activity {
         exportId = state == null ? null : state.getString("export_id");
         pickerProject = state == null ? null : state.getString("picker_project");
         pendingCameraPath = state == null ? null : state.getString("pending_camera_path");
+        pendingApkName = state == null ? null : state.getString("pending_apk_name");
+        pendingApkDevTools = state != null && state.getBoolean("pending_apk_devtools", false);
+        standaloneConfig = StandaloneConfig.load(this);
         TestSession retained = (TestSession) getLastNonConfigurationInstance();
         if (retained != null) session = retained;
         session.view = this;
@@ -141,11 +150,13 @@ public final class MainActivity extends Activity {
         }
         render();
         handleDeepLinkIntent(getIntent());
-        setBusy(true, "Opening saved projects");
+        setBusy(true, standaloneConfig.standalone ? "Loading bundled model" : "Opening saved projects");
         executor.submit(() -> {
             try {
                 store = new ProjectStore(this);
-                Project selected = store.current();
+                Project selected = standaloneConfig.standalone
+                        ? store.installBundled(standaloneConfig)
+                        : store.current();
                 changeRunner(selected);
                 update(() -> {
                     PickerResult pending = session.pendingPicker;
@@ -178,6 +189,7 @@ public final class MainActivity extends Activity {
     }
 
     private void handleDeepLinkIntent(Intent intent) {
+        if (standaloneConfig != null && standaloneConfig.standalone) return;
         if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
         String data = intent.getDataString();
         intent.setData(null);
@@ -194,6 +206,8 @@ public final class MainActivity extends Activity {
         state.putString("export_id", exportId);
         state.putString("picker_project", pickerProject);
         state.putString("pending_camera_path", pendingCameraPath);
+        state.putString("pending_apk_name", pendingApkName);
+        state.putBoolean("pending_apk_devtools", pendingApkDevTools);
         super.onSaveInstanceState(state);
     }
 
@@ -275,6 +289,8 @@ public final class MainActivity extends Activity {
     }
 
     private void render(String message) {
+        boolean isStandalone = standaloneConfig != null && standaloneConfig.standalone;
+        boolean showDevTools = !isStandalone || standaloneConfig.showDevTools;
         LinearLayout page = page(HOME);
         LinearLayout brandRow = new LinearLayout(this);
         brandRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -285,23 +301,33 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(dp(32), dp(32));
         markLp.setMarginEnd(dp(10));
         brandRow.addView(brandMark, markLp);
-        TextView brandTitle = text("AetherML", 30, INK, true);
+        String headerTitle = isStandalone ? standaloneConfig.appName : "AetherML";
+        TextView brandTitle = text(headerTitle, isStandalone ? 24 : 30, INK, true);
         brandTitle.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
         brandRow.addView(brandTitle);
-        brandRow.addView(AppTheme.pill(this, "v" + BuildConfig.VERSION_NAME, AppTheme.SURFACE, MUTED));
+        String headerBadge = isStandalone
+                ? (project != null ? "v" + project.version : "Offline")
+                : ("v" + BuildConfig.VERSION_NAME);
+        brandRow.addView(AppTheme.pill(this, headerBadge, AppTheme.SURFACE, MUTED));
         page.addView(brandRow);
-        String hardwareSpec = DeviceSpecs.homeSummary(this);
-        if (!hardwareSpec.isEmpty()) {
-            TextView specLine = AppTheme.mono(this, hardwareSpec, 12, MUTED, false);
-            specLine.setPadding(0, dp(3), 0, dp(8));
-            page.addView(specLine);
+        if (showDevTools) {
+            String hardwareSpec = DeviceSpecs.homeSummary(this);
+            if (!hardwareSpec.isEmpty()) {
+                TextView specLine = AppTheme.mono(this, hardwareSpec, 12, MUTED, false);
+                specLine.setPadding(0, dp(3), 0, dp(8));
+                page.addView(specLine);
+            }
         }
         LinearLayout shortcuts = new LinearLayout(this);
         shortcuts.setOrientation(LinearLayout.HORIZONTAL);
         page.addView(shortcuts);
-        compactNavButton(shortcuts, "Projects", () -> LibraryScreens.showProjects(this, store, project));
+        if (!isStandalone) {
+            compactNavButton(shortcuts, "Projects", () -> LibraryScreens.showProjects(this, store, project));
+        }
         compactNavButton(shortcuts, "Run history", () -> LibraryScreens.showHistory(this, runStore, 0, ""));
-        compactNavButton(shortcuts, "Runtime", () -> LibraryScreens.showRuntimeDialog(this));
+        if (showDevTools) {
+            compactNavButton(shortcuts, "Runtime", () -> LibraryScreens.showRuntimeDialog(this));
+        }
         if (!message.isEmpty()) {
             TextView notice = text(message, 14, AppTheme.COBALT, true);
             notice.setBackground(AppTheme.bordered(this, AppTheme.COBALT_SOFT, AppTheme.BORDER, 1, 10));
@@ -314,19 +340,23 @@ public final class MainActivity extends Activity {
         LinearLayout statusRow = createStatusRow();
         if (project != null) {
             LinearLayout test = card(page);
-            test.addView(text(project.name, 22, INK, true));
-            RuntimeConfig rtCfg = RuntimeConfig.load(this);
-            LinearLayout metaPills = new LinearLayout(this);
-            metaPills.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams mpLp = new LinearLayout.LayoutParams(-1, -2);
-            mpLp.setMargins(0, dp(6), 0, dp(4));
-            metaPills.addView(AppTheme.pill(this, "v" + project.version, AppTheme.SURFACE, AppTheme.MUTED));
-            TextView rtPill = AppTheme.pill(this, rtCfg.acceleratorLabel() + " \u00b7 " + rtCfg.threadLabel() + "T",
-                    AppTheme.COBALT_SOFT, AppTheme.COBALT);
-            LinearLayout.LayoutParams rtLp = new LinearLayout.LayoutParams(-2, -2);
-            rtLp.setMargins(dp(6), 0, 0, 0);
-            metaPills.addView(rtPill, rtLp);
-            test.addView(metaPills, mpLp);
+            if (!isStandalone || !project.name.equals(headerTitle)) {
+                test.addView(text(project.name, 22, INK, true));
+            }
+            if (!isStandalone || showDevTools) {
+                RuntimeConfig rtCfg = RuntimeConfig.load(this);
+                LinearLayout metaPills = new LinearLayout(this);
+                metaPills.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams mpLp = new LinearLayout.LayoutParams(-1, -2);
+                mpLp.setMargins(0, dp(6), 0, dp(4));
+                metaPills.addView(AppTheme.pill(this, "v" + project.version, AppTheme.SURFACE, AppTheme.MUTED));
+                TextView rtPill = AppTheme.pill(this, rtCfg.acceleratorLabel() + " \u00b7 " + rtCfg.threadLabel() + "T",
+                        AppTheme.COBALT_SOFT, AppTheme.COBALT);
+                LinearLayout.LayoutParams rtLp = new LinearLayout.LayoutParams(-2, -2);
+                rtLp.setMargins(dp(6), 0, 0, 0);
+                metaPills.addView(rtPill, rtLp);
+                test.addView(metaPills, mpLp);
+            }
 
             if (project.isImageOnly()) {
                 button(test, "Choose " + project.imageLabel, true, () -> openImage(TEST_IMAGE));
@@ -351,12 +381,21 @@ public final class MainActivity extends Activity {
             }
             LinearLayout benchRow = new LinearLayout(this);
             benchRow.setOrientation(LinearLayout.HORIZONTAL);
-            test.addView(benchRow);
             if (project.examples.length() > 0) {
                 button(benchRow, "Try an example", false, this::chooseExample);
             }
-            button(benchRow, "Benchmark (" + BENCHMARK_WARM_RUNS + "\u00d7)", false, this::startBenchmark);
-            button(test, "Evaluate test set", false, () -> evaluationController.start(this, project));
+            if (showDevTools) {
+                button(benchRow, "Benchmark (" + BENCHMARK_WARM_RUNS + "\u00d7)", false, this::startBenchmark);
+            }
+            if (benchRow.getChildCount() > 0) {
+                test.addView(benchRow);
+            }
+            if (showDevTools) {
+                button(test, "Evaluate test set", false, () -> evaluationController.start(this, project));
+            }
+            if (!isStandalone) {
+                button(test, "Export standalone APK", false, () -> showExportApkDialog(project));
+            }
             test.addView(statusRow);
 
             cancelEvalButton = new Button(this);
@@ -689,6 +728,15 @@ public final class MainActivity extends Activity {
                 writeExport(data.getData());
             } else {
                 exportId = null;
+            }
+            return;
+        }
+        if (request == EXPORT_APK) {
+            if (result == RESULT_OK && data != null && data.getData() != null) {
+                writeApkExport(data.getData());
+            } else {
+                pendingApkName = null;
+                pendingApkDevTools = false;
             }
             return;
         }
@@ -1336,6 +1384,159 @@ public final class MainActivity extends Activity {
             exportId = null;
             status.setText("No file picker is available on this phone.");
         }
+    }
+
+    void showExportApkDialog(Project target) {
+        if (busy || target == null || store == null) {
+            return;
+        }
+        LinearLayout box = column();
+        int pad = dp(20);
+        box.setPadding(pad, dp(12), pad, dp(4));
+
+        box.addView(text("App name", 14, INK, true));
+        EditText nameInput = new EditText(this);
+        nameInput.setText(target.name);
+        nameInput.setSingleLine(true);
+        nameInput.setSelection(nameInput.getText().length());
+        box.addView(nameInput);
+
+        String pkgId = AxmlPatcher.sanitizePackageId(target.id);
+        String stripHint = "onnx".equals(target.adapter.id)
+                ? "Strips unused LiteRT runtime (~4.5 MB saved)."
+                : ("litert".equals(target.adapter.id)
+                        ? "Strips unused ONNX Runtime (~18.5 MB saved)."
+                        : "");
+        TextView info = text("Package ID: " + pkgId + "\n"
+                + "Installs side-by-side as its own offline app without QR setup.\n"
+                + stripHint, 12, MUTED, false);
+        info.setPadding(0, dp(8), 0, dp(8));
+        box.addView(info);
+
+        CheckBox devToolsBox = new CheckBox(this);
+        devToolsBox.setText("Include Benchmark & Evaluation tools");
+        devToolsBox.setChecked(false);
+        box.addView(devToolsBox);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Export standalone APK")
+                .setView(box)
+                .setNeutralButton("Cancel", null)
+                .setNegativeButton("Share APK", (dialog, which) -> {
+                    String name = nameInput.getText().toString().trim();
+                    if (name.isEmpty()) name = target.name;
+                    shareStandaloneApk(target, name, devToolsBox.isChecked());
+                })
+                .setPositiveButton("Save APK", (dialog, which) -> {
+                    String name = nameInput.getText().toString().trim();
+                    if (name.isEmpty()) name = target.name;
+                    launchApkSavePicker(target, name, devToolsBox.isChecked());
+                })
+                .show();
+    }
+
+    private void launchApkSavePicker(Project target, String appName, boolean showDevTools) {
+        try {
+            pendingApkName = appName;
+            pendingApkDevTools = showDevTools;
+            Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            picker.addCategory(Intent.CATEGORY_OPENABLE);
+            picker.setType("application/vnd.android.package-archive");
+            picker.putExtra(Intent.EXTRA_TITLE, ApkExporter.suggestedFilename(appName));
+            startActivityForResult(picker, EXPORT_APK);
+        } catch (ActivityNotFoundException error) {
+            pendingApkName = null;
+            pendingApkDevTools = false;
+            status.setText("No file picker is available on this phone.");
+        }
+    }
+
+    private File prepareExportsDir() throws IOException {
+        File exportsDir = new File(getCacheDir(), "exports");
+        if (!exportsDir.isDirectory() && !exportsDir.mkdirs()) {
+            throw new IOException("Could not prepare export folder.");
+        }
+        File[] stale = exportsDir.listFiles();
+        if (stale != null) {
+            for (File f : stale) {
+                if (f.isFile()) f.delete();
+            }
+        }
+        return exportsDir;
+    }
+
+    private void shareStandaloneApk(Project target, String appName, boolean showDevTools) {
+        if (busy || target == null || store == null) return;
+        setBusy(true, "Building standalone APK");
+        executor.submit(() -> {
+            try {
+                File exportsDir = prepareExportsDir();
+                File outFile = new File(exportsDir, ApkExporter.suggestedFilename(appName));
+                ApkExporter.ExportSummary summary = ApkExporter.export(
+                        this, store, target, appName, showDevTools, outFile);
+                double mb = summary.sizeBytes / (1024.0 * 1024.0);
+                update(() -> {
+                    setBusy(false, String.format(Locale.US,
+                            "Built standalone APK (%.1f MB \u00b7 %s)", mb, summary.appId));
+                    try {
+                        Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", outFile);
+                        Intent share = new Intent(Intent.ACTION_SEND);
+                        share.setType("application/vnd.android.package-archive");
+                        share.putExtra(Intent.EXTRA_STREAM, uri);
+                        share.putExtra(Intent.EXTRA_SUBJECT, summary.appName + " Android APK");
+                        share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(Intent.createChooser(share, "Share " + summary.appName + " APK"));
+                    } catch (ActivityNotFoundException | SecurityException shareErr) {
+                        Toast.makeText(this, "No share target available; try Save APK.", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } catch (Exception error) {
+                update(() -> setBusy(false, "Could not build standalone APK: " + error.getMessage()));
+            }
+        });
+    }
+
+    private void writeApkExport(Uri uri) {
+        String appName = pendingApkName;
+        boolean devTools = pendingApkDevTools;
+        pendingApkName = null;
+        pendingApkDevTools = false;
+        Project target = project;
+        if (target == null || store == null) {
+            status.setText("Open a project before exporting a standalone APK.");
+            return;
+        }
+        setBusy(true, "Building standalone APK");
+        executor.submit(() -> {
+            File tempApk = null;
+            try {
+                File exportsDir = prepareExportsDir();
+                tempApk = File.createTempFile("standalone-", ".apk", exportsDir);
+                ApkExporter.ExportSummary summary = ApkExporter.export(
+                        this, store, target, appName, devTools, tempApk);
+                try (java.io.FileInputStream src = new java.io.FileInputStream(tempApk);
+                        OutputStream dst = getContentResolver().openOutputStream(uri, "w")) {
+                    if (dst == null) {
+                        throw new IOException("Could not open the selected location.");
+                    }
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = src.read(buf)) != -1) {
+                        dst.write(buf, 0, n);
+                    }
+                }
+                double mb = summary.sizeBytes / (1024.0 * 1024.0);
+                update(() -> {
+                    setBusy(false, String.format(Locale.US,
+                            "Standalone APK saved (%.1f MB \u00b7 %s)", mb, summary.appId));
+                    Toast.makeText(this, "Exported standalone APK", Toast.LENGTH_SHORT).show();
+                });
+            } catch (Exception error) {
+                update(() -> setBusy(false, "Could not export standalone APK: " + error.getMessage()));
+            } finally {
+                if (tempApk != null) tempApk.delete();
+            }
+        });
     }
 
     private void writeExport(Uri uri) {

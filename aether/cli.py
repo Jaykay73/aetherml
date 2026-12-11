@@ -10,6 +10,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from . import __version__
+from .apk_export import export_standalone_apk
 from .bundle import read_manifest
 from .compatibility import TARGET, finding, load_contract
 from .diff import compare_reports, format_diff_report, load_report_json
@@ -182,6 +183,19 @@ def main(argv=None):
     diff_cmd.add_argument("--candidate-label", default=None, help="Optional display label for candidate report.")
     diff_cmd.add_argument("--json", action="store_true", help="Print comparison metrics as JSON.")
     diff_cmd.add_argument("-o", "--output", type=Path, default=None, help="Optional path to write comparison JSON report.")
+    export_apk_cmd = subcommands.add_parser(
+        "export-apk", help="Build a standalone single-model Android APK from an app spec or .aether bundle.",
+    )
+    export_apk_cmd.add_argument("project", type=Path, help="Python AppSpec (.py) or packaged .aether bundle.")
+    export_apk_cmd.add_argument("-o", "--output", type=Path, default=None, help="Output .apk path.")
+    export_apk_cmd.add_argument("--name", default=None, help="Android launcher app name (defaults to project name).")
+    export_apk_cmd.add_argument("--app-id", default=None, help="Android applicationId (defaults to dev.aether.app.<id>).")
+    export_apk_cmd.add_argument("--template", type=Path, default=None, help="Base AetherML.apk path (auto-downloaded if omitted).")
+    export_apk_cmd.add_argument("--target", default=TARGET, help=f"Installed app target. Defaults to {TARGET}.")
+    export_apk_cmd.add_argument("--dev-tools", action="store_true", help="Keep Benchmark and Evaluate test set buttons visible.")
+    export_apk_cmd.add_argument("--key", type=Path, default=None, help="PEM EC signing private key path.")
+    export_apk_cmd.add_argument("--cert", type=Path, default=None, help="PEM signing X.509 certificate path.")
+    export_apk_cmd.add_argument("--json", action="store_true", help="Print export metadata as JSON.")
     args = parser.parse_args(argv)
     try:
         if args.command == "capabilities":
@@ -255,7 +269,7 @@ def main(argv=None):
                         app_url=args.app_url,
                     )
             return 0
-        if args.command in ("diff", "compare"):
+        if args.command == "diff" or args.command == "compare":
             base_json = load_report_json(args.baseline)
             cand_json = load_report_json(args.candidate)
             report = compare_reports(
@@ -268,6 +282,26 @@ def main(argv=None):
                 args.output.parent.mkdir(parents=True, exist_ok=True)
                 args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
             print(json.dumps(report, indent=2, allow_nan=False) if args.json else format_diff_report(report))
+            return 0
+        if args.command == "export-apk":
+            with _project_bundle(args.project, args.target) as bundle:
+                summary = export_standalone_apk(
+                    bundle,
+                    args.output,
+                    app_name=args.name,
+                    app_id=args.app_id,
+                    template_apk=args.template,
+                    show_dev_tools=args.dev_tools,
+                    key_path=args.key,
+                    cert_path=args.cert,
+                    target=args.target,
+                )
+            if args.json:
+                print(json.dumps(summary, indent=2))
+            else:
+                mb = summary["size_bytes"] / (1024 * 1024)
+                print(f"Exported standalone APK: {summary['output']} ({mb:.1f} MB)")
+                print(f"App name: {summary['app_name']} | Package ID: {summary['app_id']} | Runtime: {summary['runtime']}")
             return 0
         if args.command == "eval":
             targets = None
@@ -313,3 +347,7 @@ def main(argv=None):
     except KeyboardInterrupt:
         return 130
     return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

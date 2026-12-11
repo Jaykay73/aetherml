@@ -125,6 +125,8 @@ final class LibraryScreens {
                         }
                     }
                     if (activeProject != null) {
+                        activity.button(page, "Export standalone APK", false,
+                                () -> activity.showExportApkDialog(activeProject));
                         activity.destructiveButton(page, "Delete current project",
                                 () -> confirmDeleteProject(activity, store, activeProject));
                     }

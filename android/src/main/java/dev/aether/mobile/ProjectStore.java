@@ -10,6 +10,7 @@ import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -24,6 +25,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+import java.util.zip.ZipOutputStream;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -265,6 +267,91 @@ final class ProjectStore {
         }
     }
 
+    Project installBundled(StandaloneConfig config) throws Exception {
+        File marker = new File(root, "standalone-installed.sha256");
+        if (config.bundleSha256 != null && !config.bundleSha256.isEmpty() && marker.isFile()) {
+            try (FileInputStream in = new FileInputStream(marker)) {
+                String savedSha = readText(in).trim();
+                Project existing = current();
+                if (config.bundleSha256.equals(savedSha) && existing != null) {
+                    return existing;
+                }
+            } catch (IOException | JSONException ignored) {
+                // Reinstall bundled archive if marker or active project is unreadable
+            }
+        }
+        File bundle;
+        synchronized (INSTALL_LOCK) {
+            bundle = File.createTempFile("download-", ".aether", root);
+            ACTIVE_DOWNLOADS.add(bundle);
+        }
+        try {
+            MessageDigest digest = Pairing.sha256();
+            try (InputStream src = context.getAssets().open(config.bundleAsset);
+                    FileOutputStream dst = new FileOutputStream(bundle)) {
+                Pairing.copy(src, dst, digest, Pairing.BUNDLE_LIMIT);
+                dst.getFD().sync();
+            }
+            String actualSha = Pairing.hex(digest.digest());
+            if (config.bundleSha256 != null && !config.bundleSha256.isEmpty()
+                    && !config.bundleSha256.equals(actualSha)) {
+                throw new IOException("The bundled standalone project failed its checksum verification.");
+            }
+            ImportResult imported;
+            synchronized (INSTALL_LOCK) {
+                imported = install(bundle, null);
+                try (FileOutputStream out = new FileOutputStream(marker)) {
+                    out.write(actualSha.getBytes(StandardCharsets.UTF_8));
+                    out.getFD().sync();
+                }
+            }
+            return imported.project;
+        } finally {
+            synchronized (INSTALL_LOCK) {
+                ACTIVE_DOWNLOADS.remove(bundle);
+                bundle.delete();
+            }
+        }
+    }
+
+    void writeProjectArchive(Project project, OutputStream out) throws IOException, JSONException {
+        JSONObject manifest = new JSONObject(project.manifestText);
+        JSONArray inventory = manifest.getJSONArray("files");
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry("manifest.json"));
+            zip.write(project.manifestText.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            byte[] buf = new byte[65536];
+            for (int i = 0; i < inventory.length(); i++) {
+                JSONObject record = inventory.getJSONObject(i);
+                String path = record.getString("path");
+                String expectedSha = record.getString("sha256");
+                long expectedSize = record.getLong("bytes");
+                File srcFile = project.assetFile(path);
+                if (!srcFile.isFile()) {
+                    throw new IOException("Missing installed project asset: " + path);
+                }
+                ZipEntry entry = new ZipEntry(path);
+                zip.putNextEntry(entry);
+                MessageDigest digest = Pairing.sha256();
+                long total = 0;
+                try (FileInputStream in = new FileInputStream(srcFile)) {
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        digest.update(buf, 0, n);
+                        zip.write(buf, 0, n);
+                        total += n;
+                    }
+                }
+                if (total != expectedSize || !expectedSha.equals(Pairing.hex(digest.digest()))) {
+                    throw new IOException("Installed project asset failed checksum verification: " + path);
+                }
+                zip.closeEntry();
+            }
+            zip.finish();
+        }
+    }
+
     private ImportResult install(File bundle, Pairing pairing) throws Exception {
         JSONObject library = readIndex();
         JSONObject projects = library.getJSONObject("projects");
@@ -314,12 +401,14 @@ final class ProjectStore {
             Map<String, Object> parsedManifest = StrictJson.parseObject(manifestText);
             JSONObject manifest = new JSONObject(manifestText);
             Project project = new Project(candidate, manifestText, manifest, parsedManifest, adapter);
-            if (!project.name.equals(pairing.projectName) || !project.version.equals(pairing.projectVersion)) {
-                throw new IOException("The project name or version differs from the QR code.");
-            }
-            if (pairing.requiredRuntime != null && !pairing.requiredRuntime.equals(
-                    project.adapter.id + "@" + project.runtimeVersion())) {
-                throw new IOException("The project's runtime differs from the QR code. Generate a fresh project QR.");
+            if (pairing != null) {
+                if (!project.name.equals(pairing.projectName) || !project.version.equals(pairing.projectVersion)) {
+                    throw new IOException("The project name or version differs from the QR code.");
+                }
+                if (pairing.requiredRuntime != null && !pairing.requiredRuntime.equals(
+                        project.adapter.id + "@" + project.runtimeVersion())) {
+                    throw new IOException("The project's runtime differs from the QR code. Generate a fresh project QR.");
+                }
             }
             extractAssets(archive, manifest.getJSONArray("files"), project);
             try (PipelineRunner runner = PipelineRunner.create(context, project)) {

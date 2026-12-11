@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.8.6] - 2026-12-12
+
+### Added
+- **Standalone Single-Model APK Export (On-Phone + Laptop CLI):** Turn any verified model into a dedicated, installable offline Android APK that runs side-by-side alongside AetherML without QR setup:
+  - **On Android (`ApkExporter`, `AxmlPatcher`, `ApkV2Signer`, `StandaloneConfig`):** Tap **Export standalone APK** on Home or **Projects**, customize the app title, optionally include Benchmark & Evaluation tools, and **Save APK** or **Share APK** via `FileProvider`.
+  - **Laptop CLI (`aether export-apk` & Python `export_standalone_apk`):** Repackage any `.py` AppSpec or `.aether` bundle cleanly in pure Python with zero Android SDK or Gradle required.
+- Automatic unused runtime stripping when exporting standalone APKs: removes LiteRT native libraries (~4.5 MB saved) for ONNX pipelines and ONNX Runtime native libraries (~18.5 MB saved) for LiteRT pipelines, with 16 KB `.so` alignment (Android 15 ready) and APK Signature Scheme v2 signing.
+- Pure-Java and Python tests in `ApkExportTest.java`, `tests/test_java_parity.py`, and `tests/test_native_sdk.py` verified against `apksigner verify`.
+
 ## [0.8.5] - 2026-12-11
 
 ### Added
