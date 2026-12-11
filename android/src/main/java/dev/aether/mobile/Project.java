@@ -32,6 +32,7 @@ final class Project {
     final String audioName;
     final String audioLabel;
     final JSONArray examples;
+    final String evalSetAsset;
     private final JSONObject compatibility;
     private String fingerprint;
 
@@ -53,6 +54,8 @@ final class Project {
         parsedSteps = (List<Map<String, Object>>) parsedManifest.get("steps");
         outputs = manifest.getJSONArray("outputs");
         examples = manifest.getJSONArray("examples");
+        JSONObject evalObj = manifest.optJSONObject("eval_set");
+        evalSetAsset = evalObj != null ? evalObj.optString("asset", "") : "";
 
         JSONArray tabular = new JSONArray();
         JSONObject img = null;
@@ -97,6 +100,10 @@ final class Project {
 
     boolean hasMediaInput() {
         return imageField != null || audioField != null;
+    }
+
+    boolean hasBundledEvalSet() {
+        return !evalSetAsset.isEmpty();
     }
 
     String contentFingerprint() {

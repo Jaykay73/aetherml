@@ -11,6 +11,7 @@ from time import perf_counter_ns
 from uuid import NAMESPACE_URL, uuid5
 
 from .compatibility import TARGET
+from .eval import evaluate_spec, load_tabular_csv
 from .models import LiteRTModel, OnnxModel, SklearnModel
 from .native_ops import (
     NATIVE_EXECUTION, AffineValues, AudioPreprocess, Classify, DetectBoxes, ExtractScalar, ImagePreprocess,
@@ -98,6 +99,7 @@ class AppSpec:
         self, *steps, inputs, outputs, name="Model", version="1", project_id=None, root=None,
         sources=(), requirements=(), requires_python=">=3.11", examples=(),
         runtime=None, runtime_version="", capabilities=(), min_android_api=None, android_abis=(),
+        eval_set=None,
     ):
         self.name = name
         self.version = version
@@ -132,6 +134,20 @@ class AppSpec:
             raise PipelineError("Supply examples using Example.")
         if len({example.name for example in self.examples}) != len(self.examples):
             raise PipelineError("Example names must be unique.")
+        if eval_set is None:
+            self.eval_set = None
+        else:
+            if any(item.kind in ("image", "audio") for item in self.inputs):
+                raise PipelineError("Bundled eval_set CSV requires a tabular app spec without image or audio inputs.")
+            if isinstance(eval_set, Asset):
+                raw_eval = eval_set.path
+            elif isinstance(eval_set, (str, Path)):
+                raw_eval = portable_path(eval_set)
+            else:
+                raise PipelineError("Supply eval_set as a project-relative CSV path or Asset.")
+            if not raw_eval.lower().endswith(".csv"):
+                raise PipelineError("eval_set must point to a .csv file.")
+            self.eval_set = raw_eval
         self._steps = self._bind(steps)
         automatic = ["pillow"] if any(item.kind == "image" for item in self.inputs) else []
         for bound in self._steps:
@@ -327,6 +343,11 @@ class AppSpec:
             control.validate(example.expected[control.name])
         check_json(dict(example.expected), f"Example '{example.name}'")
 
+    def evaluate(self, data=None, *, targets=None):
+        """Evaluate this tabular app spec across a CSV test set and return metrics."""
+        with self._lock:
+            return evaluate_spec(self, data, targets=targets)
+
     def check(self):
         """Compare declared examples against their expected outputs."""
         results = []
@@ -431,6 +452,12 @@ class AppSpec:
             "steps": steps,
             "examples": examples,
         }
+        if self.eval_set is not None:
+            csv_file = local_file(self.root, self.eval_set, "Evaluation CSV")
+            load_tabular_csv(csv_file, self.inputs, self.outputs)
+            eval_entry = f"assets/{self.eval_set}"
+            _add_asset(assets, eval_entry, csv_file)
+            manifest["eval_set"] = {"format": "csv", "asset": eval_entry}
         return manifest, {**sources, **assets}
 
     def package(self, output, *, target=TARGET):

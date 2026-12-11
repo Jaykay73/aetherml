@@ -22,6 +22,7 @@ from aether import (
     LiteRTModel, MathTransform, OneHotEncode, OnnxModel, Output, Pipeline,
     TabularFeatures, TextTokenize, read_manifest,
 )
+from aether.eval import compute_classification, compute_latency, compute_regression
 from aether.native_ops import preprocess_audio_bytes
 from aether.android_profile import content_fingerprint
 from aether.compatibility import load_contract
@@ -64,8 +65,10 @@ class JavaParityTests(unittest.TestCase):
                 android_src / "main/java/dev/aether/mobile/StrictJson.java",
                 android_src / "main/java/dev/aether/mobile/CanonicalJson.java",
                 android_src / "main/java/dev/aether/mobile/BenchmarkStats.java",
+                android_src / "main/java/dev/aether/mobile/CsvTable.java",
                 android_src / "main/java/dev/aether/mobile/CompatibilityChecker.java",
                 android_src / "main/java/dev/aether/mobile/DeviceSpecFormat.java",
+                android_src / "main/java/dev/aether/mobile/EvalMetrics.java",
                 android_src / "main/java/dev/aether/mobile/TensorValue.java",
                 android_src / "main/java/dev/aether/mobile/NativeOps.java",
                 android_src / "main/java/dev/aether/mobile/NumericText.java",
@@ -75,6 +78,7 @@ class JavaParityTests(unittest.TestCase):
                 android_src / "test/java/dev/aether/mobile/StrictJsonAndContractTest.java",
                 android_src / "test/java/dev/aether/mobile/BenchmarkStatsTest.java",
                 android_src / "test/java/dev/aether/mobile/DeviceSpecFormatTest.java",
+                android_src / "test/java/dev/aether/mobile/EvalMetricsTest.java",
                 android_src / "test/java/dev/aether/mobile/NativeOpsParityTest.java",
                 android_src / "test/java/dev/aether/mobile/NumericTextTest.java",
                 android_src / "test/java/dev/aether/mobile/ProjectActivationTest.java",
@@ -343,7 +347,55 @@ class JavaParityTests(unittest.TestCase):
             }
             (work / "vectors.json").write_text(json.dumps(vectors), encoding="utf-8")
 
+            # Build evaluation parity vectors (manifest eval_set + regression + classification + latency).
+            eval_csv_path = work / "parity_eval.csv"
+            eval_csv_path.write_text("a,b,prediction\n1.0,2.0,yes\n0.0,1.0,no\n", encoding="utf-8")
+            eval_pipe = Pipeline(
+                TabularFeatures(("a", "b")),
+                onnx_step,
+                Classify("probs", ("no", "yes")),
+                name="Parity Eval", project_id="parity-eval", version="1", root=work,
+                inputs=[Input("a", float, default=1.0), Input("b", float, default=2.0)],
+                outputs=[Output.label("prediction")],
+                eval_set="parity_eval.csv",
+            )
+            valid_eval_manifest = read_manifest(eval_pipe.package(work / "eval.aether"))
+            bad_missing = copy.deepcopy(valid_eval_manifest)
+            bad_missing["eval_set"] = {"format": "csv", "asset": "assets/missing.csv"}
+            bad_ext = copy.deepcopy(valid_eval_manifest)
+            bad_ext["eval_set"] = {"format": "csv", "asset": "assets/clf.onnx"}
+            bad_media = copy.deepcopy(litert_manifest)
+            bad_media["eval_set"] = {"format": "csv", "asset": "assets/tiny.tflite"}
+
+            reg_csv_text = "\ufeffa,y\n1,10.0\n2,15.0\n3,20.0\n4,25.0\n5,30.0\n6,35.0\n"
+            reg_preds = [11.5, 13.0, 20.0, 29.0, 27.5, 34.0]
+            reg_samples = [(i + 1, y, p) for i, (y, p) in enumerate(zip([10.0, 15.0, 20.0, 25.0, 30.0, 35.0], reg_preds))]
+
+            clf_csv_text = "x,label\n1,cat\n2,dog\n3,bird\n4,cat\n5,dog\n6,cat\n7,bird\n"
+            clf_preds = ["cat", "cat", "bird", "dog", "dog", "cat", "cat"]
+            clf_confs = [0.95, 0.88, 0.90, 0.72, 0.80, 0.99, 0.92]
+            clf_samples = [(i + 1, e, p, c) for i, (e, p, c) in enumerate(
+                zip(["cat", "dog", "bird", "cat", "dog", "cat", "bird"], clf_preds, clf_confs)
+            )]
+
+            durations_ms = [1.25, 2.5, 1.8, 3.1, 1.4, 2.2, 4.9]
+            eval_vectors = {
+                "valid_eval_manifest": json.dumps(valid_eval_manifest),
+                "invalid_eval_manifests": [json.dumps(bad_missing), json.dumps(bad_ext), json.dumps(bad_media)],
+                "reg_csv": reg_csv_text,
+                "reg_predictions": reg_preds,
+                "reg_expected": compute_regression(reg_samples),
+                "clf_csv": clf_csv_text,
+                "clf_predictions": clf_preds,
+                "clf_confidences": clf_confs,
+                "clf_expected": compute_classification(clf_samples),
+                "durations_ms": durations_ms,
+                "latency_expected": compute_latency(durations_ms),
+            }
+            (work / "eval_vectors.json").write_text(json.dumps(eval_vectors), encoding="utf-8")
+
             subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.StrictJsonAndContractTest", str(work)], check=True)
+            subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.EvalMetricsTest", str(work)], check=True)
             subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.NativeOpsParityTest", str(work)], check=True)
             subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.BenchmarkStatsTest"], check=True)
             subprocess.run([java, "-ea", "-cp", str(classes_dir), "dev.aether.mobile.NumericTextTest"], check=True)

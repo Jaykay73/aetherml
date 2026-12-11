@@ -1365,3 +1365,16 @@ def validate_native_manifest(manifest, *, inventory=None):
                         for item in val
                     )):
                         raise ValueError(f"Expected output '{out_name}' must be a list of detection boxes.")
+
+    if "eval_set" in manifest and manifest["eval_set"] is not None:
+        eval_set = manifest["eval_set"]
+        if (
+            not isinstance(eval_set, dict)
+            or set(eval_set) != {"format", "asset"}
+            or eval_set.get("format") != "csv"
+            or not isinstance(eval_set.get("asset"), str)
+            or not eval_set["asset"].lower().endswith(".csv")
+            or eval_set["asset"] not in file_paths
+            or any(kind in ("image", "audio") for kind in inputs.values())
+        ):
+            raise ValueError("Invalid eval_set declaration.")

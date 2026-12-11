@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 
 from .bundle import read_manifest
 from .compatibility import TARGET, finding, load_contract
+from .eval import format_eval_report
 from .pipeline import AppSpec
 from .schema import SpecError, check_key
 from .targets import check_bundle, check_spec, definition_error, failure_report, preflight
@@ -157,6 +158,15 @@ def main(argv=None):
     init_cmd.add_argument("--runtime", choices=("onnx", "litert"), default="onnx", help="Target mobile runtime.")
     init_cmd.add_argument("--kind", choices=("tabular", "image"), default="tabular", help="Starter app spec template kind.")
     init_cmd.add_argument("--force", action="store_true", help="Overwrite existing template files.")
+    eval_cmd = subcommands.add_parser("eval", help="Evaluate a tabular app spec against a CSV test set.")
+    eval_cmd.add_argument("definition", type=Path, help="Python file defining an AppSpec.")
+    eval_cmd.add_argument("data", nargs="?", type=Path, default=None, help="Optional CSV test set path (defaults to eval_set on AppSpec).")
+    eval_cmd.add_argument(
+        "--target", action="append", default=None,
+        help="Map expected CSV column name (e.g. --target price or --target out_name=price).",
+    )
+    eval_cmd.add_argument("--json", action="store_true", help="Print full evaluation metrics as JSON.")
+    eval_cmd.add_argument("-o", "--output", type=Path, default=None, help="Optional path to write evaluation JSON report.")
     args = parser.parse_args(argv)
     try:
         if args.command == "capabilities":
@@ -234,6 +244,26 @@ def main(argv=None):
         if args.command == "package":
             destination = args.output or args.definition.with_suffix(".aether")
             print(app_spec.package(destination, target=None if args.target == "desktop" else args.target))
+        elif args.command == "eval":
+            targets = None
+            if args.target:
+                if any("=" in item for item in args.target):
+                    targets = {}
+                    for item in args.target:
+                        if "=" not in item:
+                            raise SpecError(f"Mix of plain and key=col --target flags is not supported ({item!r}).")
+                        out_name, csv_col = item.split("=", 1)
+                        targets[out_name.strip()] = csv_col.strip()
+                elif len(args.target) == 1:
+                    targets = args.target[0].strip()
+                else:
+                    raise SpecError("Use --target out_name=col_name when mapping multiple target columns.")
+            report = app_spec.evaluate(args.data, targets=targets)
+            if args.output is not None:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+            print(json.dumps(report, indent=2, allow_nan=False) if args.json else format_eval_report(report))
+            return 0 if report["rows_evaluated"] > 0 else 1
         else:
             inputs = json.loads(args.input.read_text(encoding="utf-8-sig"))
             print(json.dumps(app_spec.run(inputs), indent=2))

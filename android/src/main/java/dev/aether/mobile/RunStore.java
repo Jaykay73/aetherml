@@ -182,6 +182,16 @@ final class RunStore extends SQLiteOpenHelper {
 
         Record finish(Context context, Project project, JSONObject outputs, String error,
                 PipelineRunner runner, BenchmarkStats benchmark) throws JSONException, IOException {
+            return finishInternal(context, project, outputs, error, runner, benchmark, null);
+        }
+
+        Record finishEvaluation(Context context, Project project, JSONObject evaluation, String error,
+                PipelineRunner runner) throws JSONException, IOException {
+            return finishInternal(context, project, null, error, runner, null, evaluation);
+        }
+
+        private Record finishInternal(Context context, Project project, JSONObject outputs, String error,
+                PipelineRunner runner, BenchmarkStats benchmark, JSONObject evaluation) throws JSONException, IOException {
             JSONObject identity = new JSONObject().put("id", project.id).put("name", project.name)
                     .put("version", project.version).put("content_sha256", project.contentFingerprint());
             JSONObject device = DeviceSpecs.collect(context);
@@ -205,10 +215,14 @@ final class RunStore extends SQLiteOpenHelper {
                     .put("model_loads", spans(timing.modelLoads))
                     .put("project", identity).put("started_at_epoch_ms", wallTime)
                     .put("elapsed_ms", timing.totalMs == null ? timing.attemptMs : timing.totalMs)
-                    .put("status", error == null ? "success" : "failed").put("outputs", outputs)
+                    .put("status", error == null ? "success" : "failed")
+                    .put("outputs", outputs == null ? JSONObject.NULL : outputs)
                     .put("error", error).put("failure", failure).put("log", events).put("device", device)
                     .put("memory", memory).put("runtime", runtime)
                     .put("result_views", project.outputs);
+            if (evaluation != null) {
+                report.put("evaluation", evaluation);
+            }
             if (benchmark != null) {
                 report.put("benchmark", new JSONObject()
                         .put("warm_runs", benchmark.warmRuns)
@@ -289,6 +303,26 @@ final class RunStore extends SQLiteOpenHelper {
         }
 
         String title() {
+            JSONObject eval = json.optJSONObject("evaluation");
+            if (eval != null) {
+                int rows = eval.optInt("rows_evaluated", 0);
+                if (!"success".equals(json.optString("status")) || rows <= 0) {
+                    return "Failed evaluation";
+                }
+                JSONObject metrics = eval.optJSONObject("metrics");
+                JSONObject primary = metrics == null ? null : metrics.optJSONObject(eval.optString("primary_output"));
+                if (primary != null) {
+                    String task = primary.optString("task");
+                    if ("regression".equals(task)) {
+                        return "Eval \u00b7 MAE " + formatTitleNumber(primary.optDouble("mae")) + " \u00b7 " + rows + " rows";
+                    }
+                    if ("classification".equals(task)) {
+                        return String.format(Locale.ROOT, "Eval \u00b7 %.1f%% acc \u00b7 %d rows",
+                                primary.optDouble("accuracy") * 100.0, rows);
+                    }
+                }
+                return "Eval \u00b7 " + rows + " rows";
+            }
             JSONObject output = json.optJSONObject("outputs");
             if (output == null) {
                 return "Failed run";
@@ -307,6 +341,14 @@ final class RunStore extends SQLiteOpenHelper {
                 return count == 1 && !topLbl.isEmpty() ? topLbl : count + " detections";
             }
             return (output.optString(first.optString("name")) + " " + first.optString("unit")).trim();
+        }
+
+        private static String formatTitleNumber(double value) {
+            if (!Double.isFinite(value)) return "\u2014";
+            double abs = Math.abs(value);
+            if (abs >= 100.0) return String.format(Locale.ROOT, "%.1f", value);
+            if (abs >= 1.0) return String.format(Locale.ROOT, "%.2f", value);
+            return String.format(Locale.ROOT, "%.3f", value);
         }
 
         String summary() {

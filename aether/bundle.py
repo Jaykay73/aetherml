@@ -245,6 +245,19 @@ def _verify_references(manifest, inventory):
                     raise ValueError
                 for output in outputs:
                     output.validate(expected[output.name])
+        if "eval_set" in manifest and manifest["eval_set"] is not None:
+            eval_set = manifest["eval_set"]
+            if (
+                not isinstance(eval_set, dict)
+                or set(eval_set) != {"format", "asset"}
+                or eval_set.get("format") != "csv"
+                or not isinstance(eval_set.get("asset"), str)
+                or not eval_set["asset"].startswith("assets/")
+                or not eval_set["asset"].lower().endswith(".csv")
+                or eval_set["asset"] not in inventory
+                or any(control.kind in ("image", "audio") for control in inputs)
+            ):
+                raise ValueError
     except (KeyError, TypeError, AttributeError, ValueError) as error:
         raise PipelineError("Invalid pipeline bindings or missing files in the bundle manifest.") from error
 

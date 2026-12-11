@@ -396,6 +396,22 @@ final class CompatibilityChecker {
             }
         }
 
+        // Validate optional bundled eval_set CSV schema.
+        Object evalObj = manifest.get("eval_set");
+        if (evalObj != null) {
+            Map<String, Object> evalSet = optMap(manifest, "eval_set");
+            if (evalSet == null
+                    || !evalSet.keySet().equals(Set.of("format", "asset"))
+                    || !"csv".equals(evalSet.get("format"))
+                    || !(evalSet.get("asset") instanceof String)
+                    || !((String) evalSet.get("asset")).toLowerCase(java.util.Locale.ROOT).endsWith(".csv")
+                    || !filePaths.contains(evalSet.get("asset"))
+                    || inputKinds.containsValue("image")
+                    || inputKinds.containsValue("audio")) {
+                throw fail("adapter.validation_failed", "Invalid eval_set declaration.");
+            }
+        }
+
         // Verify compatibility plan matches computed requirements.
         Map<String, Object> compatRt = optMap(compat, "runtime");
         if (compatRt == null || !selectedRuntimeId.equals(compatRt.get("id"))

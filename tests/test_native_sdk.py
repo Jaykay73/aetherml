@@ -18,7 +18,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import numpy as np
 from PIL import Image
 from sklearn.compose import ColumnTransformer
-from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.pipeline import Pipeline as SkPipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.tree import DecisionTreeRegressor
@@ -726,3 +726,196 @@ class NativeModelAndPackagingTests(unittest.TestCase):
         self.assertEqual(Input("d", "str").kind, "text")
         with self.assertRaises(SpecError):
             Input("b", "int", default=True)
+
+    def test_tabular_eval_regression_and_classification(self):
+        from skl2onnx.common.data_types import FloatTensorType
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. Regression ONNX model: y = 2*a + 3*b + 1
+            X_reg = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [2.0, 3.0]], dtype=np.float32)
+            y_reg = 2.0 * X_reg[:, 0] + 3.0 * X_reg[:, 1] + 1.0
+            reg = LinearRegression().fit(X_reg, y_reg)
+            reg_step = OnnxModel.from_sklearn(
+                reg, "reg_eval.onnx", [("features", FloatTensorType([None, 2]))],
+                root=root, inputs={"features": "features"}, outputs={"variable": "raw"},
+            )
+            reg_csv = root / "reg_test.csv"
+            reg_csv.write_text(
+                "\ufeffa,b,predicted_value\n"
+                "1,0,3.0\n"
+                "0,1,4.0\n"
+                "2,2,12.0\n"
+                "3,1,9.0\n"
+                "1,1,7.0\n"
+                "0,0,0.0\n"
+                "bad,1,4.0\n",
+                encoding="utf-8",
+            )
+            reg_app = AppSpec(
+                TabularFeatures(("a", "b")),
+                reg_step,
+                ExtractScalar("raw", "predicted_value"),
+                name="Eval Reg", project_id="eval-reg", version="1", root=root,
+                inputs=[Input("a", "float"), Input("b", "float")],
+                outputs=[Output("predicted_value", "score", label="Predicted")],
+                eval_set="reg_test.csv",
+            )
+            reg_report = reg_app.evaluate()
+            self.assertEqual(reg_report["rows_total"], 7)
+            self.assertEqual(reg_report["rows_evaluated"], 6)
+            self.assertEqual(reg_report["rows_failed"], 1)
+            self.assertEqual(reg_report["errors"][0]["row"], 7)
+            m_reg = reg_report["metrics"]["predicted_value"]
+            self.assertEqual(m_reg["task"], "regression")
+            self.assertAlmostEqual(m_reg["mae"], (0 + 0 + 1 + 1 + 1 + 1) / 6.0, places=5)
+            self.assertIsNotNone(m_reg["r2"])
+            self.assertEqual(len(m_reg["worst"]), 5)
+            self.assertGreater(reg_report["latency"]["throughput_rps"], 0.0)
+
+            # Packaging bundles the CSV; spec without eval_set omits eval_set from manifest.
+            reg_bundle = reg_app.package(root / "eval_reg.aether")
+            manifest = read_manifest(reg_bundle)
+            self.assertEqual(manifest["eval_set"], {"format": "csv", "asset": "assets/reg_test.csv"})
+            _, bundle_report = check_bundle(reg_bundle)
+            self.assertTrue(bundle_report["compatible"])
+
+            no_eval_app = AppSpec(
+                TabularFeatures(("a", "b")),
+                reg_step,
+                ExtractScalar("raw", "predicted_value"),
+                name="No Eval", project_id="no-eval", version="1", root=root,
+                inputs=[Input("a", "float"), Input("b", "float")],
+                outputs=[Output("predicted_value", "score")],
+            )
+            no_eval_manifest = read_manifest(no_eval_app.package(root / "no_eval.aether"))
+            self.assertNotIn("eval_set", no_eval_manifest)
+
+            # Constant target -> r2 is None (not NaN)
+            const_csv = root / "const_reg.csv"
+            const_csv.write_text("a,b,predicted_value\n0,0,5.0\n1,1,5.0\n", encoding="utf-8")
+            const_report = reg_app.evaluate(const_csv)
+            self.assertIsNone(const_report["metrics"]["predicted_value"]["r2"])
+            json.dumps(const_report, allow_nan=False)
+
+            # Pandas-style integral float strings ('2.0'), '1.0'/'0.0' bools, case-insensitive headers & --target price
+            pandas_csv = root / "house_like.csv"
+            pandas_csv.write_text("A,B,bedrooms,flag,price\n1.0,2.0,2.0,1.0,9.0\n0.0,1.0,5.0,0.0,4.0\n", encoding="utf-8")
+            int_app_file = root / "eval_int_pandas_spec.py"
+            int_app_file.write_text(
+                "from pathlib import Path\n"
+                "from aether import AppSpec, ExtractScalar, Input, OnnxModel, Output, TabularFeatures\n"
+                "app = AppSpec(\n"
+                "    TabularFeatures(('a', 'b')),\n"
+                "    OnnxModel('reg_eval.onnx', inputs={'features': 'features'}, outputs={'variable': 'raw'}),\n"
+                "    ExtractScalar('raw', 'estimated_price'),\n"
+                "    name='Pandas Compat', project_id='pandas-compat', version='1',\n"
+                "    root=Path(__file__).resolve().parent,\n"
+                "    inputs=[Input('a', 'float'), Input('b', 'float'), Input('bedrooms', 'int'), Input('flag', 'bool')],\n"
+                "    outputs=[Output('estimated_price', 'score', label='Estimated Market Value')],\n"
+                ")\n",
+                encoding="utf-8",
+            )
+            int_app = _load_spec(int_app_file)
+            # Without targets mapping, actionable error mentions unmatched 'price' and --target
+            with self.assertRaises(SpecError) as ctx:
+                int_app.evaluate(pandas_csv)
+            self.assertIn("price", str(ctx.exception))
+            self.assertIn("--target", str(ctx.exception))
+
+            pandas_report = int_app.evaluate(pandas_csv, targets="price")
+            self.assertEqual(pandas_report["rows_evaluated"], 2)
+            self.assertEqual(pandas_report["rows_failed"], 0)
+            self.assertAlmostEqual(pandas_report["metrics"]["estimated_price"]["mae"], 0.0, places=5)
+
+            cli_pandas_file = root / "eval_int_pandas_cli.py"
+            cli_pandas_file.write_text(int_app_file.read_text(encoding="utf-8"), encoding="utf-8")
+            cli_pandas_out = StringIO()
+            with redirect_stdout(cli_pandas_out):
+                self.assertEqual(main(["eval", str(cli_pandas_file), str(pandas_csv), "--target", "price", "--json"]), 0)
+            self.assertEqual(json.loads(cli_pandas_out.getvalue())["rows_evaluated"], 2)
+
+            # Non-integral float in int column still rejected cleanly in row errors
+            bad_int_csv = root / "bad_int.csv"
+            bad_int_csv.write_text("a,b,bedrooms,flag,price\n1,2,2.5,true,9\n", encoding="utf-8")
+            bad_int_rep = int_app.evaluate(bad_int_csv, targets="price")
+            self.assertEqual(bad_int_rep["rows_evaluated"], 0)
+            self.assertEqual(bad_int_rep["rows_failed"], 1)
+
+            # Missing required column / missing output column errors
+            missing_in = root / "missing_in.csv"
+            missing_in.write_text("a,predicted_value\n1,2\n", encoding="utf-8")
+            with self.assertRaises(SpecError):
+                reg_app.evaluate(missing_in)
+            missing_out = root / "missing_out.csv"
+            missing_out.write_text("a,b\n1,2\n", encoding="utf-8")
+            with self.assertRaises(SpecError):
+                reg_app.evaluate(missing_out)
+
+            # 2. Classification ONNX + CLI `aether eval` test
+            clf = LogisticRegression().fit([[0.0, 0.0], [0.1, 0.1], [3.0, 3.0], [3.1, 3.2]], [0, 0, 1, 1])
+            OnnxModel.from_sklearn(
+                clf, "clf_eval.onnx", [("features", FloatTensorType([None, 2]))],
+                root=root, inputs={"features": "features"}, outputs={"probabilities": "probs"},
+            )
+            clf_csv = root / "clf_test.csv"
+            clf_csv.write_text(
+                "a,b,flag,prediction\n"
+                "0.0,0.0,true,no\n"
+                "0.1,0.1,false,no\n"
+                "3.0,3.0,yes,yes\n"
+                "3.2,3.1,no,no\n",  # intentional wrong label -> 3/4 accuracy
+                encoding="utf-8",
+            )
+            clf_app_file = root / "eval_clf_unique_spec.py"
+            clf_app_file.write_text(
+                "from pathlib import Path\n"
+                "from aether import AppSpec, Classify, Input, OnnxModel, Output, TabularFeatures\n"
+                "app = AppSpec(\n"
+                "    TabularFeatures(('a', 'b')),\n"
+                "    OnnxModel('clf_eval.onnx', inputs={'features': 'features'}, outputs={'probabilities': 'probs'}),\n"
+                "    Classify('probs', ('no', 'yes'), scores_output='scores'),\n"
+                "    name='Eval Clf', project_id='eval-clf', version='1',\n"
+                "    root=Path(__file__).resolve().parent,\n"
+                "    inputs=[Input('a', 'float'), Input('b', 'float'), Input('flag', 'bool', default=True)],\n"
+                "    outputs=[Output.label('prediction'), Output('scores', 'scores')],\n"
+                "    eval_set='clf_test.csv',\n"
+                ")\n",
+                encoding="utf-8",
+            )
+            clf_app = _load_spec(clf_app_file)
+            clf_report = clf_app.evaluate()
+            m_clf = clf_report["metrics"]["prediction"]
+            self.assertEqual(m_clf["task"], "classification")
+            self.assertEqual(m_clf["correct"], 3)
+            self.assertEqual(m_clf["count"], 4)
+            self.assertAlmostEqual(m_clf["accuracy"], 0.75, places=6)
+            self.assertEqual(m_clf["worst"][0]["row"], 4)
+            self.assertIn("confidence", m_clf["worst"][0])
+            self.assertEqual(m_clf["confusion"], [[2, 1], [0, 1]])
+
+            # CLI check with JSON and -o output
+            cli_app_file = root / "eval_clf_cli_spec.py"
+            cli_app_file.write_text(clf_app_file.read_text(encoding="utf-8"), encoding="utf-8")
+            out_json = root / "eval_out.json"
+            cli_stdout = StringIO()
+            with redirect_stdout(cli_stdout):
+                exit_code = main(["eval", str(cli_app_file), "--json", "-o", str(out_json)])
+            self.assertEqual(exit_code, 0)
+            parsed_cli = json.loads(cli_stdout.getvalue())
+            self.assertEqual(parsed_cli["metrics"]["prediction"]["correct"], 3)
+            self.assertTrue(out_json.is_file())
+            parsed_file = json.loads(out_json.read_text(encoding="utf-8"))
+            self.assertEqual(parsed_file["rows_evaluated"], 4)
+
+            # Reject eval_set on image AppSpec
+            (root / "dummy.png").write_bytes(b"")
+            with self.assertRaises(SpecError):
+                AppSpec(
+                    ImagePreprocess("image", "pixels", size=(8, 8)),
+                    LiteRTModel("tiny.tflite", "pixels", "logits"),
+                    inputs=[Input("image", "image")],
+                    outputs=[Output("logits", "scores")],
+                    root=root,
+                    eval_set="reg_test.csv",
+                )

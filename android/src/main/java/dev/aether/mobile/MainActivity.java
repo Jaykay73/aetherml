@@ -9,6 +9,7 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Rect;
@@ -18,6 +19,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -35,6 +37,7 @@ import android.widget.Toast;
 import androidx.core.content.FileProvider;
 import org.json.JSONArray;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -44,11 +47,15 @@ import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
@@ -58,6 +65,7 @@ public final class MainActivity extends Activity {
     private static final int EXPORT_RUN = 4;
     private static final int CAMERA_IMAGE = 5;
     private static final int TEST_AUDIO = 6;
+    private static final int EVAL_CSV = 7;
     private static final int CAMERA_PERMISSION = 10;
     private static final int BENCHMARK_WARM_RUNS = 20;
     private static final int HOME = 0;
@@ -354,6 +362,9 @@ public final class MainActivity extends Activity {
                 button(benchRow, "Try an example", false, this::chooseExample);
             }
             button(benchRow, "Benchmark (" + BENCHMARK_WARM_RUNS + "\u00d7)", false, this::startBenchmark);
+            if (!project.hasMediaInput()) {
+                button(test, "Evaluate test set", false, this::startEvaluation);
+            }
             test.addView(statusRow);
 
             detectionPreview = new ImageView(this);
@@ -393,7 +404,11 @@ public final class MainActivity extends Activity {
     }
 
     private void markPreviousInputs() {
-        if (form == null || previousInputs == null || session.record == null || session.submitted == null) return;
+        if (form == null || previousInputs == null || session.record == null) return;
+        if (session.submitted == null || session.record.json.has("evaluation")) {
+            previousInputs.setVisibility(View.GONE);
+            return;
+        }
         boolean changed = !form.snapshot().toString().equals(session.submitted.toString());
         previousInputs.setVisibility(changed ? View.VISIBLE : View.GONE);
     }
@@ -687,6 +702,15 @@ public final class MainActivity extends Activity {
                 status.setText("The project changed. Choose audio for the current project.");
             }
             pickerProject = null;
+        } else if (request == EVAL_CSV && data.getData() != null) {
+            if (project != null && project.folder.getName().equals(pickerProject)) {
+                Uri csvUri = data.getData();
+                String label = resolveDisplayName(csvUri, "test.csv");
+                runEvaluation(null, csvUri, label);
+            } else {
+                status.setText("The project changed. Choose a CSV file for the current project.");
+            }
+            pickerProject = null;
         }
     }
 
@@ -794,6 +818,525 @@ public final class MainActivity extends Activity {
         } catch (Exception error) {
             status.setText("The saved examples could not be opened.");
         }
+    }
+
+    private void startEvaluation() {
+        if (busy || session.state == TestState.RUNNING || project == null || project.hasMediaInput()) return;
+        if (project.hasBundledEvalSet()) {
+            String assetName = new File(project.evalSetAsset).getName();
+            String[] choices = new String[] {"Run bundled test set (" + assetName + ")", "Choose CSV file..."};
+            new AlertDialog.Builder(this).setTitle("Evaluate test set")
+                    .setItems(choices, (dialog, which) -> {
+                        if (which == 0) {
+                            runEvaluation(project.assetFile(project.evalSetAsset), null, "Bundled " + assetName);
+                        } else {
+                            openEvalCsv();
+                        }
+                    }).show();
+        } else {
+            openEvalCsv();
+        }
+    }
+
+    private void openEvalCsv() {
+        if (project == null) return;
+        try {
+            pickerProject = project.folder.getName();
+            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            picker.addCategory(Intent.CATEGORY_OPENABLE);
+            picker.setType("*/*");
+            picker.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+                    "text/csv", "text/comma-separated-values", "application/csv",
+                    "text/plain", "application/vnd.ms-excel"
+            });
+            startActivityForResult(picker, EVAL_CSV);
+        } catch (ActivityNotFoundException error) {
+            pickerProject = null;
+            status.setText("No file picker is available on this phone.");
+        }
+    }
+
+    private String resolveDisplayName(Uri uri, String fallback) {
+        try (Cursor cursor = getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                String name = cursor.getString(0);
+                if (name != null && !name.trim().isEmpty()) {
+                    return name.trim();
+                }
+            }
+        } catch (Exception ignored) {
+            // Fall back to default filename below.
+        }
+        return fallback;
+    }
+
+    private void runEvaluation(File bundledFile, Uri pickedUri, String sourceLabel) {
+        if (busy || session.state == TestState.RUNNING || project == null) return;
+        session.record = null;
+        session.overlayBitmap = null;
+        session.submitted = null;
+        session.state = TestState.RUNNING;
+        previousInputs.setVisibility(View.GONE);
+        resultActions.setVisibility(View.GONE);
+        if (detectionPreview != null) detectionPreview.setVisibility(View.GONE);
+        TestSession attempt = session;
+        Project selected = project;
+        hideKeyboard();
+        setBusy(true, "Loading test set");
+        if (resultBoxContainer != null) resultBoxContainer.removeAllViews();
+        if (timelineContainer != null) timelineContainer.removeAllViews();
+
+        executor.submit(() -> {
+            try {
+                CsvTable table;
+                if (bundledFile != null) {
+                    try (InputStream in = new FileInputStream(bundledFile)) {
+                        table = CsvTable.parse(in, CsvTable.DEFAULT_MAX_BYTES, CsvTable.DEFAULT_MAX_ROWS);
+                    }
+                } else {
+                    try (InputStream in = getContentResolver().openInputStream(pickedUri)) {
+                        table = CsvTable.parse(in, CsvTable.DEFAULT_MAX_BYTES, CsvTable.DEFAULT_MAX_ROWS);
+                    }
+                }
+
+                Map<String, String> inputColMap = new LinkedHashMap<>();
+                for (int i = 0; i < selected.tabularInputs.length(); i++) {
+                    JSONObject field = selected.tabularInputs.getJSONObject(i);
+                    String name = field.getString("name");
+                    String resolved = table.resolveHeader(name);
+                    if (resolved != null) {
+                        inputColMap.put(name, resolved);
+                    } else if (field.optBoolean("required", true) && !field.has("default")) {
+                        throw new IOException("Evaluation CSV is missing required column '" + name
+                                + "'. Found columns: " + TextUtils.join(", ", table.headers) + ".");
+                    }
+                }
+
+                List<JSONObject> evaluableOutputs = new ArrayList<>();
+                List<JSONObject> matchedOutputs = new ArrayList<>();
+                Map<String, String> outputColMap = new LinkedHashMap<>();
+                for (int i = 0; i < selected.outputs.length(); i++) {
+                    JSONObject out = selected.outputs.getJSONObject(i);
+                    String name = out.getString("name");
+                    String view = out.optString("view");
+                    if ("score".equals(view) || "label".equals(view)) {
+                        evaluableOutputs.add(out);
+                        String resolved = table.resolveHeader(name);
+                        if (resolved != null) {
+                            matchedOutputs.add(out);
+                            outputColMap.put(name, resolved);
+                        }
+                    }
+                }
+                if (evaluableOutputs.isEmpty()) {
+                    throw new IOException("Evaluation requires at least one 'score' or 'label' output.");
+                }
+
+                if (matchedOutputs.isEmpty()) {
+                    Set<String> matchedInputCols = new HashSet<>(inputColMap.values());
+                    List<String> extraCols = new ArrayList<>();
+                    for (String col : table.headers) {
+                        if (!matchedInputCols.contains(col)) {
+                            extraCols.add(col);
+                        }
+                    }
+                    List<String> candidates = EvalMetrics.rankTargetCandidates(
+                            extraCols.isEmpty() ? table.headers : extraCols);
+                    JSONObject primaryOut = evaluableOutputs.get(0);
+                    String primaryName = primaryOut.getString("name");
+                    String primaryLabel = primaryOut.optString("label", primaryName);
+                    String[] candidateArray = candidates.toArray(new String[0]);
+
+                    runOnUiThread(() -> {
+                        attempt.state = TestState.EDITING;
+                        MainActivity view = attempt.activeView();
+                        if (view == null) return;
+                        view.setBusy(false, "Choose the target column in " + sourceLabel);
+                        new AlertDialog.Builder(view)
+                                .setTitle("Expected column for " + primaryLabel)
+                                .setItems(candidateArray, (dialog, which) -> {
+                                    String chosenCol = candidateArray[which];
+                                    List<JSONObject> chosenOuts = new ArrayList<>();
+                                    chosenOuts.add(primaryOut);
+                                    Map<String, String> chosenMap = new LinkedHashMap<>();
+                                    chosenMap.put(primaryName, chosenCol);
+                                    attempt.state = TestState.RUNNING;
+                                    view.setBusy(true, "Evaluating target '" + chosenCol + "'");
+                                    executor.submit(() -> executeEvaluationTable(
+                                            selected, table, sourceLabel, inputColMap, chosenOuts, chosenMap, attempt));
+                                })
+                                .setNegativeButton("Cancel", (dialog, which) -> view.status.setText("Evaluation canceled."))
+                                .setOnCancelListener(dialog -> view.status.setText("Evaluation canceled."))
+                                .show();
+                    });
+                    return;
+                }
+
+                executeEvaluationTable(selected, table, sourceLabel, inputColMap, matchedOutputs, outputColMap, attempt);
+            } catch (Exception | LinkageError error) {
+                String failure = error instanceof IOException && error.getMessage() != null
+                        ? error.getMessage()
+                        : runError("Reading CSV test set", error);
+                finishFailedEvaluation(selected, sourceLabel, failure, attempt);
+            }
+        });
+    }
+
+    private void finishFailedEvaluation(Project selected, String sourceLabel, String failure, TestSession attempt) {
+        RunStore.Trace trace = new RunStore.Trace(msg -> {});
+        trace.begin(runner.modelLoaded());
+        trace.accept("Preparing CSV test set");
+        trace.stop(failure);
+        try {
+            JSONObject evaluation = new JSONObject()
+                    .put("source", sourceLabel)
+                    .put("rows_total", 0)
+                    .put("rows_evaluated", 0)
+                    .put("rows_failed", 0)
+                    .put("errors", new JSONArray())
+                    .put("primary_output", "");
+            RunStore.Record record = trace.finishEvaluation(this, selected, evaluation, failure, runner);
+            String message = "Evaluation failed";
+            try {
+                runStore.save(record);
+            } catch (RuntimeException ignored) {
+                message += ". Could not save this evaluation to history.";
+            }
+            String outcome = message;
+            runOnUiThread(() -> {
+                attempt.record = record;
+                attempt.overlayBitmap = null;
+                attempt.outcome = outcome;
+                attempt.state = TestState.FAILED;
+                MainActivity view = attempt.activeView();
+                if (view != null) {
+                    view.setBusy(false, outcome);
+                    view.displayResult();
+                    view.revealResult();
+                }
+            });
+        } catch (Exception error) {
+            runOnUiThread(() -> {
+                attempt.state = TestState.EDITING;
+                MainActivity view = attempt.activeView();
+                if (view != null) view.setBusy(false, failure);
+            });
+        }
+    }
+
+    private void executeEvaluationTable(
+            Project selected,
+            CsvTable table,
+            String sourceLabel,
+            Map<String, String> inputColMap,
+            List<JSONObject> evalOutputs,
+            Map<String, String> outputColMap,
+            TestSession attempt) {
+        RunStore.Trace trace = new RunStore.Trace(message -> runOnUiThread(() -> {
+            MainActivity view = attempt.activeView();
+            if (view != null) view.status.setText(message);
+        }));
+        JSONObject evaluation = null;
+        String failure = null;
+        try {
+            trace.begin(runner.modelLoaded());
+            runner.ensureLoaded();
+            Map<String, String> scoreLinks = classifyScoreLinks(selected);
+            Map<String, EvalMetrics.RegressionAccumulator> regAccs = new LinkedHashMap<>();
+            Map<String, EvalMetrics.ClassificationAccumulator> clfAccs = new LinkedHashMap<>();
+            for (JSONObject out : evalOutputs) {
+                String name = out.getString("name");
+                if ("score".equals(out.optString("view"))) {
+                    regAccs.put(name, new EvalMetrics.RegressionAccumulator());
+                } else {
+                    clfAccs.put(name, new EvalMetrics.ClassificationAccumulator());
+                }
+            }
+
+            int totalRows = table.rows.size();
+            int stepNotify = totalRows <= 25 ? 1 : Math.max(1, totalRows / 50);
+            double[] rawDurations = new double[totalRows];
+            int evaluatedCount = 0;
+            int failedCount = 0;
+            JSONArray rowErrors = new JSONArray();
+
+            for (int idx = 0; idx < totalRows; idx++) {
+                if (idx % stepNotify == 0 || idx == totalRows - 1) {
+                    int displayIdx = idx + 1;
+                    runOnUiThread(() -> {
+                        MainActivity view = attempt.activeView();
+                        if (view != null) view.status.setText("Evaluating " + displayIdx + "/" + totalRows);
+                    });
+                }
+                CsvTable.Row row = table.rows.get(idx);
+                try {
+                    JSONObject rawInputs = buildCsvInputs(selected.tabularInputs, row, inputColMap);
+                    Map<String, Object> inputs = TabularInputs.validate(selected.tabularInputs, rawInputs);
+
+                    Map<String, Double> expectedScores = new HashMap<>();
+                    Map<String, String> expectedLabels = new HashMap<>();
+                    for (JSONObject out : evalOutputs) {
+                        String outName = out.getString("name");
+                        String csvCol = outputColMap.get(outName);
+                        String cellVal = row.cell(csvCol);
+                        if ("score".equals(out.optString("view"))) {
+                            String trimmed = cellVal.trim();
+                            if (trimmed.isEmpty()) {
+                                throw new IOException("Missing expected score for '" + outName + "'.");
+                            }
+                            double parsed = Double.parseDouble(trimmed);
+                            if (!Double.isFinite(parsed)) {
+                                throw new IOException("Expected value for '" + outName + "' must be finite.");
+                            }
+                            expectedScores.put(outName, parsed);
+                        } else {
+                            String trimmed = cellVal.trim();
+                            if (trimmed.isEmpty()) {
+                                throw new IOException("Missing expected label for '" + outName + "'.");
+                            }
+                            expectedLabels.put(outName, trimmed);
+                        }
+                    }
+
+                    long tStart = SystemClock.elapsedRealtimeNanos();
+                    JSONObject outJson = runner.result(inputs, msg -> {});
+                    double rowMs = (SystemClock.elapsedRealtimeNanos() - tStart) / 1e6;
+
+                    for (JSONObject out : evalOutputs) {
+                        String outName = out.getString("name");
+                        if ("score".equals(out.optString("view"))) {
+                            double pred = outJson.getDouble(outName);
+                            if (!Double.isFinite(pred)) {
+                                throw new IOException("Predicted value for '" + outName + "' is not finite.");
+                            }
+                            regAccs.get(outName).add(row.rowNumber, expectedScores.get(outName), pred);
+                        } else {
+                            String pred = outJson.getString(outName);
+                            Double conf = null;
+                            String scoresKey = scoreLinks.get(outName);
+                            if (scoresKey != null) {
+                                JSONArray scoresArr = outJson.optJSONArray(scoresKey);
+                                if (scoresArr != null && scoresArr.length() > 0) {
+                                    double best = Double.NEGATIVE_INFINITY;
+                                    for (int s = 0; s < scoresArr.length(); s++) {
+                                        best = Math.max(best, scoresArr.optDouble(s, Double.NEGATIVE_INFINITY));
+                                    }
+                                    if (Double.isFinite(best)) conf = best;
+                                }
+                            }
+                            clfAccs.get(outName).add(row.rowNumber, expectedLabels.get(outName), pred, conf);
+                        }
+                    }
+                    rawDurations[evaluatedCount++] = rowMs;
+                } catch (Exception | LinkageError rowErr) {
+                    failedCount++;
+                    if (rowErrors.length() < EvalMetrics.WORST_LIMIT) {
+                        String msg = rowErr.getMessage();
+                        if (msg == null || msg.trim().isEmpty()) {
+                            msg = rowErr.getClass().getSimpleName();
+                        }
+                        rowErrors.put(new JSONObject().put("row", row.rowNumber).put("message", msg));
+                    }
+                }
+            }
+
+            double[] durations = new double[evaluatedCount];
+            System.arraycopy(rawDurations, 0, durations, 0, evaluatedCount);
+            EvalMetrics.LatencySummary latency = EvalMetrics.LatencySummary.compute(durations);
+
+            JSONObject metricsJson = new JSONObject();
+            for (JSONObject out : evalOutputs) {
+                String outName = out.getString("name");
+                if (evaluatedCount == 0) continue;
+                if ("score".equals(out.optString("view"))) {
+                    metricsJson.put(outName, regressionToJson(regAccs.get(outName).finish()));
+                } else {
+                    metricsJson.put(outName, classificationToJson(clfAccs.get(outName).finish()));
+                }
+            }
+
+            evaluation = new JSONObject()
+                    .put("source", sourceLabel)
+                    .put("rows_total", totalRows)
+                    .put("rows_evaluated", evaluatedCount)
+                    .put("rows_failed", failedCount)
+                    .put("errors", rowErrors)
+                    .put("primary_output", evalOutputs.get(0).getString("name"))
+                    .put("latency", latencyToJson(latency))
+                    .put("metrics", metricsJson);
+            if (evaluatedCount == 0) {
+                failure = "No rows could be evaluated. Check column values in the CSV.";
+            }
+        } catch (Exception | LinkageError error) {
+            failure = error instanceof IOException && error.getMessage() != null
+                    ? error.getMessage()
+                    : runError(trace.stage(), error);
+        } finally {
+            trace.stop(failure);
+        }
+
+        try {
+            RunStore.Record record = trace.finishEvaluation(this, selected, evaluation, failure, runner);
+            String message = failure == null ? "Evaluation complete" : "Evaluation failed";
+            try {
+                runStore.save(record);
+            } catch (RuntimeException error) {
+                message += ". Could not save this evaluation to history.";
+            }
+            String outcome = message;
+            runOnUiThread(() -> {
+                attempt.record = record;
+                attempt.overlayBitmap = null;
+                attempt.outcome = outcome;
+                attempt.state = "success".equals(record.json.optString("status")) ? TestState.RESULT : TestState.FAILED;
+                MainActivity view = attempt.activeView();
+                if (view != null) {
+                    view.setBusy(false, outcome);
+                    view.displayResult();
+                    view.revealResult();
+                }
+            });
+        } catch (Exception error) {
+            runOnUiThread(() -> {
+                attempt.state = TestState.EDITING;
+                MainActivity view = attempt.activeView();
+                if (view != null) view.setBusy(false, "Could not prepare evaluation result.");
+            });
+        }
+    }
+
+    private static JSONObject buildCsvInputs(JSONArray fields, CsvTable.Row row, Map<String, String> inputColMap)
+            throws JSONException, IOException {
+        JSONObject raw = new JSONObject();
+        for (int i = 0; i < fields.length(); i++) {
+            JSONObject field = fields.getJSONObject(i);
+            String name = field.getString("name");
+            String kind = field.getString("type");
+            String csvCol = inputColMap.get(name);
+            if (csvCol == null) {
+                if (field.has("default")) {
+                    raw.put(name, field.get("default"));
+                }
+                continue;
+            }
+            String cell = row.cell(csvCol);
+            boolean blank = "text".equals(kind) ? cell.isEmpty() : cell.trim().isEmpty();
+            if (blank) {
+                if (field.has("default")) {
+                    raw.put(name, field.get("default"));
+                } else if (!field.optBoolean("required", true)) {
+                    raw.put(name, JSONObject.NULL);
+                } else if ("text".equals(kind)) {
+                    raw.put(name, cell);
+                } else {
+                    throw new IOException("Missing required value for '" + name + "'.");
+                }
+                continue;
+            }
+            if ("toggle".equals(kind)) {
+                raw.put(name, EvalMetrics.parseBool(cell));
+            } else if ("integer".equals(kind)) {
+                raw.put(name, EvalMetrics.parseIntegralInt(cell));
+            } else if ("number".equals(kind)) {
+                raw.put(name, Double.parseDouble(cell.trim()));
+            } else if ("choice".equals(kind)) {
+                JSONArray choices = field.optJSONArray("choices");
+                raw.put(name, TabularInputs.containsSafe(choices, cell) ? cell : cell.trim());
+            } else {
+                raw.put(name, cell);
+            }
+        }
+        return raw;
+    }
+
+    private static Map<String, String> classifyScoreLinks(Project selected) {
+        Map<String, String> links = new HashMap<>();
+        for (int i = 0; i < selected.steps.length(); i++) {
+            JSONObject step = selected.steps.optJSONObject(i);
+            if (step != null && "classify".equals(step.optString("kind"))) {
+                JSONArray outputs = step.optJSONArray("outputs");
+                if (outputs != null && outputs.length() == 2) {
+                    links.put(outputs.optString(0), outputs.optString(1));
+                }
+            }
+        }
+        return links;
+    }
+
+    private static JSONObject latencyToJson(EvalMetrics.LatencySummary latency) throws JSONException {
+        return new JSONObject()
+                .put("min_ms", latency.minMs)
+                .put("median_ms", latency.medianMs)
+                .put("p95_ms", latency.p95Ms)
+                .put("max_ms", latency.maxMs)
+                .put("mean_ms", latency.meanMs)
+                .put("total_ms", latency.totalMs)
+                .put("throughput_rps", latency.throughputRps);
+    }
+
+    private static JSONObject regressionToJson(EvalMetrics.RegressionSummary r) throws JSONException {
+        JSONArray worst = new JSONArray();
+        for (EvalMetrics.RegressionMiss m : r.worst) {
+            worst.put(new JSONObject()
+                    .put("row", m.row)
+                    .put("expected", m.expected)
+                    .put("predicted", m.predicted)
+                    .put("error", m.error)
+                    .put("abs_error", m.absError));
+        }
+        return new JSONObject()
+                .put("task", "regression")
+                .put("count", r.count)
+                .put("mae", r.mae)
+                .put("rmse", r.rmse)
+                .put("r2", r.r2 == null ? JSONObject.NULL : r.r2)
+                .put("max_error", r.maxError)
+                .put("mean_bias", r.meanBias)
+                .put("worst", worst);
+    }
+
+    private static JSONObject classificationToJson(EvalMetrics.ClassificationSummary c) throws JSONException {
+        JSONObject perClass = new JSONObject();
+        for (Map.Entry<String, EvalMetrics.ClassStats> entry : c.perClass.entrySet()) {
+            EvalMetrics.ClassStats cs = entry.getValue();
+            perClass.put(entry.getKey(), new JSONObject()
+                    .put("support", cs.support)
+                    .put("precision", cs.precision)
+                    .put("recall", cs.recall)
+                    .put("f1", cs.f1));
+        }
+        JSONArray worst = new JSONArray();
+        for (EvalMetrics.ClassificationMiss m : c.worst) {
+            JSONObject obj = new JSONObject()
+                    .put("row", m.row)
+                    .put("expected", m.expected)
+                    .put("predicted", m.predicted);
+            if (m.confidence != null) {
+                obj.put("confidence", m.confidence);
+            }
+            worst.put(obj);
+        }
+        JSONObject out = new JSONObject()
+                .put("task", "classification")
+                .put("count", c.count)
+                .put("correct", c.correct)
+                .put("accuracy", c.accuracy)
+                .put("macro_f1", c.macroF1)
+                .put("classes", new JSONArray(c.classes))
+                .put("per_class", perClass)
+                .put("worst", worst);
+        if (c.confusion != null) {
+            JSONArray mat = new JSONArray();
+            for (int[] row : c.confusion) {
+                JSONArray rArr = new JSONArray();
+                for (int val : row) rArr.put(val);
+                mat.put(rArr);
+            }
+            out.put("confusion", mat);
+        } else {
+            out.put("confusion", JSONObject.NULL);
+        }
+        return out;
     }
 
     private void startBenchmark() {

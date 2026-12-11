@@ -19,6 +19,10 @@ final class ResultViewBuilder {
             LinearLayout container,
             RunStore.Record record) {
         container.removeAllViews();
+        if (record.json.has("evaluation")) {
+            addEvaluationBoxes(context, container, record);
+            return;
+        }
         addHeroBox(context, container, record);
         addPerformanceBox(context, container, record);
     }
@@ -29,6 +33,10 @@ final class ResultViewBuilder {
             RunStore.Record record,
             boolean expandedByDefault) {
         container.removeAllViews();
+        if (record.json.has("evaluation")) {
+            renderEvaluationDetailsBox(context, container, record, expandedByDefault);
+            return;
+        }
         RunTimingBreakdown bd = record.breakdown();
         if (bd.timeline.isEmpty()) {
             return;
@@ -448,25 +456,355 @@ final class ResultViewBuilder {
         }
 
         // Memory 3-tile row
-        JSONObject mem = record.json.optJSONObject("memory");
-        if (mem != null && (mem.has("rss_after_mb") || mem.has("rss_peak_mb"))) {
-            LinearLayout memGrid = new LinearLayout(context);
-            memGrid.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams memLp = new LinearLayout.LayoutParams(-1, -2);
-            memLp.setMargins(0, AppTheme.dp(context, 10), 0, 0);
-
-            String rss = mem.has("rss_after_mb") ? mem.optLong("rss_after_mb") + " MB" : "\u2014";
-            String peak = mem.has("rss_peak_mb") ? mem.optLong("rss_peak_mb") + " MB" : "\u2014";
-            long d = mem.has("rss_delta_mb") ? mem.optLong("rss_delta_mb", Long.MIN_VALUE) : Long.MIN_VALUE;
-            String delta = d == Long.MIN_VALUE ? "\u2014" : ((d >= 0 ? "+" : "") + d + " MB");
-
-            addMiniTile(context, memGrid, "RSS", rss, AppTheme.INK, false, false);
-            addMiniTile(context, memGrid, "PEAK", peak, AppTheme.INK, true, false);
-            addMiniTile(context, memGrid, "DELTA", delta, d > 0 ? AppTheme.VERMILION : AppTheme.MUTED, true, false);
-            perf.addView(memGrid, memLp);
-        }
+        addMemoryGrid(context, perf, record.json.optJSONObject("memory"));
 
         container.addView(perf, perfLp);
+    }
+
+    private static void addMemoryGrid(Context context, LinearLayout parent, JSONObject mem) {
+        if (mem == null || (!mem.has("rss_after_mb") && !mem.has("rss_peak_mb"))) {
+            return;
+        }
+        LinearLayout memGrid = new LinearLayout(context);
+        memGrid.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams memLp = new LinearLayout.LayoutParams(-1, -2);
+        memLp.setMargins(0, AppTheme.dp(context, 10), 0, 0);
+
+        String rss = mem.has("rss_after_mb") ? mem.optLong("rss_after_mb") + " MB" : "\u2014";
+        String peak = mem.has("rss_peak_mb") ? mem.optLong("rss_peak_mb") + " MB" : "\u2014";
+        long d = mem.has("rss_delta_mb") ? mem.optLong("rss_delta_mb", Long.MIN_VALUE) : Long.MIN_VALUE;
+        String delta = d == Long.MIN_VALUE ? "\u2014" : ((d >= 0 ? "+" : "") + d + " MB");
+
+        addMiniTile(context, memGrid, "RSS", rss, AppTheme.INK, false, false);
+        addMiniTile(context, memGrid, "PEAK", peak, AppTheme.INK, true, false);
+        addMiniTile(context, memGrid, "DELTA", delta, d > 0 ? AppTheme.VERMILION : AppTheme.MUTED, true, false);
+        parent.addView(memGrid, memLp);
+    }
+
+    private static void addEvaluationBoxes(Context context, LinearLayout container, RunStore.Record record) {
+        JSONObject eval = record.json.optJSONObject("evaluation");
+        boolean ok = "success".equals(record.json.optString("status"))
+                && eval != null && eval.optInt("rows_evaluated", 0) > 0;
+        int rowsEvaluated = eval == null ? 0 : eval.optInt("rows_evaluated", 0);
+        int rowsTotal = eval == null ? 0 : eval.optInt("rows_total", 0);
+        int rowsFailed = eval == null ? 0 : eval.optInt("rows_failed", 0);
+
+        LinearLayout hero = new LinearLayout(context);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        int borderColor = !ok ? AppTheme.DANGER : (rowsFailed > 0 ? AppTheme.VERMILION : AppTheme.COBALT);
+        int bgColor = ok ? AppTheme.CARD : AppTheme.DANGER_SOFT;
+        hero.setBackground(AppTheme.bordered(context, bgColor, borderColor, 1, 14));
+        hero.setPadding(AppTheme.dp(context, 14), AppTheme.dp(context, 14),
+                AppTheme.dp(context, 14), AppTheme.dp(context, 14));
+        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(-1, -2);
+        heroLp.setMargins(0, AppTheme.dp(context, 12), 0, 0);
+
+        LinearLayout badgeRow = new LinearLayout(context);
+        badgeRow.setOrientation(LinearLayout.HORIZONTAL);
+        badgeRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        String headerTitle = ok
+                ? ("EVALUATION \u00b7 " + rowsEvaluated + " ROW" + (rowsEvaluated == 1 ? "" : "S"))
+                : "EVALUATION STOPPED";
+        TextView label = AppTheme.mono(context, headerTitle, 11, AppTheme.MUTED, true);
+        label.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        label.setSingleLine(true);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        badgeRow.addView(label);
+
+        if (!ok) {
+            badgeRow.addView(AppTheme.pill(context, "FAILED", AppTheme.DANGER, 0xFFFFFFFF));
+        } else if (rowsFailed > 0) {
+            badgeRow.addView(AppTheme.pill(context, rowsFailed + " ERRORS", AppTheme.VERMILION_SOFT, AppTheme.VERMILION));
+        } else {
+            badgeRow.addView(AppTheme.pill(context, "PASS", AppTheme.COBALT_SOFT, AppTheme.COBALT));
+        }
+        hero.addView(badgeRow);
+
+        if (!ok) {
+            String errMsg = record.json.optString("error", "Evaluation failed.");
+            TextView err = AppTheme.text(context, errMsg, 15, AppTheme.DANGER, true);
+            err.setPadding(0, AppTheme.dp(context, 8), 0, 0);
+            err.setTextIsSelectable(true);
+            hero.addView(err);
+        } else {
+            String source = eval.optString("source");
+            if (!source.isEmpty()) {
+                TextView srcView = AppTheme.text(context, "Dataset: " + source + " (" + rowsEvaluated + "/" + rowsTotal + " rows)",
+                        13, AppTheme.MUTED, false);
+                srcView.setPadding(0, AppTheme.dp(context, 6), 0, AppTheme.dp(context, 4));
+                hero.addView(srcView);
+            }
+
+            JSONObject metrics = eval.optJSONObject("metrics");
+            JSONArray views = record.json.optJSONArray("result_views");
+            if (metrics != null) {
+                String primary = eval.optString("primary_output");
+                java.util.List<String> keys = new java.util.ArrayList<>();
+                if (!primary.isEmpty() && metrics.has(primary)) {
+                    keys.add(primary);
+                }
+                for (java.util.Iterator<String> it = metrics.keys(); it.hasNext();) {
+                    String k = it.next();
+                    if (!keys.contains(k)) {
+                        keys.add(k);
+                    }
+                }
+                for (int idx = 0; idx < keys.size(); idx++) {
+                    String key = keys.get(idx);
+                    JSONObject metric = metrics.optJSONObject(key);
+                    if (metric == null) continue;
+                    if (idx > 0) {
+                        hero.addView(AppTheme.divider(context, 10, 6));
+                    }
+                    String displayLabel = outputDisplayLabel(views, key);
+                    hero.addView(AppTheme.text(context, displayLabel, 15, AppTheme.INK, true));
+
+                    String task = metric.optString("task");
+                    LinearLayout kpiGrid = new LinearLayout(context);
+                    kpiGrid.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams kpiLp = new LinearLayout.LayoutParams(-1, -2);
+                    kpiLp.setMargins(0, AppTheme.dp(context, 6), 0, AppTheme.dp(context, 4));
+
+                    if ("regression".equals(task)) {
+                        addMiniTile(context, kpiGrid, "MAE", formatEvalCompact(metric.optDouble("mae")), AppTheme.INK, false, true);
+                        addMiniTile(context, kpiGrid, "RMSE", formatEvalCompact(metric.optDouble("rmse")), AppTheme.INK, true, true);
+                        String r2Str = metric.isNull("r2") ? "\u2014" : String.format(Locale.ROOT, "%.3f", metric.optDouble("r2"));
+                        addMiniTile(context, kpiGrid, "R\u00b2", r2Str, AppTheme.COBALT, true, true);
+                        addMiniTile(context, kpiGrid, "MAX ERR", formatEvalCompact(metric.optDouble("max_error")), AppTheme.VERMILION, true, true);
+                        hero.addView(kpiGrid, kpiLp);
+                    } else if ("classification".equals(task)) {
+                        int count = metric.optInt("count");
+                        int correct = metric.optInt("correct");
+                        addMiniTile(context, kpiGrid, "ACCURACY",
+                                String.format(Locale.ROOT, "%.1f%%", metric.optDouble("accuracy") * 100.0),
+                                AppTheme.COBALT, false, true);
+                        addMiniTile(context, kpiGrid, "MACRO F1",
+                                String.format(Locale.ROOT, "%.3f", metric.optDouble("macro_f1")),
+                                AppTheme.INK, true, true);
+                        addMiniTile(context, kpiGrid, "CORRECT", correct + "/" + count, AppTheme.INK, true, true);
+                        addMiniTile(context, kpiGrid, "MISSES", String.valueOf(count - correct),
+                                (count - correct) > 0 ? AppTheme.VERMILION : AppTheme.MUTED, true, true);
+                        hero.addView(kpiGrid, kpiLp);
+
+                        JSONArray classes = metric.optJSONArray("classes");
+                        JSONObject perClass = metric.optJSONObject("per_class");
+                        if (classes != null && perClass != null && classes.length() > 0 && classes.length() <= 12) {
+                            TextView pcHeader = AppTheme.mono(context, "PER-CLASS F1", 10, AppTheme.MUTED, true);
+                            pcHeader.setPadding(0, AppTheme.dp(context, 6), 0, AppTheme.dp(context, 2));
+                            hero.addView(pcHeader);
+                            for (int c = 0; c < classes.length(); c++) {
+                                String cname = classes.optString(c);
+                                JSONObject cs = perClass.optJSONObject(cname);
+                                if (cs == null) continue;
+                                String val = String.format(Locale.ROOT, "P %.2f \u00b7 R %.2f \u00b7 F1 %.2f (%d)",
+                                        cs.optDouble("precision"), cs.optDouble("recall"),
+                                        cs.optDouble("f1"), cs.optInt("support"));
+                                addMetricRow(context, hero, cname, val, AppTheme.INK, false);
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (rowsFailed > 0) {
+                JSONArray errors = eval.optJSONArray("errors");
+                String firstErr = errors != null && errors.length() > 0 && errors.optJSONObject(0) != null
+                        ? errors.optJSONObject(0).optString("message") : "";
+                String note = rowsFailed + " row" + (rowsFailed == 1 ? "" : "s") + " failed"
+                        + (firstErr.isEmpty() ? "." : ": " + firstErr);
+                TextView errNote = AppTheme.text(context, note, 12, AppTheme.VERMILION, true);
+                errNote.setPadding(0, AppTheme.dp(context, 6), 0, 0);
+                hero.addView(errNote);
+            }
+        }
+
+        LinearLayout metaRow = new LinearLayout(context);
+        metaRow.setOrientation(LinearLayout.HORIZONTAL);
+        metaRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(-1, -2);
+        metaLp.setMargins(0, AppTheme.dp(context, 12), 0, 0);
+        String rt = record.runtimeLine();
+        if (!rt.isEmpty()) {
+            metaRow.addView(AppTheme.pill(context, rt, AppTheme.SURFACE, AppTheme.MUTED));
+        }
+        String shortId = record.id().length() >= 8 ? record.id().substring(0, 8) : record.id();
+        if (!shortId.isEmpty()) {
+            TextView idView = AppTheme.mono(context, "Run " + shortId, 11, AppTheme.MUTED, false);
+            LinearLayout.LayoutParams idLp = new LinearLayout.LayoutParams(-2, -2);
+            idLp.setMargins(rt.isEmpty() ? 0 : AppTheme.dp(context, 8), 0, 0, 0);
+            metaRow.addView(idView, idLp);
+        }
+        if (metaRow.getChildCount() > 0) {
+            hero.addView(metaRow, metaLp);
+        }
+        container.addView(hero, heroLp);
+
+        // Box 2: Evaluation Latency & Memory
+        LinearLayout perf = new LinearLayout(context);
+        perf.setOrientation(LinearLayout.VERTICAL);
+        perf.setBackground(AppTheme.bordered(context, AppTheme.SURFACE, AppTheme.BORDER, 1, 14));
+        perf.setPadding(AppTheme.dp(context, 14), AppTheme.dp(context, 12),
+                AppTheme.dp(context, 14), AppTheme.dp(context, 14));
+        LinearLayout.LayoutParams perfLp = new LinearLayout.LayoutParams(-1, -2);
+        perfLp.setMargins(0, AppTheme.dp(context, 10), 0, 0);
+
+        perf.addView(AppTheme.mono(context, "PERFORMANCE & MEMORY", 11, AppTheme.MUTED, true));
+        JSONObject latency = eval == null ? null : eval.optJSONObject("latency");
+        if (ok && latency != null) {
+            LinearLayout latGrid = new LinearLayout(context);
+            latGrid.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams latLp = new LinearLayout.LayoutParams(-1, -2);
+            latLp.setMargins(0, AppTheme.dp(context, 8), 0, 0);
+
+            addMiniTile(context, latGrid, "MEDIAN",
+                    formatCompactMs(latency.optDouble("median_ms")), AppTheme.INK, false, true);
+            addMiniTile(context, latGrid, "P95",
+                    formatCompactMs(latency.optDouble("p95_ms")), AppTheme.INK, true, true);
+            addMiniTile(context, latGrid, "TOTAL",
+                    formatCompactMs(latency.optDouble("total_ms")), AppTheme.INK, true, true);
+            addMiniTile(context, latGrid, "RATE",
+                    String.format(Locale.ROOT, "%.0f/s", latency.optDouble("throughput_rps")),
+                    AppTheme.COBALT, true, true);
+            perf.addView(latGrid, latLp);
+        }
+        addMemoryGrid(context, perf, record.json.optJSONObject("memory"));
+        container.addView(perf, perfLp);
+    }
+
+    private static void renderEvaluationDetailsBox(
+            Context context,
+            LinearLayout container,
+            RunStore.Record record,
+            boolean expandedByDefault) {
+        JSONObject eval = record.json.optJSONObject("evaluation");
+        if (eval == null) return;
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        JSONObject metrics = eval.optJSONObject("metrics");
+        JSONArray views = record.json.optJSONArray("result_views");
+        if (metrics != null) {
+            String primary = eval.optString("primary_output");
+            java.util.List<String> keys = new java.util.ArrayList<>();
+            if (!primary.isEmpty() && metrics.has(primary)) keys.add(primary);
+            for (java.util.Iterator<String> it = metrics.keys(); it.hasNext();) {
+                String k = it.next();
+                if (!keys.contains(k)) keys.add(k);
+            }
+            for (String key : keys) {
+                JSONObject metric = metrics.optJSONObject(key);
+                if (metric == null) continue;
+                JSONArray worst = metric.optJSONArray("worst");
+                if (worst == null || worst.length() == 0) continue;
+                String prefix = keys.size() > 1 ? outputDisplayLabel(views, key) + " \u00b7 " : "";
+                String task = metric.optString("task");
+                for (int i = 0; i < worst.length(); i++) {
+                    JSONObject item = worst.optJSONObject(i);
+                    if (item == null) continue;
+                    int rowNum = item.optInt("row");
+                    if ("regression".equals(task)) {
+                        double err = item.optDouble("error");
+                        String sign = err >= 0 ? "+" : "";
+                        lines.add(prefix + "Row #" + rowNum + "   exp " + formatEvalNum(item.optDouble("expected"))
+                                + " \u00b7 pred " + formatEvalNum(item.optDouble("predicted"))
+                                + " (" + sign + formatEvalNum(err) + ")");
+                    } else {
+                        String conf = item.has("confidence")
+                                ? String.format(Locale.ROOT, " (%.0f%%)", item.optDouble("confidence") * 100.0)
+                                : "";
+                        lines.add(prefix + "Row #" + rowNum + "   exp " + item.optString("expected")
+                                + " \u2192 pred " + item.optString("predicted") + conf);
+                    }
+                }
+            }
+        }
+        JSONArray errors = eval.optJSONArray("errors");
+        if (errors != null) {
+            for (int i = 0; i < errors.length(); i++) {
+                JSONObject errObj = errors.optJSONObject(i);
+                if (errObj != null) {
+                    lines.add("Error row #" + errObj.optInt("row") + ": " + errObj.optString("message"));
+                }
+            }
+        }
+        if (lines.isEmpty()) return;
+
+        LinearLayout box = new LinearLayout(context);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(AppTheme.bordered(context, AppTheme.SURFACE, AppTheme.BORDER, 1, 14));
+        box.setPadding(AppTheme.dp(context, 14), AppTheme.dp(context, 12),
+                AppTheme.dp(context, 14), AppTheme.dp(context, 12));
+        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(-1, -2);
+        boxLp.setMargins(0, AppTheme.dp(context, 12), 0, 0);
+
+        LinearLayout header = new LinearLayout(context);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setMinimumHeight(AppTheme.dp(context, 32));
+
+        TextView title = AppTheme.text(context, "Worst predictions (" + lines.size() + ")", 14, AppTheme.INK, true);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        header.addView(title);
+
+        TextView chevron = AppTheme.mono(context, expandedByDefault ? "\u25be" : "\u25b8",
+                14, AppTheme.MUTED, true);
+        header.addView(chevron);
+        box.addView(header);
+
+        LinearLayout body = new LinearLayout(context);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setVisibility(expandedByDefault ? View.VISIBLE : View.GONE);
+        body.addView(AppTheme.divider(context, 8, 6));
+        for (String line : lines) {
+            TextView tv = AppTheme.mono(context, line, 11, AppTheme.MUTED, false);
+            tv.setPadding(0, AppTheme.dp(context, 3), 0, AppTheme.dp(context, 3));
+            body.addView(tv);
+        }
+        box.addView(body);
+        header.setOnClickListener(v -> {
+            boolean open = body.getVisibility() != View.VISIBLE;
+            body.setVisibility(open ? View.VISIBLE : View.GONE);
+            chevron.setText(open ? "\u25be" : "\u25b8");
+        });
+        container.addView(box, boxLp);
+    }
+
+    private static String outputDisplayLabel(JSONArray views, String outputName) {
+        if (views != null) {
+            for (int i = 0; i < views.length(); i++) {
+                JSONObject v = views.optJSONObject(i);
+                if (v != null && outputName.equals(v.optString("name"))) {
+                    String lbl = v.optString("label");
+                    if (!lbl.isEmpty()) return lbl;
+                }
+            }
+        }
+        return outputName;
+    }
+
+    private static String formatEvalCompact(double value) {
+        if (!Double.isFinite(value)) return "\u2014";
+        double abs = Math.abs(value);
+        if (abs >= 1_000_000_000.0) return String.format(Locale.ROOT, "%.2fB", value / 1_000_000_000.0);
+        if (abs >= 1_000_000.0) return String.format(Locale.ROOT, "%.2fM", value / 1_000_000.0);
+        if (abs >= 10_000.0) return String.format(Locale.ROOT, "%.1fk", value / 1_000.0);
+        return formatEvalNum(value);
+    }
+
+    private static String formatCompactMs(double ms) {
+        if (!Double.isFinite(ms)) return "\u2014";
+        if (ms >= 10_000.0) return String.format(Locale.ROOT, "%.1f s", ms / 1000.0);
+        if (ms >= 1_000.0) return String.format(Locale.ROOT, "%.2f s", ms / 1000.0);
+        if (ms >= 100.0) return String.format(Locale.ROOT, "%.0f ms", ms);
+        return RunTimingBreakdown.formatMs(ms);
+    }
+
+    private static String formatEvalNum(double value) {
+        if (!Double.isFinite(value)) return "\u2014";
+        double abs = Math.abs(value);
+        if (abs >= 1000.0) return String.format(Locale.ROOT, "%.1f", value);
+        if (abs >= 10.0) return String.format(Locale.ROOT, "%.2f", value);
+        if (abs >= 0.01 || abs == 0.0) return String.format(Locale.ROOT, "%.3f", value);
+        return String.format(Locale.ROOT, "%.2e", value);
     }
 
     private static void addMetricRow(
