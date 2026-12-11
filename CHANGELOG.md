@@ -6,6 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-11
+
+### Added
+- Exposed `aether.__version__` and `aether --version` / `-V` on the CLI.
+- Enabled `aether eval` directly on packaged `.aether` bundles (reconstructing native ONNX/LiteRT `AppSpec` pipelines cleanly) alongside `.py` specs.
+- Added image and audio batch test-set evaluation (`manifest.csv` + relative media files in folders or `.zip` datasets) across both Python SDK/CLI (`aether eval`) and Android (`Evaluate test set` ZIP picker).
+- Added desktop-vs-phone comparison (`compare_reports`, `aether diff` / `aether compare`) to inspect regression/classification accuracy drift, latency speedup, and RSS memory side-by-side.
+- Added an in-flight **Cancel evaluation** button and Back-key cancellation for long Android test-set evaluations, plus a `v0.8.5` header badge (`versionCode 8`).
+
+### Fixed
+- Parsed RFC 4180 multiline quoted CSV cells properly in `aether/eval.py` via `io.StringIO` (matching Android `CsvTable.java`).
+- Recorded non-finite (`NaN`/`Inf`) predictions per row in Python `evaluate_spec` instead of aborting the whole dataset, matching Android.
+- Updated stale `pip install -e .[preview]` hints in `aether/preview.py`.
+
+### Changed
+- Extracted `LibraryScreens.java` and `EvaluationController.java` out of `MainActivity.java` for cleaner modular maintenance.
+- Updated docs, landing page hardware/APK telemetry, and GitHub Actions workflows to Node 24-native action major versions.
+
 ## [0.8.4] - 2026-12-11
 
 ### Added

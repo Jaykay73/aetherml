@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Documentation — AetherML CLI, Python SDK, Native Ops &amp; Android App</title>
-  <meta name="description" content="Complete reference documentation for AetherML 0.8: installation, exporting ONNX and LiteRT models, CLI flags, Python SDK parameters, native ops, Android runtime, and JSON schema." />
+  <meta name="description" content="Complete reference documentation for AetherML 0.8.5: installation, exporting ONNX and LiteRT models, CLI flags, Python SDK parameters, batch evaluation, native ops, Android runtime, and JSON schema." />
   <meta name="theme-color" content="#051120" />
   <link rel="icon" href="favicon.ico?v=3" sizes="any" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=3" />
@@ -31,7 +31,7 @@
         <a class="brand" href="index.html">
           <img class="brand-mark" src="assets/logo-mark.svg" alt="" width="28" height="28" />
           <span>AetherML</span>
-          <span class="brand-tag">v0.8</span>
+          <span class="brand-tag">v0.8.5</span>
         </a>
         <div class="nav-links">
           <a href="index.html">Home</a>
@@ -46,7 +46,7 @@
 
     <div class="docs-hero-body">
       <div class="container">
-        <p class="hero-kicker" style="margin-bottom: 10px;">AETHERML 0.8 &middot; COMPLETE REFERENCE</p>
+        <p class="hero-kicker" style="margin-bottom: 10px;">AETHERML 0.8.5 &middot; COMPLETE REFERENCE</p>
         <h1>Documentation &amp; API Reference</h1>
         <p>Every part of AetherML&mdash;from exporting PyTorch, Keras, and scikit-learn models to CLI flags, Python SDK parameters, native Java/NumPy ops, and Android hardware benchmarks.</p>
       </div>
@@ -277,6 +277,9 @@ step = OnnxModel.from_sklearn(
               <table class="param-table">
                 <thead><tr><th>Command</th><th>Flags</th><th>Behavior</th></tr></thead>
                 <tbody>
+                  <tr><td><code>aether eval TARGET [DATA]</code></td><td><code>--target COL|OUT=COL</code>, <code>--json</code>, <code>-o/--output PATH</code></td><td>Evaluates a <code>.py</code> app spec or packaged <code>.aether</code> bundle against a tabular CSV or media <code>.zip</code>/folder (<code>manifest.csv</code> + images/WAVs) and computes accuracy/regression metrics + p50/p95 latency.</td></tr>
+                  <tr><td><code>aether diff BASE CAND</code></td><td>alias <code>compare</code>, <code>--baseline-label</code>, <code>--candidate-label</code>, <code>--json</code>, <code>-o/--output PATH</code></td><td>Compares two evaluation, benchmark, or single-run JSON reports (for example desktop <code>aether eval -o</code> vs exported Android JSON) showing accuracy/MAE drift, latency speedup, and RSS memory.</td></tr>
+                  <tr><td><code>aether --version</code></td><td><code>-V</code> / <code>--version</code></td><td>Prints the installed <code>aether-mobile</code> version.</td></tr>
                   <tr><td><code>aether package DEFINITION</code></td><td><code>-o/--output PATH</code>, <code>--target TARGET</code> (default <code>android-0.8</code>; pass <code>desktop</code> for legacy non-Android archive)</td><td>Runs reference examples (unless target is mobile-exempted legacy), verifies compatibility, hashes assets, and writes a <code>.aether</code> ZIP archive (default <code>&lt;stem&gt;.aether</code>).</td></tr>
                   <tr><td><code>aether run DEFINITION --input JSON_PATH</code></td><td><code>--input PATH</code> (required)</td><td>Executes <code>app.run(inputs)</code> on desktop and prints outputs + monotonic step timings as JSON.</td></tr>
                   <tr><td><code>aether inspect BUNDLE</code></td><td><code>bundle</code> positional path</td><td>Verifies bundle zip/size/checksum integrity and prints the parsed <code>manifest.json</code>.</td></tr>
@@ -294,7 +297,7 @@ step = OnnxModel.from_sklearn(
             <p>All public symbols are exported directly from <code>aether</code> (<code>from aether import AppSpec, Input, Output, ...</code>). <code>Pipeline</code> and <code>PipelineError</code> remain exported as backwards-compatible aliases.</p>
 
             <h3><code>AppSpec(*steps, inputs, outputs, ...)</code></h3>
-            <div class="api-sig">AppSpec(*steps, inputs, outputs, name='Model', version='1', project_id=None, root=None, sources=(), requirements=(), requires_python='>=3.11', examples=(), runtime=None, runtime_version='', capabilities=(), min_android_api=None, android_abis=())</div>
+            <div class="api-sig">AppSpec(*steps, inputs, outputs, name='Model', version='1', project_id=None, root=None, sources=(), requirements=(), requires_python='>=3.11', examples=(), runtime=None, runtime_version='', capabilities=(), min_android_api=None, android_abis=(), eval_set=None)</div>
             <div class="table-wrap">
               <table class="param-table">
                 <thead><tr><th>Parameter</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
@@ -312,11 +315,12 @@ step = OnnxModel.from_sklearn(
                   <tr><td><code>capabilities</code></td><td><code>str | Sequence[str]</code></td><td><code>()</code></td><td>Extra required capability specs checked against the Android contract (e.g. <code>image-preprocess&gt;=1.0</code>).</td></tr>
                   <tr><td><code>min_android_api</code></td><td><code>int | None</code></td><td><code>None</code></td><td>Override minimum required Android API level (must be &ge; 24 when targeting <code>android-0.8</code>).</td></tr>
                   <tr><td><code>android_abis</code></td><td><code>str | Sequence[str]</code></td><td><code>()</code></td><td>Restrict allowed CPU ABIs (e.g. <code>("arm64-v8a",)</code>).</td></tr>
+                  <tr><td><code>eval_set</code></td><td><code>str | Path | Asset | None</code></td><td><code>None</code></td><td>Optional project-relative tabular CSV path bundled inside <code>assets/</code> so both desktop <code>app.evaluate()</code> and Android <strong>Evaluate test set</strong> can run it out of the box.</td></tr>
                   <tr><td><code>sources</code> / <code>requirements</code> / <code>requires_python</code></td><td>legacy desktop metadata</td><td><code>()</code> / <code>()</code> / <code>"&gt;=3.11"</code></td><td>Retained for desktop archiving (<code>target=None</code>). Non-empty <code>requirements</code> are flagged unsupported for native mobile targets.</td></tr>
                 </tbody>
               </table>
             </div>
-            <p><strong>Methods:</strong> <code>app.run(inputs) &rarr; dict</code> (outputs, timing, events), <code>app.check() &rarr; list[dict]</code> (runs every <code>Example</code> and compares with tolerances), <code>app.package(output, *, target="android-0.8") &rarr; Path</code>.</p>
+            <p><strong>Methods &amp; Exports:</strong> <code>app.run(inputs) &rarr; dict</code> (outputs, timing, events), <code>app.check() &rarr; list[dict]</code> (runs every <code>Example</code> and compares with tolerances), <code>app.evaluate(data=None, *, targets=None) &rarr; dict</code> (CSV or media folder/ZIP metrics + latency), <code>app.package(output, *, target="android-0.8") &rarr; Path</code>, and top-level <code>compare_reports(baseline, candidate)</code>.</p>
 
             <h3><code>Input(name, kind=None, ...)</code></h3>
             <div class="api-sig">Input(name: str, kind=None, label=None, default=MISSING, required=True, minimum=None, maximum=None, choices=(), formats=('jpeg', 'png'), orientation='preserve', unit=None, description=None)</div>
@@ -440,6 +444,7 @@ OnnxModel.from_sklearn(estimator, path, initial_types, *, root=None, target_opse
               <li><strong>Home Screen Hardware Strip:</strong> Reads and displays device SoC chip (via Android 12+ <code>Build.SOC_MANUFACTURER</code> / <code>Build.SOC_MODEL</code> or <code>/proc/cpuinfo</code> fallback), core count, total RAM (via <code>ActivityManager.MemoryInfo</code>), and ABI right below the <strong>AetherML</strong> title.</li>
               <li><strong>Importing Projects:</strong> Use the <code>Camera2</code>-backed <strong>Scan project QR</strong> scanner, <strong>Open QR image</strong>, or open an <code>aether://import?...</code> deep-link directly. Wrapped URLs (<code>https://.../open.html#aether://import?...</code>) are automatically unwrapped both in browser JS and in <code>Pairing.java</code>.</li>
               <li><strong>Multi-Model Chaining &amp; Live Photo Capture:</strong> Pipelines can chain multiple ONNX models or multiple LiteRT models sequentially. Image pipelines include both a gallery chooser and <strong>Take photo</strong> (<code>FileProvider</code> camera capture), and detection models render labeled bounding boxes over the tested image.</li>
+              <li><strong>Batch Test-Set Evaluation &amp; Cancel:</strong> Tap <strong>Evaluate test set</strong> on Home to run your bundled CSV or pick a CSV / media <code>.zip</code> (<code>manifest.csv</code> + images/audio) on-device. If the CSV's label column name differs from the output name, an interactive radio dialog lets you confirm the column with sample values, and an in-flight <strong>Cancel evaluation</strong> button (or hardware Back) stops long runs safely.</li>
               <li><strong>Runtime Tuning, Memory &amp; 20&times; Benchmark Mode:</strong> Tap <strong>Runtime</strong> on Home to configure thread count (<code>1</code>, <code>2</code>, <code>4</code>, <code>Auto</code>) and accelerator (<code>CPU</code> or <code>NNAPI</code> delegate with safe CPU fallback). Tap <strong>Benchmark (20&times;)</strong> to measure cold latency plus 20 warm runs (<code>median p50</code>, <code>p95</code>, <code>min</code>, <code>max</code>, throughput <code>inf/s</code>) alongside per-run process <code>VmRSS</code> / <code>VmHWM</code> peak memory deltas.</li>
               <li><strong>Atomic Verification:</strong> Every download verifies TLS cert SHA-256 + bundle SHA-256, validates strict JSON + <code>CompatibilityChecker</code>, extracts assets safely, and executes all bundled <code>Example</code> items on-device before replacing the active project.</li>
               <li><strong>Building Locally &amp; Signing:</strong>
@@ -466,7 +471,7 @@ gradle -p android assembleRelease</code></pre>
           <section id="run-schema" class="docs-section">
             <span class="section-num">09 / EXPORT SCHEMA</span>
             <h2>Saved Run &amp; JSON Export Format</h2>
-            <p>Every run is saved locally in SQLite (<code>databases/aether-runs.db</code>) and can be exported from <strong>Run history &rarr; Save result as JSON</strong>. Raw user inputs are excluded by default.</p>
+            <p>Every run and evaluation is saved locally in SQLite (<code>databases/aether-runs.db</code>) and can be exported immediately from the live result screen via <strong>Export result as JSON</strong> (writing <code>aether-run-*</code>, <code>aether-benchmark-*</code>, or <code>aether-eval-*</code>) or later from <strong>Run history &rarr; Save result as JSON</strong>. Raw user inputs are excluded by default.</p>
             <div class="code-panel">
               <div class="code-chrome"><span>aether-run-example.json</span><span>schema_version: 2 &middot; timing_schema_version: 1</span></div>
               <pre class="code-body"><code>{
