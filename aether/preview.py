@@ -155,6 +155,14 @@ class _PreviewServer(ThreadingHTTPServer):
                     pass
         super().server_close()
 
+    def handle_error(self, request, client_address):
+        _, error, _ = sys.exc_info()
+        if isinstance(error, (ConnectionResetError, BrokenPipeError, TimeoutError, ssl.SSLError, OSError)):
+            host = client_address[0] if isinstance(client_address, tuple) and client_address else "client"
+            print(f"Preview connection closed by {host}: {type(error).__name__}", file=sys.stderr)
+            return
+        super().handle_error(request, client_address)
+
 
 def _can_encode_blocks(encoding):
     try:

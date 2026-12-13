@@ -6,6 +6,8 @@
   <title>AetherML — Run ONNX &amp; LiteRT Models Offline on Android</title>
   <meta name="description" content="Export to ONNX or LiteRT, declare your screen and preprocessing in Python, scan one QR code, and benchmark real native mobile latency offline." />
   <meta name="theme-color" content="#051120" />
+  <meta name="color-scheme" content="dark light" />
+  <link rel="canonical" href="https://jaykay73.github.io/aetherml/" />
   <link rel="icon" href="favicon.ico?v=3" sizes="any" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=3" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3" />
@@ -22,6 +24,7 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="hero">
     <canvas id="hero-wave" aria-hidden="true"></canvas>
     <div class="hero-scrim" aria-hidden="true"></div>
@@ -33,14 +36,15 @@
           <span>AetherML</span>
           <span class="brand-tag">v0.8.6</span>
         </a>
-        <div class="nav-links">
+        <div id="primary-nav-links" class="nav-links">
           <a href="#walkthrough">Walkthrough</a>
           <a href="#benchmarks">Benchmarks</a>
           <a href="#architecture">Architecture</a>
-          <a href="docs.html">Docs</a>
-          <a class="nav-keep" href="https://github.com/Jaykay73/aetherml">GitHub &#8599;</a>
+          <a class="nav-keep" href="docs.html">Docs</a>
+          <a href="https://github.com/Jaykay73/aetherml">GitHub &#8599;</a>
           <a class="nav-cta" href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk">Download APK</a>
         </div>
+        <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="primary-nav-links" aria-label="Toggle navigation menu">Menu</button>
       </div>
     </nav>
 
@@ -86,7 +90,7 @@
     </div>
   </header>
 
-  <main>
+  <main id="main-content">
     <section id="walkthrough" class="spec-band">
       <div class="container">
         <div class="section-head">
@@ -182,6 +186,9 @@
             </div>
           </aside>
         </div>
+        <p class="bench-note">
+          Table shows 3 warm runs measured via <code>tests/verify_phone.py</code>. Use the in-app <strong>Benchmark (20&times;)</strong> button for interactive 20-run p50/p95 profiling.
+        </p>
       </div>
     </section>
 
@@ -211,36 +218,39 @@
             </thead>
             <tbody>
               <tr>
-                <td><code>delivery</code></td>
-                <td>scikit-learn DecisionTreeRegressor &rarr; <code>.onnx</code></td>
-                <td><code>onnx 1.20.0</code></td>
-                <td class="bench-num">94.2 ms</td>
-                <td class="bench-num bench-highlight">2.5 ms</td>
+                <td data-label="Example App Spec"><code>delivery</code></td>
+                <td data-label="Framework &amp; Artifact">scikit-learn DecisionTreeRegressor &rarr; <code>.onnx</code></td>
+                <td data-label="Runtime"><code>onnx 1.20.0</code></td>
+                <td data-label="Cold Start" class="bench-num">94.2 ms</td>
+                <td data-label="Warm Median (3 runs)" class="bench-num bench-highlight">2.5 ms</td>
               </tr>
               <tr>
-                <td><code>customer_tier</code></td>
-                <td>ColumnTransformer + RandomForestClassifier &rarr; <code>.onnx</code></td>
-                <td><code>onnx 1.20.0</code></td>
-                <td class="bench-num">108.0 ms</td>
-                <td class="bench-num bench-highlight">3.9 ms</td>
+                <td data-label="Example App Spec"><code>customer_tier</code></td>
+                <td data-label="Framework &amp; Artifact">ColumnTransformer + RandomForestClassifier &rarr; <code>.onnx</code></td>
+                <td data-label="Runtime"><code>onnx 1.20.0</code></td>
+                <td data-label="Cold Start" class="bench-num">108.0 ms</td>
+                <td data-label="Warm Median (3 runs)" class="bench-num bench-highlight">3.9 ms</td>
               </tr>
               <tr>
-                <td><code>shapes_onnx</code></td>
-                <td>PyTorch 32&times;32 CNN + NCHW ImagePreprocess &rarr; <code>.onnx</code></td>
-                <td><code>onnx 1.20.0</code></td>
-                <td class="bench-num">103.3 ms</td>
-                <td class="bench-num bench-highlight">10.5 ms</td>
+                <td data-label="Example App Spec"><code>shapes_onnx</code></td>
+                <td data-label="Framework &amp; Artifact">PyTorch 32&times;32 CNN + NCHW ImagePreprocess &rarr; <code>.onnx</code></td>
+                <td data-label="Runtime"><code>onnx 1.20.0</code></td>
+                <td data-label="Cold Start" class="bench-num">103.3 ms</td>
+                <td data-label="Warm Median (3 runs)" class="bench-num bench-highlight">10.5 ms</td>
               </tr>
               <tr>
-                <td><code>shapes_litert</code></td>
-                <td>Keras 32&times;32 CNN + NHWC ImagePreprocess &rarr; <code>.tflite</code></td>
-                <td><code>litert 1.4.2</code></td>
-                <td class="bench-num">72.1 ms</td>
-                <td class="bench-num bench-highlight">7.6 ms</td>
+                <td data-label="Example App Spec"><code>shapes_litert</code></td>
+                <td data-label="Framework &amp; Artifact">Keras 32&times;32 CNN + NHWC ImagePreprocess &rarr; <code>.tflite</code></td>
+                <td data-label="Runtime"><code>litert 1.4.2</code></td>
+                <td data-label="Cold Start" class="bench-num">72.1 ms</td>
+                <td data-label="Warm Median (3 runs)" class="bench-num bench-highlight">7.6 ms</td>
               </tr>
             </tbody>
           </table>
         </div>
+        <p class="bench-note">
+          Table shows 3 warm runs measured via <code>tests/verify_phone.py</code>. Use the in-app <strong>Benchmark (20&times;)</strong> button for interactive 20-run p50/p95 profiling.
+        </p>
       </div>
     </section>
 
@@ -282,6 +292,9 @@
             </p>
           </div>
         </div>
+        <p class="bench-note">
+          Table shows 3 warm runs measured via <code>tests/verify_phone.py</code>. Use the in-app <strong>Benchmark (20&times;)</strong> button for interactive 20-run p50/p95 profiling.
+        </p>
       </div>
     </section>
 
@@ -324,6 +337,9 @@
             </ul>
           </div>
         </div>
+        <p class="bench-note">
+          Table shows 3 warm runs measured via <code>tests/verify_phone.py</code>. Use the in-app <strong>Benchmark (20&times;)</strong> button for interactive 20-run p50/p95 profiling.
+        </p>
       </div>
     </section>
 
@@ -629,6 +645,25 @@
       });
 
       renderDemo("delivery");
+
+      var navToggle = document.querySelector(".nav-toggle");
+      var navLinks = document.getElementById("primary-nav-links");
+      if (navToggle && navLinks) {
+        function closeNav() {
+          navLinks.classList.remove("is-open");
+          navToggle.setAttribute("aria-expanded", "false");
+        }
+        navToggle.addEventListener("click", function () {
+          var open = navLinks.classList.toggle("is-open");
+          navToggle.setAttribute("aria-expanded", open ? "true" : "false");
+        });
+        navLinks.querySelectorAll("a").forEach(function (link) {
+          link.addEventListener("click", closeNav);
+        });
+        document.addEventListener("keydown", function (event) {
+          if (event.key === "Escape") closeNav();
+        });
+      }
     })();
   </script>
 </body>

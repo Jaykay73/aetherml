@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://jaykay73.github.io/aetherml/sitemap.xml

@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Open Project in AetherML</title>
   <meta name="theme-color" content="#051120" />
+  <meta name="color-scheme" content="dark light" />
+  <link rel="canonical" href="https://jaykay73.github.io/aetherml/open.html" />
   <link rel="icon" href="favicon.ico?v=3" sizes="any" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=3" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3" />
@@ -21,6 +23,7 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body class="handoff-page">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="handoff-hero">
     <canvas id="handoff-wave" aria-hidden="true"></canvas>
     <div class="hero-scrim" aria-hidden="true"></div>
@@ -37,7 +40,7 @@
     </div>
   </header>
 
-  <main class="handoff-main">
+  <main id="main-content" class="handoff-main">
     <div class="container">
       <div class="handoff-panel">
         <p id="status-line" style="margin: 0; color: var(--muted);">Checking project pairing link&hellip;</p>
@@ -79,7 +82,6 @@
       var APK_DOWNLOAD_URL = "https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk";
       document.getElementById("download-btn").href = APK_DOWNLOAD_URL;
 
-      var hash = window.location.hash || "";
       var prefix = "#aether://import?";
       var statusLine = document.getElementById("status-line");
       var metaBox = document.getElementById("project-meta");
@@ -87,34 +89,42 @@
       var installCard = document.getElementById("install-card");
       var invalidCard = document.getElementById("invalid-card");
 
-      if (!hash.startsWith(prefix) || hash.length > 2100) {
-        statusLine.textContent = "This page expects a project QR pairing fragment.";
-        invalidCard.classList.remove("hidden");
-        return;
+      function render() {
+        var hash = window.location.hash || "";
+        metaBox.classList.add("hidden");
+        metaBox.textContent = "";
+        openBtn.classList.add("hidden");
+        openBtn.href = "#";
+        installCard.classList.add("hidden");
+        invalidCard.classList.add("hidden");
+
+        if (!hash.startsWith(prefix) || hash.length > 2560) {
+          statusLine.textContent = "This page expects a project QR pairing fragment.";
+          invalidCard.classList.remove("hidden");
+          return;
+        }
+
+        var pairingUri = hash.slice(1);
+        var query = pairingUri.slice("aether://import?".length);
+        var params = new URLSearchParams(query);
+        var name = params.get("name") || "AetherML project";
+        var version = params.get("version") || "?";
+        var runtime = (params.get("runtime") || "").replace("@", " ");
+
+        var lines = [name + " · Version " + version];
+        if (runtime) lines.push("Runtime: " + runtime);
+        lines.push("Private LAN pairing stays strictly inside your browser URL fragment and is never uploaded.");
+        metaBox.textContent = lines.join("\n");
+        metaBox.classList.remove("hidden");
+
+        openBtn.href = pairingUri;
+        openBtn.classList.remove("hidden");
+        installCard.classList.remove("hidden");
+        statusLine.textContent = "Ready to open " + name + " in AetherML. Tap the button below to open the app.";
       }
 
-      var pairingUri = hash.slice(1);
-      var query = pairingUri.slice("aether://import?".length);
-      var params = new URLSearchParams(query);
-      var name = params.get("name") || "AetherML project";
-      var version = params.get("version") || "?";
-      var runtime = (params.get("runtime") || "").replace("@", " ");
-
-      var lines = [name + " · Version " + version];
-      if (runtime) lines.push("Runtime: " + runtime);
-      lines.push("Private LAN pairing stays strictly inside your browser URL fragment and is never uploaded.");
-      metaBox.textContent = lines.join("\n");
-      metaBox.classList.remove("hidden");
-
-      openBtn.href = pairingUri;
-      openBtn.classList.remove("hidden");
-      installCard.classList.remove("hidden");
-      statusLine.textContent = "Ready to open " + name + " in AetherML.";
-
-      // Auto-handoff cleanly for phones where AetherML is already installed.
-      if (/Android/i.test(navigator.userAgent || "")) {
-        window.location.href = pairingUri;
-      }
+      render();
+      window.addEventListener("hashchange", render);
     })();
   </script>
 </body>
