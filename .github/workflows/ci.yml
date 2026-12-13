@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   python-and-jvm:
     runs-on: ubuntu-latest
@@ -52,3 +56,91 @@ jobs:
         with:
           name: AetherML-debug-apk
           path: android/build/outputs/apk/debug/*.apk
+
+  packaging-and-export:
+    needs: [android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/download-artifact@v8
+        with:
+          name: AetherML-debug-apk
+          path: ci-apk
+      - name: Ensure Android build-tools 35.0.0
+        run: |
+          SDKMANAGER=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "build-tools;35.0.0"
+      - name: Build and validate sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          python -m twine check dist/*
+      - name: Verify installed wheel and standalone APK export
+        run: |
+          python -m venv /tmp/aether-venv
+          /tmp/aether-venv/bin/pip install --upgrade pip
+          WHEEL=$(ls dist/*.whl | head -n 1)
+          /tmp/aether-venv/bin/pip install "${WHEEL}[onnx,sklearn]"
+          /tmp/aether-venv/bin/aether --version
+          /tmp/aether-venv/bin/python - <<'PY'
+          from pathlib import Path
+          from sklearn.linear_model import Ridge
+          from skl2onnx.common.data_types import FloatTensorType
+          from aether import AppSpec, ExtractScalar, Input, OnnxModel, Output, TabularFeatures
+
+          work = Path("/tmp/aether-smoke")
+          work.mkdir(parents=True, exist_ok=True)
+          reg = Ridge().fit([[1.0, 2.0], [3.0, 4.0]], [10.0, 20.0])
+          step = OnnxModel.from_sklearn(
+              reg, "reg.onnx", [("features", FloatTensorType([None, 2]))],
+              root=work, inputs={"features": "features"}, outputs={"variable": "pred"},
+          )
+          spec = AppSpec(
+              TabularFeatures(("a", "b")),
+              step,
+              ExtractScalar("pred", "y"),
+              name="Smoke Model",
+              project_id="smoke-model",
+              version="1.0",
+              root=work,
+              inputs=[Input("a", float, default=1.0), Input("b", float, default=2.0)],
+              outputs=[Output("y", "text")],
+          )
+          spec.package(work / "smoke.aether")
+          PY
+          TEMPLATE=$(ls ci-apk/*.apk | head -n 1)
+          /tmp/aether-venv/bin/aether export-apk /tmp/aether-smoke/smoke.aether --template "$TEMPLATE" -o /tmp/standalone.apk --json
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 24 /tmp/standalone.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging /tmp/standalone.apk | grep -q "package: name='dev.aether.app."
+          if unzip -l /tmp/standalone.apk | grep -q "libtensorflowlite_jni.so"; then
+            echo "Expected LiteRT library to be stripped for ONNX standalone APK"
+            exit 1
+          fi
+          unzip -l /tmp/standalone.apk | grep -q "libonnxruntime.so"
+
+  site-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Install Playwright and axe-core
+        run: |
+          npm --prefix /tmp/site-check install --no-save playwright @axe-core/playwright
+          npx --prefix /tmp/site-check playwright install chromium --with-deps
+      - name: Audit site layout, links, and accessibility
+        env:
+          NODE_PATH: /tmp/site-check/node_modules
+          STRICT_SITE_AUDIT: "0"
+        run: node tests/site_check.mjs
