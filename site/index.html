@@ -33,14 +33,15 @@
           <span>AetherML</span>
           <span class="brand-tag">v0.8.6</span>
         </a>
-        <div class="nav-links">
+        <div id="primary-nav-links" class="nav-links">
           <a href="#walkthrough">Walkthrough</a>
           <a href="#benchmarks">Benchmarks</a>
           <a href="#architecture">Architecture</a>
-          <a href="docs.html">Docs</a>
-          <a class="nav-keep" href="https://github.com/Jaykay73/aetherml">GitHub &#8599;</a>
+          <a class="nav-keep" href="docs.html">Docs</a>
+          <a href="https://github.com/Jaykay73/aetherml">GitHub &#8599;</a>
           <a class="nav-cta" href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk">Download APK</a>
         </div>
+        <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="primary-nav-links" aria-label="Toggle navigation menu">Menu</button>
       </div>
     </nav>
 
@@ -574,6 +575,25 @@
       });
 
       renderDemo("delivery");
+
+      var navToggle = document.querySelector(".nav-toggle");
+      var navLinks = document.getElementById("primary-nav-links");
+      if (navToggle && navLinks) {
+        function closeNav() {
+          navLinks.classList.remove("is-open");
+          navToggle.setAttribute("aria-expanded", "false");
+        }
+        navToggle.addEventListener("click", function () {
+          var open = navLinks.classList.toggle("is-open");
+          navToggle.setAttribute("aria-expanded", open ? "true" : "false");
+        });
+        navLinks.querySelectorAll("a").forEach(function (link) {
+          link.addEventListener("click", closeNav);
+        });
+        document.addEventListener("keydown", function (event) {
+          if (event.key === "Escape") closeNav();
+        });
+      }
     })();
   </script>
 </body>
