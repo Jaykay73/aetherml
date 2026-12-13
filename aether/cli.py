@@ -36,7 +36,11 @@ def _load_spec(definition):
     spec = importlib.util.spec_from_file_location(path.stem, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[path.stem] = module
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(path.stem, None)
+        raise
     for attr in ("app", "spec", "pipeline"):
         candidate = getattr(module, attr, None)
         if isinstance(candidate, AppSpec):
@@ -100,6 +104,8 @@ def _print_check(report, as_json):
             print(f"  Required {item['required'] or 'any installed version'}. Available {item['available']}.")
         if item["suggestion"]:
             print(f"  {item['suggestion']}")
+        if item.get("detail"):
+            print(f"  Detail: {item['detail']}")
     if "examples" in report:
         print(f"Desktop reference examples passed {sum(item['passed'] for item in report['examples'])}/{len(report['examples'])}.")
     print("Compatibility result is " + ("supported." if report["compatible"] else "unsupported."))

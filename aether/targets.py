@@ -20,17 +20,30 @@ def failure_report(target, code, component, message, suggestion):
     return report
 
 
+def _format_error_detail(error):
+    if isinstance(error, SyntaxError):
+        loc = Path(error.filename).name if error.filename else "<string>"
+        line = f" line {error.lineno}" if error.lineno is not None else ""
+        msg = error.msg or str(error)
+        return f"SyntaxError: {loc}{line}: {msg}"
+    message = str(error).strip()
+    return f"{type(error).__name__}: {message}" if message else type(error).__name__
+
+
 def definition_error(target, error):
     if isinstance(error, SpecError) and error.compatibility_code:
-        return failure_report(
+        report = failure_report(
             target, error.compatibility_code, "pipeline", str(error),
             "Use a valid .onnx or .tflite model and operations listed by aether capabilities.",
         )
-    return failure_report(
-        target, "project.invalid", "project",
-        "The project definition or assets could not be verified.",
-        "Check desktop imports, model files, bindings, examples, and the project root.",
-    )
+    else:
+        report = failure_report(
+            target, "project.invalid", "project",
+            "The project definition or assets could not be verified.",
+            "Check desktop imports, model files, bindings, examples, and the project root.",
+        )
+    report["findings"][0]["detail"] = _format_error_detail(error)
+    return report
 
 
 def _unsupported_target(target):

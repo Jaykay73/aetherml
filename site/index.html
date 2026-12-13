@@ -33,14 +33,15 @@
           <span>AetherML</span>
           <span class="brand-tag">v0.8.6</span>
         </a>
-        <div class="nav-links">
+        <div id="primary-nav-links" class="nav-links">
           <a href="#walkthrough">Walkthrough</a>
           <a href="#benchmarks">Benchmarks</a>
           <a href="#architecture">Architecture</a>
-          <a href="docs.html">Docs</a>
-          <a class="nav-keep" href="https://github.com/Jaykay73/aetherml">GitHub &#8599;</a>
+          <a class="nav-keep" href="docs.html">Docs</a>
+          <a href="https://github.com/Jaykay73/aetherml">GitHub &#8599;</a>
           <a class="nav-cta" href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk">Download APK</a>
         </div>
+        <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="primary-nav-links" aria-label="Toggle navigation menu">Menu</button>
       </div>
     </nav>
 
@@ -101,18 +102,18 @@
         </div>
 
         <div class="tabs-bar" role="tablist" aria-label="Example app specs">
-          <button type="button" class="tab-btn" role="tab" aria-selected="true" data-tab="delivery">
+          <button type="button" id="tab-delivery" class="tab-btn" role="tab" aria-selected="true" aria-controls="walkthrough-panel" tabindex="0" data-tab="delivery">
             Delivery estimator <span class="mono-sub">sklearn &rarr; .onnx</span>
           </button>
-          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="customer">
+          <button type="button" id="tab-customer" class="tab-btn" role="tab" aria-selected="false" aria-controls="walkthrough-panel" tabindex="-1" data-tab="customer">
             Customer tier <span class="mono-sub">ColumnTransformer &rarr; .onnx</span>
           </button>
-          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="shapes">
+          <button type="button" id="tab-shapes" class="tab-btn" role="tab" aria-selected="false" aria-controls="walkthrough-panel" tabindex="-1" data-tab="shapes">
             Shapes CNN <span class="mono-sub">PyTorch .onnx / Keras .tflite</span>
           </button>
         </div>
 
-        <div class="walkthrough-grid">
+        <div id="walkthrough-panel" class="walkthrough-grid" role="tabpanel" aria-labelledby="tab-delivery">
           <div class="code-panel">
             <div class="code-chrome">
               <span id="code-filename">examples/delivery_time.py</span>
@@ -121,7 +122,18 @@
                 <button type="button" id="code-copy" class="copy-btn">Copy</button>
               </div>
             </div>
-            <pre class="code-body"><code id="code-source"></code></pre>
+            <pre class="code-body"><code id="code-source">app = AppSpec(
+    AffineValues("prep", {
+        "distance_km": ("distance_m", 0.001, 0.0),
+        "rush_flag": ("rush_hour", 1.0, 0.0),
+    }),
+    TabularFeatures(("distance_km", "stops", "rush_flag")),
+    OnnxModel("delivery_tree.onnx", "features", "raw_seconds"),
+    ExtractScalar("raw_seconds", "estimated_seconds"),
+    AffineValues("to_min", {"estimated_minutes": ("estimated_seconds", 1 / 60.0, 0.0)}),
+    inputs=[Input("distance_m", float), Input("stops", int), Input("rush_hour", bool)],
+    outputs=[Output("estimated_minutes", "score", unit="min")],
+)</code></pre>
             <div class="code-footer">
               <span>$ <span id="serve-cmd">aether serve examples/delivery_time.py</span></span>
               <button type="button" id="serve-copy" class="copy-btn" data-copy="aether serve examples/delivery_time.py">Copy</button>
@@ -139,9 +151,22 @@
                 <span id="preview-runtime-pill">onnx@1.20.0</span>
               </div>
               <h3 class="phone-project-title" id="preview-project">Delivery time estimator</h3>
-              <div class="phone-meta" id="preview-meta">Version 1 &middot; Bundled reference verified</div>
+              <div class="phone-meta" id="preview-meta">Version 1 &middot; DecisionTreeRegressor (.onnx)</div>
 
-              <div class="phone-fields" id="preview-fields"></div>
+              <div class="phone-fields" id="preview-fields">
+                <div class="phone-field">
+                  <span class="phone-field-label">Route distance</span>
+                  <span class="phone-field-val">2250.0 m</span>
+                </div>
+                <div class="phone-field">
+                  <span class="phone-field-label">Stops</span>
+                  <span class="phone-field-val">1</span>
+                </div>
+                <div class="phone-field">
+                  <span class="phone-field-label">Rush hour</span>
+                  <span class="phone-field-val">True</span>
+                </div>
+              </div>
 
               <div class="phone-result">
                 <div class="phone-result-head">
@@ -187,32 +212,32 @@
             </thead>
             <tbody>
               <tr>
-                <td><code>delivery</code></td>
-                <td>scikit-learn DecisionTreeRegressor &rarr; <code>.onnx</code></td>
-                <td><code>onnx 1.20.0</code></td>
-                <td class="bench-num">94.2 ms</td>
-                <td class="bench-num bench-highlight">2.5 ms</td>
+                <td data-label="Example App Spec"><code>delivery</code></td>
+                <td data-label="Framework &amp; Artifact">scikit-learn DecisionTreeRegressor &rarr; <code>.onnx</code></td>
+                <td data-label="Runtime"><code>onnx 1.20.0</code></td>
+                <td data-label="Cold Start" class="bench-num">94.2 ms</td>
+                <td data-label="Warm Median (3 runs)" class="bench-num bench-highlight">2.5 ms</td>
               </tr>
               <tr>
-                <td><code>customer_tier</code></td>
-                <td>ColumnTransformer + RandomForestClassifier &rarr; <code>.onnx</code></td>
-                <td><code>onnx 1.20.0</code></td>
-                <td class="bench-num">108.0 ms</td>
-                <td class="bench-num bench-highlight">3.9 ms</td>
+                <td data-label="Example App Spec"><code>customer_tier</code></td>
+                <td data-label="Framework &amp; Artifact">ColumnTransformer + RandomForestClassifier &rarr; <code>.onnx</code></td>
+                <td data-label="Runtime"><code>onnx 1.20.0</code></td>
+                <td data-label="Cold Start" class="bench-num">108.0 ms</td>
+                <td data-label="Warm Median (3 runs)" class="bench-num bench-highlight">3.9 ms</td>
               </tr>
               <tr>
-                <td><code>shapes_onnx</code></td>
-                <td>PyTorch 32&times;32 CNN + NCHW ImagePreprocess &rarr; <code>.onnx</code></td>
-                <td><code>onnx 1.20.0</code></td>
-                <td class="bench-num">103.3 ms</td>
-                <td class="bench-num bench-highlight">10.5 ms</td>
+                <td data-label="Example App Spec"><code>shapes_onnx</code></td>
+                <td data-label="Framework &amp; Artifact">PyTorch 32&times;32 CNN + NCHW ImagePreprocess &rarr; <code>.onnx</code></td>
+                <td data-label="Runtime"><code>onnx 1.20.0</code></td>
+                <td data-label="Cold Start" class="bench-num">103.3 ms</td>
+                <td data-label="Warm Median (3 runs)" class="bench-num bench-highlight">10.5 ms</td>
               </tr>
               <tr>
-                <td><code>shapes_litert</code></td>
-                <td>Keras 32&times;32 CNN + NHWC ImagePreprocess &rarr; <code>.tflite</code></td>
-                <td><code>litert 1.4.2</code></td>
-                <td class="bench-num">72.1 ms</td>
-                <td class="bench-num bench-highlight">7.6 ms</td>
+                <td data-label="Example App Spec"><code>shapes_litert</code></td>
+                <td data-label="Framework &amp; Artifact">Keras 32&times;32 CNN + NHWC ImagePreprocess &rarr; <code>.tflite</code></td>
+                <td data-label="Runtime"><code>litert 1.4.2</code></td>
+                <td data-label="Cold Start" class="bench-num">72.1 ms</td>
+                <td data-label="Warm Median (3 runs)" class="bench-num bench-highlight">7.6 ms</td>
               </tr>
             </tbody>
           </table>
@@ -331,6 +356,7 @@
     </div>
   </footer>
 
+  <span id="copy-live-region" class="sr-only" role="status" aria-live="polite"></span>
   <script src="wave.js"></script>
   <script>
     (function () {
@@ -340,12 +366,18 @@
         window.initLiquidWave(document.getElementById("hero-wave"), { intensity: 1.0 });
       }
 
+      var copyLiveRegion = document.getElementById("copy-live-region");
+
       function copyText(button, text) {
         var orig = button.getAttribute("data-label") || button.textContent;
         button.setAttribute("data-label", orig);
         function markCopied() {
           button.textContent = "Copied";
           button.setAttribute("data-copied", "true");
+          if (copyLiveRegion) {
+            copyLiveRegion.textContent = "";
+            setTimeout(function () { copyLiveRegion.textContent = "Copied to clipboard"; }, 10);
+          }
           clearTimeout(button._copyTimer);
           button._copyTimer = setTimeout(function () {
             button.textContent = orig;
@@ -564,16 +596,59 @@
         previewWarm.textContent = demo.warm;
       }
 
-      document.querySelectorAll(".tab-btn[data-tab]").forEach(function (tab) {
+      var walkthroughPanel = document.getElementById("walkthrough-panel");
+      var tabButtons = Array.prototype.slice.call(document.querySelectorAll(".tab-btn[data-tab]"));
+
+      function activateTab(tab, moveFocus) {
+        tabButtons.forEach(function (other) {
+          var selected = other === tab;
+          other.setAttribute("aria-selected", selected ? "true" : "false");
+          other.setAttribute("tabindex", selected ? "0" : "-1");
+        });
+        if (walkthroughPanel && tab.id) {
+          walkthroughPanel.setAttribute("aria-labelledby", tab.id);
+        }
+        renderDemo(tab.getAttribute("data-tab"));
+        if (moveFocus) tab.focus();
+      }
+
+      tabButtons.forEach(function (tab, index) {
         tab.addEventListener("click", function () {
-          document.querySelectorAll(".tab-btn[data-tab]").forEach(function (other) {
-            other.setAttribute("aria-selected", other === tab ? "true" : "false");
-          });
-          renderDemo(tab.getAttribute("data-tab"));
+          activateTab(tab, false);
+        });
+        tab.addEventListener("keydown", function (event) {
+          var nextIndex = -1;
+          if (event.key === "ArrowRight") nextIndex = (index + 1) % tabButtons.length;
+          else if (event.key === "ArrowLeft") nextIndex = (index - 1 + tabButtons.length) % tabButtons.length;
+          else if (event.key === "Home") nextIndex = 0;
+          else if (event.key === "End") nextIndex = tabButtons.length - 1;
+          if (nextIndex !== -1) {
+            event.preventDefault();
+            activateTab(tabButtons[nextIndex], true);
+          }
         });
       });
 
       renderDemo("delivery");
+
+      var navToggle = document.querySelector(".nav-toggle");
+      var navLinks = document.getElementById("primary-nav-links");
+      if (navToggle && navLinks) {
+        function closeNav() {
+          navLinks.classList.remove("is-open");
+          navToggle.setAttribute("aria-expanded", "false");
+        }
+        navToggle.addEventListener("click", function () {
+          var open = navLinks.classList.toggle("is-open");
+          navToggle.setAttribute("aria-expanded", open ? "true" : "false");
+        });
+        navLinks.querySelectorAll("a").forEach(function (link) {
+          link.addEventListener("click", closeNav);
+        });
+        document.addEventListener("keydown", function (event) {
+          if (event.key === "Escape") closeNav();
+        });
+      }
     })();
   </script>
 </body>
