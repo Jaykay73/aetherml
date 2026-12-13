@@ -35,8 +35,32 @@
 }
 
 html {
-  scroll-behavior: smooth;
   background: var(--dark-bg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+.skip-link {
+  position: absolute;
+  left: 16px;
+  top: -64px;
+  z-index: 100;
+  padding: 10px 14px;
+  background: var(--dark-bg);
+  color: var(--dark-ink);
+  border: 2px solid #ffd9b0;
+  border-radius: 3px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  top: 12px;
 }
 
 body {
@@ -494,6 +518,8 @@ code, pre, .mono {
   margin: 0;
   padding: 20px;
   overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(194, 212, 230, 0.32) transparent;
   font-size: 13px;
   line-height: 1.62;
   color: var(--code-ink);
@@ -719,6 +745,13 @@ code, pre, .mono {
   font-weight: 600;
 }
 
+.bench-note {
+  margin: 12px 0 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
 /* ── Section 03: Architecture Rows ─────────────────────────────────────────── */
 
 .arch-list {
@@ -924,6 +957,11 @@ body.handoff-page {
   .ops-grid {
     grid-template-columns: 1fr;
   }
+  .phone-frame {
+    max-width: 460px;
+    width: 100%;
+    margin-inline: auto;
+  }
   .arch-row {
     grid-template-columns: 64px minmax(0, 1fr);
   }
@@ -1054,6 +1092,10 @@ body.handoff-page {
   top: 24px;
   border-right: 1px solid var(--line);
   padding-right: 18px;
+}
+
+.docs-toc-summary {
+  display: none;
 }
 
 .docs-toc-label {
@@ -1255,6 +1297,32 @@ body.handoff-page {
     border-bottom: 1px solid var(--line-strong);
     padding-right: 0;
     padding-bottom: 18px;
+  }
+  .docs-toc-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 3px;
+    background: var(--paper-elevated);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
+    cursor: pointer;
+    list-style: none;
+  }
+  .docs-toc-summary::after {
+    content: "+";
+    font-size: 15px;
+    color: var(--muted);
+  }
+  .docs-toc-details[open] .docs-toc-summary::after {
+    content: "\2212";
+  }
+  .docs-toc-details[open] .docs-toc-summary {
+    margin-bottom: 12px;
   }
   .docs-toc {
     flex-direction: row;

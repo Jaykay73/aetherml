@@ -6,6 +6,8 @@
   <title>Documentation — AetherML CLI, Python SDK, Native Ops &amp; Android App</title>
   <meta name="description" content="Complete reference documentation for AetherML 0.8.6: installation, exporting ONNX and LiteRT models, CLI flags, standalone APK export, Python SDK parameters, batch evaluation, native ops, Android runtime, and JSON schema." />
   <meta name="theme-color" content="#051120" />
+  <meta name="color-scheme" content="dark light" />
+  <link rel="canonical" href="https://jaykay73.github.io/aetherml/docs.html" />
   <link rel="icon" href="favicon.ico?v=3" sizes="any" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=3" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3" />
@@ -22,6 +24,7 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="docs-hero">
     <canvas id="docs-wave" aria-hidden="true"></canvas>
     <div class="hero-scrim" aria-hidden="true"></div>
@@ -53,31 +56,34 @@
     </div>
   </header>
 
-  <main class="docs-main">
+  <main id="main-content" class="docs-main">
     <div class="container">
       <div class="docs-shell">
         <aside class="docs-sidebar" aria-label="Table of contents">
-          <div class="docs-toc-label">Getting Started</div>
-          <nav class="docs-toc">
-            <a href="#overview">Overview &amp; Structure</a>
-            <a href="#quickstart">Install &amp; Quickstart</a>
-            <a href="#exporting">Exporting Models</a>
-          </nav>
+          <details id="docs-toc-details" class="docs-toc-details" open>
+            <summary class="docs-toc-summary">On this page</summary>
+            <div class="docs-toc-label">Getting Started</div>
+            <nav class="docs-toc">
+              <a href="#overview">Overview &amp; Structure</a>
+              <a href="#quickstart">Install &amp; Quickstart</a>
+              <a href="#exporting">Exporting Models</a>
+            </nav>
 
-          <div class="docs-toc-label">Command Line &amp; SDK</div>
-          <nav class="docs-toc">
-            <a href="#cli">CLI Reference (12 commands)</a>
-            <a href="#sdk-core">AppSpec, Input, Output, Example</a>
-            <a href="#sdk-models">OnnxModel &amp; LiteRTModel</a>
-            <a href="#native-ops">Native Pre/Post Ops (10 ops)</a>
-          </nav>
+            <div class="docs-toc-label">Command Line &amp; SDK</div>
+            <nav class="docs-toc">
+              <a href="#cli">CLI Reference (12 commands)</a>
+              <a href="#sdk-core">AppSpec, Input, Output, Example</a>
+              <a href="#sdk-models">OnnxModel &amp; LiteRTModel</a>
+              <a href="#native-ops">Native Pre/Post Ops (10 ops)</a>
+            </nav>
 
-          <div class="docs-toc-label">Android &amp; Contract</div>
-          <nav class="docs-toc">
-            <a href="#android-app">Android App, QR &amp; Building</a>
-            <a href="#run-schema">Exported Run JSON Schema</a>
-            <a href="#compatibility">Limits &amp; Error Codes</a>
-          </nav>
+            <div class="docs-toc-label">Android &amp; Contract</div>
+            <nav class="docs-toc">
+              <a href="#android-app">Android App, QR &amp; Building</a>
+              <a href="#run-schema">Exported Run JSON Schema</a>
+              <a href="#compatibility">Limits &amp; Error Codes</a>
+            </nav>
+          </details>
 
           <div class="docs-support">
             <p>Free &amp; open source. Support development with as little as $2.</p>
@@ -132,7 +138,7 @@
                   <tr><th>Extra</th><th>Installs</th><th>When Needed</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td>base (<code>aether-mobile</code>)</td><td><code>packaging>=23</code>, <code>qrcode[pil]>=7.4</code>, <code>cryptography>=42</code></td><td>Schema, bundler, compatibility checks, inspection, CLI, terminal/PNG QR, and local TLS server (<code>aether serve</code>).</td></tr>
+                  <tr><td>base (<code>aether-mobile</code>)</td><td><code>numpy>=1.26</code>, <code>packaging>=23</code>, <code>qrcode[pil]>=7.4</code>, <code>cryptography>=42</code></td><td>Schema, bundler, compatibility checks, inspection, CLI, terminal/PNG QR, and local TLS server (<code>aether serve</code>).</td></tr>
                   <tr><td><code>[preview]</code></td><td><code>qrcode[pil]>=7.4</code>, <code>cryptography>=42</code></td><td>Retained as an explicit alias for preview tooling.</td></tr>
                   <tr><td><code>[onnx]</code></td><td><code>onnxruntime>=1.19</code>, <code>numpy>=1.26</code></td><td>Inspecting, validating, and running <code>.onnx</code> pipelines on desktop.</td></tr>
                   <tr><td><code>[litert]</code></td><td><code>numpy>=1.26</code> (pair with <code>tensorflow</code> or <code>ai-edge-litert</code>)</td><td>Inspecting and running <code>.tflite</code> pipelines on desktop.</td></tr>
@@ -226,7 +232,7 @@ step = OnnxModel.from_sklearn(
           <section id="cli" class="docs-section">
             <span class="section-num">04 / CLI REFERENCE</span>
             <h2>All <code>aether</code> CLI Commands &amp; Arguments</h2>
-            <p>Entry point: <code>aether &lt;subcommand&gt; ...</code> (or <code>python -m aether &lt;subcommand&gt; ...</code>). Exit code is <code>0</code> on success, <code>1</code> on error or failed compatibility check (printing structured JSON to <code>stderr</code> on errors), or <code>130</code> on interrupt.</p>
+            <p>Entry point: <code>aether &lt;subcommand&gt; ...</code> (or <code>python -m aether &lt;subcommand&gt; ...</code>). Exit code is <code>0</code> on success, <code>1</code> on runtime/compatibility error (printing structured JSON to <code>stderr</code>), <code>2</code> on invalid CLI argument syntax (from <code>argparse</code>), or <code>130</code> on interrupt.</p>
 
             <h3><code>aether init</code> &mdash; Scaffold a starter app spec project</h3>
             <div class="api-sig">aether init [DIRECTORY] [--runtime onnx|litert] [--kind tabular|image] [--force]</div>
@@ -553,6 +559,11 @@ gradle -p android assembleRelease</code></pre>
   <script>
     (function () {
       "use strict";
+
+      var tocDetails = document.getElementById("docs-toc-details");
+      if (tocDetails && window.innerWidth <= 960) {
+        tocDetails.removeAttribute("open");
+      }
 
       if (window.initLiquidWave) {
         window.initLiquidWave(document.getElementById("docs-wave"), { intensity: 0.9, initialTime: 5.5 });

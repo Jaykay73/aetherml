@@ -1208,3 +1208,38 @@ class NativeModelAndPackagingTests(unittest.TestCase):
             ])
             self.assertEqual(rc, 0)
             self.assertTrue(cli_out.is_file())
+
+    def test_cli_broken_pipe_preview_error_and_diff_median_label(self):
+        from contextlib import redirect_stderr
+        import io
+        from unittest.mock import patch
+        from aether.cli import main as cli_main
+        from aether.diff import compare_reports, format_diff_report
+        from aether.preview import _PreviewServer
+
+        with patch("aether.cli.print", side_effect=BrokenPipeError("broken")):
+            rc = cli_main(["capabilities"])
+        self.assertEqual(rc, 0)
+
+        err_buf = io.StringIO()
+        try:
+            raise ConnectionResetError(10054, "Connection reset by peer")
+        except ConnectionResetError:
+            with redirect_stderr(err_buf):
+                _PreviewServer.handle_error(object(), object(), ("192.168.1.50", 54321))
+        err_text = err_buf.getvalue()
+        self.assertIn("ConnectionResetError", err_text)
+        self.assertNotIn("Traceback", err_text)
+
+        base_bench = {
+            "project": {"id": "p", "name": "Demo", "version": "1", "content_sha256": "abc"},
+            "benchmark": {"median_ms": 20.0, "p95_ms": 33.0, "min_ms": 18.0, "max_ms": 35.0, "mean_ms": 21.0},
+            "outputs": {"y": 1.0},
+        }
+        cand_bench = {
+            "project": {"id": "p", "name": "Demo", "version": "1", "content_sha256": "abc"},
+            "benchmark": {"median_ms": 10.0, "p95_ms": 32.54, "min_ms": 9.0, "max_ms": 34.0, "mean_ms": 11.0},
+            "outputs": {"y": 1.0},
+        }
+        rendered = format_diff_report(compare_reports(base_bench, cand_bench))
+        self.assertIn("(median 2.00x speedup)", rendered)

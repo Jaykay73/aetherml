@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Open Project in AetherML</title>
   <meta name="theme-color" content="#051120" />
+  <meta name="color-scheme" content="dark light" />
+  <link rel="canonical" href="https://jaykay73.github.io/aetherml/open.html" />
   <link rel="icon" href="favicon.ico?v=3" sizes="any" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=3" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3" />
@@ -21,6 +23,7 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body class="handoff-page">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="handoff-hero">
     <canvas id="handoff-wave" aria-hidden="true"></canvas>
     <div class="hero-scrim" aria-hidden="true"></div>
@@ -37,7 +40,7 @@
     </div>
   </header>
 
-  <main class="handoff-main">
+  <main id="main-content" class="handoff-main">
     <div class="container">
       <div class="handoff-panel">
         <p id="status-line" style="margin: 0; color: var(--muted);">Checking project pairing link&hellip;</p>
@@ -87,7 +90,7 @@
       var installCard = document.getElementById("install-card");
       var invalidCard = document.getElementById("invalid-card");
 
-      if (!hash.startsWith(prefix) || hash.length > 2100) {
+      if (!hash.startsWith(prefix) || hash.length > 2560) {
         statusLine.textContent = "This page expects a project QR pairing fragment.";
         invalidCard.classList.remove("hidden");
         return;
