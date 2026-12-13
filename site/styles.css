@@ -157,6 +157,25 @@ code, pre, .mono {
   white-space: nowrap;
 }
 
+.nav-toggle {
+  display: none;
+  appearance: none;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 11px;
+  border-radius: 3px;
+  border: 1px solid rgba(244, 242, 236, 0.24);
+  background: rgba(244, 242, 236, 0.08);
+  color: var(--dark-ink);
+  font-family: var(--mono);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.nav-toggle:hover {
+  background: rgba(244, 242, 236, 0.16);
+}
+
 .nav-cta:hover {
   opacity: 0.9;
 }
@@ -171,7 +190,7 @@ code, pre, .mono {
   justify-content: space-between;
   background: var(--dark-bg);
   color: var(--dark-ink);
-  overflow: hidden;
+  overflow-x: clip;
 }
 
 .hero.wave-fallback {
@@ -877,7 +896,7 @@ code, pre, .mono {
   padding: 36px 0 28px;
   background: var(--dark-bg);
   color: var(--dark-ink);
-  overflow: hidden;
+  overflow-x: clip;
 }
 
 body.handoff-page {
@@ -986,7 +1005,7 @@ body.handoff-page {
     border-bottom: none;
   }
   .nav-links {
-    gap: 14px;
+    gap: 12px;
   }
   .nav-cta {
     padding: 7px 11px;
@@ -994,6 +1013,35 @@ body.handoff-page {
   }
   .nav-links a:not(.nav-cta):not(.nav-keep) {
     display: none;
+  }
+  .nav-toggle {
+    display: inline-flex;
+  }
+  .nav-links.is-open {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 8px var(--gutter) 16px;
+    background: rgba(5, 17, 32, 0.97);
+    border-top: 1px solid var(--dark-line);
+    border-bottom: 1px solid var(--dark-line);
+    backdrop-filter: blur(10px);
+    z-index: 10;
+  }
+  .nav-links.is-open a:not(.nav-cta):not(.nav-keep),
+  .nav-links.is-open a {
+    display: block;
+    padding: 11px 0;
+    border-bottom: 1px solid rgba(248, 250, 252, 0.08);
+  }
+  .nav-links.is-open a:last-child {
+    border-bottom: none;
+    margin-top: 10px;
+    text-align: center;
   }
   .section-head {
     grid-template-columns: 1fr;
@@ -1036,7 +1084,7 @@ body.handoff-page {
   justify-content: space-between;
   background: var(--dark-bg);
   color: var(--dark-ink);
-  overflow: hidden;
+  overflow-x: clip;
 }
 
 .docs-hero.wave-fallback {
