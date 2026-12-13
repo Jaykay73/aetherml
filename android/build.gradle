@@ -68,7 +68,7 @@ tasks.named("preBuild") {
 dependencies {
     implementation "com.google.ai.edge.litert:litert:${compatibility.runtimes.litert.version}"
     implementation "com.microsoft.onnxruntime:onnxruntime-android:${compatibility.runtimes.onnx.version}"
-    implementation "com.google.zxing:core:3.5.3"
+    implementation "com.google.zxing:core:3.5.4"
     implementation "androidx.exifinterface:exifinterface:1.3.7"
     implementation "androidx.core:core:1.13.1"
 }
