@@ -36,14 +36,15 @@
           <span>AetherML</span>
           <span class="brand-tag">v0.8.6</span>
         </a>
-        <div class="nav-links">
-          <a href="index.html">Home</a>
+        <div id="primary-nav-links" class="nav-links">
+          <a class="nav-keep" href="index.html">Home</a>
           <a href="#cli">CLI</a>
           <a href="#sdk-core">Python SDK</a>
           <a href="#native-ops">Native Ops</a>
-          <a class="nav-keep" href="https://github.com/Jaykay73/aetherml">GitHub &#8599;</a>
+          <a href="https://github.com/Jaykay73/aetherml">GitHub &#8599;</a>
           <a class="nav-cta" href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk">Download APK</a>
         </div>
+        <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="primary-nav-links" aria-label="Toggle navigation menu">Menu</button>
       </div>
     </nav>
 
@@ -555,6 +556,7 @@ gradle -p android assembleRelease</code></pre>
     </div>
   </footer>
 
+  <span id="copy-live-region" class="sr-only" role="status" aria-live="polite"></span>
   <script src="wave.js"></script>
   <script>
     (function () {
@@ -569,6 +571,27 @@ gradle -p android assembleRelease</code></pre>
         window.initLiquidWave(document.getElementById("docs-wave"), { intensity: 0.9, initialTime: 5.5 });
       }
 
+      var navToggle = document.querySelector(".nav-toggle");
+      var navLinks = document.getElementById("primary-nav-links");
+      if (navToggle && navLinks) {
+        function closeNav() {
+          navLinks.classList.remove("is-open");
+          navToggle.setAttribute("aria-expanded", "false");
+        }
+        navToggle.addEventListener("click", function () {
+          var open = navLinks.classList.toggle("is-open");
+          navToggle.setAttribute("aria-expanded", open ? "true" : "false");
+        });
+        navLinks.querySelectorAll("a").forEach(function (link) {
+          link.addEventListener("click", closeNav);
+        });
+        document.addEventListener("keydown", function (event) {
+          if (event.key === "Escape") closeNav();
+        });
+      }
+
+      var copyLiveRegion = document.getElementById("copy-live-region");
+
       function attachCopy(btn, getText) {
         btn.addEventListener("click", function () {
           var text = typeof getText === "function" ? getText() : getText;
@@ -578,6 +601,10 @@ gradle -p android assembleRelease</code></pre>
           function markCopied() {
             btn.textContent = "Copied";
             btn.setAttribute("data-copied", "true");
+            if (copyLiveRegion) {
+              copyLiveRegion.textContent = "";
+              setTimeout(function () { copyLiveRegion.textContent = "Copied to clipboard"; }, 10);
+            }
             clearTimeout(btn._copyTimer);
             btn._copyTimer = setTimeout(function () {
               btn.textContent = label;
