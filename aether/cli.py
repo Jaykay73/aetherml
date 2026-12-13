@@ -342,6 +342,8 @@ def main(argv=None):
         else:
             inputs = json.loads(args.input.read_text(encoding="utf-8-sig"))
             print(json.dumps(app_spec.run(inputs), indent=2))
+    except BrokenPipeError:
+        return 0
     except (SpecError, OSError, ImportError, json.JSONDecodeError, SyntaxError) as error:
         response = {"error": str(error)}
         if isinstance(error, SpecError) and error.events:

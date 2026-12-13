@@ -346,7 +346,7 @@ def format_diff_report(diff):
             p95 = lat["p95_ms"]
             line += f" | p95 {_fmt_num(p95['baseline'])} ms -> {_fmt_num(p95['candidate'])} ms"
         if "speedup_vs_baseline" in lat:
-            line += f" ({lat['speedup_vs_baseline']:.2f}x)"
+            line += f" (median {lat['speedup_vs_baseline']:.2f}x speedup)"
         lines.append(line)
 
     for tag, side in (("Base mem ", base), ("Cand mem ", cand)):

@@ -165,7 +165,8 @@
 
     function resize() {
       var rect = host.getBoundingClientRect();
-      var dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+      var maxDpr = window.innerWidth <= 768 ? 1.25 : 1.75;
+      var dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       var w = Math.max(1, Math.floor(rect.width * dpr));
       var h = Math.max(1, Math.floor(rect.height * dpr));
       if (canvas.width !== w || canvas.height !== h) {
