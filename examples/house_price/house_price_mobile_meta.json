@@ -1,0 +1,213 @@
+{
+  "model_name": "Stacking (GBR + Ridge)",
+  "onnx_path": "artifacts\\house_price_mobile.onnx",
+  "onnx_size_kb": 287.47,
+  "ir_version": 8,
+  "opsets": {
+    "ai.onnx": 16,
+    "ai.onnx.ml": 1
+  },
+  "inputs": [
+    {
+      "name": "bedrooms",
+      "type": "tensor(float)",
+      "shape": [
+        null,
+        1
+      ]
+    },
+    {
+      "name": "bathrooms",
+      "type": "tensor(float)",
+      "shape": [
+        null,
+        1
+      ]
+    },
+    {
+      "name": "sqft_living",
+      "type": "tensor(float)",
+      "shape": [
+        null,
+        1
+      ]
+    },
+    {
+      "name": "sqft_lot",
+      "type": "tensor(float)",
+      "shape": [
+        null,
+        1
+      ]
+    },
+    {
+      "name": "floors",
+      "type": "tensor(float)",
+      "shape": [
+        null,
+        1
+      ]
+    },
+    {
+      "name": "waterfront",
+      "type": "tensor(float)",
+      "shape": [
+        null,
+        1
+      ]
+    },
+    {
+      "name": "view",
+      "type": "tensor(float)",
+      "shape": [
+        null,
+        1
+      ]
+    },
+    {
+      "name": "condition",
+      "type": "tensor(float)",
+      "shape": [
+        null,
+        1
+      ]
+    },
+    {
+      "name": "sqft_above",
+      "type": "tensor(float)",
+      "shape": [
+        null,
+        1
+      ]
+    },
+    {
+      "name": "sqft_basement",
+      "type": "tensor(float)",
+      "shape": [
+        null,
+        1
+      ]
+    },
+    {
+      "name": "yr_built",
+      "type": "tensor(float)",
+      "shape": [
+        null,
+        1
+      ]
+    },
+    {
+      "name": "yr_renovated",
+      "type": "tensor(float)",
+      "shape": [
+        null,
+        1
+      ]
+    },
+    {
+      "name": "city",
+      "type": "tensor(string)",
+      "shape": [
+        null,
+        1
+      ]
+    },
+    {
+      "name": "statezip",
+      "type": "tensor(string)",
+      "shape": [
+        null,
+        1
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "name": "predicted_price",
+      "type": "tensor(float)",
+      "shape": [
+        null,
+        1
+      ]
+    }
+  ],
+  "test_metrics": {
+    "R2": 0.845607552820732,
+    "RMSE": 133524.16710879648,
+    "MAE": 78541.4837988323,
+    "MedAE": 48011.896786232304,
+    "MAPE": 14.760142951482596,
+    "Within_10pct": 48.89867841409692,
+    "Within_20pct": 77.86343612334802
+  },
+  "parity": {
+    "max_abs_diff_usd": 8115.41953621991,
+    "mean_abs_diff_usd": 34.97560022013271,
+    "median_rel_diff_pct": 2.971455756913473e-05,
+    "mean_rel_diff_pct": 0.0060492603988548345,
+    "max_rel_diff_pct": 0.7835087507435322
+  },
+  "single_row_latency_ms": 0.321,
+  "reference_examples": [
+    {
+      "name": "Seattle Classic",
+      "inputs": {
+        "bedrooms": 3.0,
+        "bathrooms": 1.75,
+        "sqft_living": 1650.0,
+        "sqft_lot": 5200.0,
+        "floors": 1.5,
+        "waterfront": 0.0,
+        "view": 0.0,
+        "condition": 4.0,
+        "sqft_above": 1250.0,
+        "sqft_basement": 400.0,
+        "yr_built": 1948.0,
+        "yr_renovated": 0.0,
+        "city": "Seattle",
+        "statezip": "WA 98115"
+      },
+      "expected_price_usd": 520124.38
+    },
+    {
+      "name": "Bellevue Executive",
+      "inputs": {
+        "bedrooms": 4.0,
+        "bathrooms": 2.75,
+        "sqft_living": 3100.0,
+        "sqft_lot": 9800.0,
+        "floors": 2.0,
+        "waterfront": 0.0,
+        "view": 1.0,
+        "condition": 4.0,
+        "sqft_above": 3100.0,
+        "sqft_basement": 0.0,
+        "yr_built": 1998.0,
+        "yr_renovated": 0.0,
+        "city": "Bellevue",
+        "statezip": "WA 98006"
+      },
+      "expected_price_usd": 906474.69
+    },
+    {
+      "name": "Kent Suburban",
+      "inputs": {
+        "bedrooms": 3.0,
+        "bathrooms": 2.0,
+        "sqft_living": 1850.0,
+        "sqft_lot": 7600.0,
+        "floors": 2.0,
+        "waterfront": 0.0,
+        "view": 0.0,
+        "condition": 3.0,
+        "sqft_above": 1850.0,
+        "sqft_basement": 0.0,
+        "yr_built": 1989.0,
+        "yr_renovated": 0.0,
+        "city": "Kent",
+        "statezip": "WA 98042"
+      },
+      "expected_price_usd": 275942.72
+    }
+  ]
+}
