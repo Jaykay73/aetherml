@@ -79,7 +79,6 @@
       var APK_DOWNLOAD_URL = "https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk";
       document.getElementById("download-btn").href = APK_DOWNLOAD_URL;
 
-      var hash = window.location.hash || "";
       var prefix = "#aether://import?";
       var statusLine = document.getElementById("status-line");
       var metaBox = document.getElementById("project-meta");
@@ -87,34 +86,47 @@
       var installCard = document.getElementById("install-card");
       var invalidCard = document.getElementById("invalid-card");
 
-      if (!hash.startsWith(prefix) || hash.length > 2100) {
-        statusLine.textContent = "This page expects a project QR pairing fragment.";
-        invalidCard.classList.remove("hidden");
-        return;
+      function render() {
+        var hash = window.location.hash || "";
+        metaBox.classList.add("hidden");
+        metaBox.textContent = "";
+        openBtn.classList.add("hidden");
+        openBtn.href = "#";
+        installCard.classList.add("hidden");
+        invalidCard.classList.add("hidden");
+
+        if (!hash.startsWith(prefix) || hash.length > 2100) {
+          statusLine.textContent = "This page expects a project QR pairing fragment.";
+          invalidCard.classList.remove("hidden");
+          return;
+        }
+
+        var pairingUri = hash.slice(1);
+        var query = pairingUri.slice("aether://import?".length);
+        var params = new URLSearchParams(query);
+        var name = params.get("name") || "AetherML project";
+        var version = params.get("version") || "?";
+        var runtime = (params.get("runtime") || "").replace("@", " ");
+
+        var lines = [name + " · Version " + version];
+        if (runtime) lines.push("Runtime: " + runtime);
+        lines.push("Private LAN pairing stays strictly inside your browser URL fragment and is never uploaded.");
+        metaBox.textContent = lines.join("\n");
+        metaBox.classList.remove("hidden");
+
+        openBtn.href = pairingUri;
+        openBtn.classList.remove("hidden");
+        installCard.classList.remove("hidden");
+        statusLine.textContent = "Ready to open " + name + " in AetherML.";
+
+        // Auto-handoff cleanly for phones where AetherML is already installed.
+        if (/Android/i.test(navigator.userAgent || "")) {
+          window.location.href = pairingUri;
+        }
       }
 
-      var pairingUri = hash.slice(1);
-      var query = pairingUri.slice("aether://import?".length);
-      var params = new URLSearchParams(query);
-      var name = params.get("name") || "AetherML project";
-      var version = params.get("version") || "?";
-      var runtime = (params.get("runtime") || "").replace("@", " ");
-
-      var lines = [name + " · Version " + version];
-      if (runtime) lines.push("Runtime: " + runtime);
-      lines.push("Private LAN pairing stays strictly inside your browser URL fragment and is never uploaded.");
-      metaBox.textContent = lines.join("\n");
-      metaBox.classList.remove("hidden");
-
-      openBtn.href = pairingUri;
-      openBtn.classList.remove("hidden");
-      installCard.classList.remove("hidden");
-      statusLine.textContent = "Ready to open " + name + " in AetherML.";
-
-      // Auto-handoff cleanly for phones where AetherML is already installed.
-      if (/Android/i.test(navigator.userAgent || "")) {
-        window.location.href = pairingUri;
-      }
+      render();
+      window.addEventListener("hashchange", render);
     })();
   </script>
 </body>
