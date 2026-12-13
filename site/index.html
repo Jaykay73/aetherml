@@ -101,18 +101,18 @@
         </div>
 
         <div class="tabs-bar" role="tablist" aria-label="Example app specs">
-          <button type="button" class="tab-btn" role="tab" aria-selected="true" data-tab="delivery">
+          <button type="button" id="tab-delivery" class="tab-btn" role="tab" aria-selected="true" aria-controls="walkthrough-panel" tabindex="0" data-tab="delivery">
             Delivery estimator <span class="mono-sub">sklearn &rarr; .onnx</span>
           </button>
-          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="customer">
+          <button type="button" id="tab-customer" class="tab-btn" role="tab" aria-selected="false" aria-controls="walkthrough-panel" tabindex="-1" data-tab="customer">
             Customer tier <span class="mono-sub">ColumnTransformer &rarr; .onnx</span>
           </button>
-          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="shapes">
+          <button type="button" id="tab-shapes" class="tab-btn" role="tab" aria-selected="false" aria-controls="walkthrough-panel" tabindex="-1" data-tab="shapes">
             Shapes CNN <span class="mono-sub">PyTorch .onnx / Keras .tflite</span>
           </button>
         </div>
 
-        <div class="walkthrough-grid">
+        <div id="walkthrough-panel" class="walkthrough-grid" role="tabpanel" aria-labelledby="tab-delivery">
           <div class="code-panel">
             <div class="code-chrome">
               <span id="code-filename">examples/delivery_time.py</span>
@@ -355,6 +355,7 @@
     </div>
   </footer>
 
+  <span id="copy-live-region" class="sr-only" role="status" aria-live="polite"></span>
   <script src="wave.js"></script>
   <script>
     (function () {
@@ -364,12 +365,18 @@
         window.initLiquidWave(document.getElementById("hero-wave"), { intensity: 1.0 });
       }
 
+      var copyLiveRegion = document.getElementById("copy-live-region");
+
       function copyText(button, text) {
         var orig = button.getAttribute("data-label") || button.textContent;
         button.setAttribute("data-label", orig);
         function markCopied() {
           button.textContent = "Copied";
           button.setAttribute("data-copied", "true");
+          if (copyLiveRegion) {
+            copyLiveRegion.textContent = "";
+            setTimeout(function () { copyLiveRegion.textContent = "Copied to clipboard"; }, 10);
+          }
           clearTimeout(button._copyTimer);
           button._copyTimer = setTimeout(function () {
             button.textContent = orig;
@@ -588,12 +595,36 @@
         previewWarm.textContent = demo.warm;
       }
 
-      document.querySelectorAll(".tab-btn[data-tab]").forEach(function (tab) {
+      var walkthroughPanel = document.getElementById("walkthrough-panel");
+      var tabButtons = Array.prototype.slice.call(document.querySelectorAll(".tab-btn[data-tab]"));
+
+      function activateTab(tab, moveFocus) {
+        tabButtons.forEach(function (other) {
+          var selected = other === tab;
+          other.setAttribute("aria-selected", selected ? "true" : "false");
+          other.setAttribute("tabindex", selected ? "0" : "-1");
+        });
+        if (walkthroughPanel && tab.id) {
+          walkthroughPanel.setAttribute("aria-labelledby", tab.id);
+        }
+        renderDemo(tab.getAttribute("data-tab"));
+        if (moveFocus) tab.focus();
+      }
+
+      tabButtons.forEach(function (tab, index) {
         tab.addEventListener("click", function () {
-          document.querySelectorAll(".tab-btn[data-tab]").forEach(function (other) {
-            other.setAttribute("aria-selected", other === tab ? "true" : "false");
-          });
-          renderDemo(tab.getAttribute("data-tab"));
+          activateTab(tab, false);
+        });
+        tab.addEventListener("keydown", function (event) {
+          var nextIndex = -1;
+          if (event.key === "ArrowRight") nextIndex = (index + 1) % tabButtons.length;
+          else if (event.key === "ArrowLeft") nextIndex = (index - 1 + tabButtons.length) % tabButtons.length;
+          else if (event.key === "Home") nextIndex = 0;
+          else if (event.key === "End") nextIndex = tabButtons.length - 1;
+          if (nextIndex !== -1) {
+            event.preventDefault();
+            activateTab(tabButtons[nextIndex], true);
+          }
         });
       });
 
