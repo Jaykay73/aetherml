@@ -117,12 +117,7 @@
         openBtn.href = pairingUri;
         openBtn.classList.remove("hidden");
         installCard.classList.remove("hidden");
-        statusLine.textContent = "Ready to open " + name + " in AetherML.";
-
-        // Auto-handoff cleanly for phones where AetherML is already installed.
-        if (/Android/i.test(navigator.userAgent || "")) {
-          window.location.href = pairingUri;
-        }
+        statusLine.textContent = "Ready to open " + name + " in AetherML. Tap the button below to open the app.";
       }
 
       render();
