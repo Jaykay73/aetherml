@@ -121,7 +121,18 @@
                 <button type="button" id="code-copy" class="copy-btn">Copy</button>
               </div>
             </div>
-            <pre class="code-body"><code id="code-source"></code></pre>
+            <pre class="code-body"><code id="code-source">app = AppSpec(
+    AffineValues("prep", {
+        "distance_km": ("distance_m", 0.001, 0.0),
+        "rush_flag": ("rush_hour", 1.0, 0.0),
+    }),
+    TabularFeatures(("distance_km", "stops", "rush_flag")),
+    OnnxModel("delivery_tree.onnx", "features", "raw_seconds"),
+    ExtractScalar("raw_seconds", "estimated_seconds"),
+    AffineValues("to_min", {"estimated_minutes": ("estimated_seconds", 1 / 60.0, 0.0)}),
+    inputs=[Input("distance_m", float), Input("stops", int), Input("rush_hour", bool)],
+    outputs=[Output("estimated_minutes", "score", unit="min")],
+)</code></pre>
             <div class="code-footer">
               <span>$ <span id="serve-cmd">aether serve examples/delivery_time.py</span></span>
               <button type="button" id="serve-copy" class="copy-btn" data-copy="aether serve examples/delivery_time.py">Copy</button>
@@ -139,9 +150,22 @@
                 <span id="preview-runtime-pill">onnx@1.20.0</span>
               </div>
               <h3 class="phone-project-title" id="preview-project">Delivery time estimator</h3>
-              <div class="phone-meta" id="preview-meta">Version 1 &middot; Bundled reference verified</div>
+              <div class="phone-meta" id="preview-meta">Version 1 &middot; DecisionTreeRegressor (.onnx)</div>
 
-              <div class="phone-fields" id="preview-fields"></div>
+              <div class="phone-fields" id="preview-fields">
+                <div class="phone-field">
+                  <span class="phone-field-label">Route distance</span>
+                  <span class="phone-field-val">2250.0 m</span>
+                </div>
+                <div class="phone-field">
+                  <span class="phone-field-label">Stops</span>
+                  <span class="phone-field-val">1</span>
+                </div>
+                <div class="phone-field">
+                  <span class="phone-field-label">Rush hour</span>
+                  <span class="phone-field-val">True</span>
+                </div>
+              </div>
 
               <div class="phone-result">
                 <div class="phone-result-head">
