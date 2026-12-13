@@ -1208,3 +1208,37 @@ class NativeModelAndPackagingTests(unittest.TestCase):
             ])
             self.assertEqual(rc, 0)
             self.assertTrue(cli_out.is_file())
+
+    def test_check_reports_distinct_error_details_for_missing_syntax_and_missing_app(self):
+        from contextlib import redirect_stdout
+        import io
+        from aether.cli import main as cli_main
+
+        with TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            missing = work / "does_not_exist.py"
+            bad_syntax = work / "bad_syntax_spec.py"
+            bad_syntax.write_text("from aether import AppSpec\napp = AppSpec(\n", encoding="utf-8")
+            missing_app = work / "missing_app_spec.py"
+            missing_app.write_text("x = 42\n", encoding="utf-8")
+
+            reports = []
+            for path in (missing, bad_syntax, missing_app):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = cli_main(["check", str(path), "--json"])
+                self.assertEqual(rc, 1)
+                reports.append(json.loads(buf.getvalue()))
+
+            details = [r["findings"][0].get("detail", "") for r in reports]
+            self.assertEqual(len(set(details)), 3)
+            self.assertIn("SpecError", details[0])
+            self.assertIn("SyntaxError", details[1])
+            self.assertIn("line 2", details[1])
+            self.assertIn("AppSpec", details[2])
+
+            human_buf = io.StringIO()
+            with redirect_stdout(human_buf):
+                rc = cli_main(["check", str(bad_syntax)])
+            self.assertEqual(rc, 1)
+            self.assertIn("Detail: SyntaxError:", human_buf.getvalue())
