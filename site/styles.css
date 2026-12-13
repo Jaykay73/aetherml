@@ -533,12 +533,25 @@ code, pre, .mono {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 10px 18px;
   border-bottom: 1px solid var(--line);
   background: var(--paper-soft);
   font-family: var(--mono);
   font-size: 11px;
   color: var(--muted);
+}
+
+.phone-statusbar > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-statusbar > span:last-child {
+  white-space: nowrap;
+  flex: none;
 }
 
 .phone-screen {
