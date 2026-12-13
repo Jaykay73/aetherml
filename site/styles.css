@@ -1074,6 +1074,52 @@ body.handoff-page {
   }
 }
 
+@media (max-width: 600px) {
+  .bench-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+  .bench-table,
+  .bench-table tbody,
+  .bench-table tr,
+  .bench-table td {
+    display: block;
+    width: 100%;
+  }
+  .bench-table tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line-strong);
+  }
+  .bench-table tr:last-child {
+    border-bottom: none;
+  }
+  .bench-table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 16px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--line);
+    text-align: right;
+  }
+  .bench-table td:last-child {
+    border-bottom: none;
+  }
+  .bench-table td::before {
+    content: attr(data-label);
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
+    text-align: left;
+    flex-shrink: 0;
+  }
+}
+
 /* ── Documentation Page (docs.html) ────────────────────────────────────────── */
 
 .docs-hero {

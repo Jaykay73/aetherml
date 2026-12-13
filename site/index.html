@@ -212,32 +212,32 @@
             </thead>
             <tbody>
               <tr>
-                <td><code>delivery</code></td>
-                <td>scikit-learn DecisionTreeRegressor &rarr; <code>.onnx</code></td>
-                <td><code>onnx 1.20.0</code></td>
-                <td class="bench-num">94.2 ms</td>
-                <td class="bench-num bench-highlight">2.5 ms</td>
+                <td data-label="Example App Spec"><code>delivery</code></td>
+                <td data-label="Framework &amp; Artifact">scikit-learn DecisionTreeRegressor &rarr; <code>.onnx</code></td>
+                <td data-label="Runtime"><code>onnx 1.20.0</code></td>
+                <td data-label="Cold Start" class="bench-num">94.2 ms</td>
+                <td data-label="Warm Median (3 runs)" class="bench-num bench-highlight">2.5 ms</td>
               </tr>
               <tr>
-                <td><code>customer_tier</code></td>
-                <td>ColumnTransformer + RandomForestClassifier &rarr; <code>.onnx</code></td>
-                <td><code>onnx 1.20.0</code></td>
-                <td class="bench-num">108.0 ms</td>
-                <td class="bench-num bench-highlight">3.9 ms</td>
+                <td data-label="Example App Spec"><code>customer_tier</code></td>
+                <td data-label="Framework &amp; Artifact">ColumnTransformer + RandomForestClassifier &rarr; <code>.onnx</code></td>
+                <td data-label="Runtime"><code>onnx 1.20.0</code></td>
+                <td data-label="Cold Start" class="bench-num">108.0 ms</td>
+                <td data-label="Warm Median (3 runs)" class="bench-num bench-highlight">3.9 ms</td>
               </tr>
               <tr>
-                <td><code>shapes_onnx</code></td>
-                <td>PyTorch 32&times;32 CNN + NCHW ImagePreprocess &rarr; <code>.onnx</code></td>
-                <td><code>onnx 1.20.0</code></td>
-                <td class="bench-num">103.3 ms</td>
-                <td class="bench-num bench-highlight">10.5 ms</td>
+                <td data-label="Example App Spec"><code>shapes_onnx</code></td>
+                <td data-label="Framework &amp; Artifact">PyTorch 32&times;32 CNN + NCHW ImagePreprocess &rarr; <code>.onnx</code></td>
+                <td data-label="Runtime"><code>onnx 1.20.0</code></td>
+                <td data-label="Cold Start" class="bench-num">103.3 ms</td>
+                <td data-label="Warm Median (3 runs)" class="bench-num bench-highlight">10.5 ms</td>
               </tr>
               <tr>
-                <td><code>shapes_litert</code></td>
-                <td>Keras 32&times;32 CNN + NHWC ImagePreprocess &rarr; <code>.tflite</code></td>
-                <td><code>litert 1.4.2</code></td>
-                <td class="bench-num">72.1 ms</td>
-                <td class="bench-num bench-highlight">7.6 ms</td>
+                <td data-label="Example App Spec"><code>shapes_litert</code></td>
+                <td data-label="Framework &amp; Artifact">Keras 32&times;32 CNN + NHWC ImagePreprocess &rarr; <code>.tflite</code></td>
+                <td data-label="Runtime"><code>litert 1.4.2</code></td>
+                <td data-label="Cold Start" class="bench-num">72.1 ms</td>
+                <td data-label="Warm Median (3 runs)" class="bench-num bench-highlight">7.6 ms</td>
               </tr>
             </tbody>
           </table>
