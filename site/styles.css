@@ -53,6 +53,22 @@ a {
   color: inherit;
 }
 
+:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.hero :focus-visible,
+.docs-hero :focus-visible,
+.handoff-hero :focus-visible,
+.site-nav :focus-visible,
+.site-footer :focus-visible,
+.code-panel :focus-visible,
+.api-sig :focus-visible {
+  outline-color: #ffd9b0;
+}
+
 code, pre, .mono {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
