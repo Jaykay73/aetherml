@@ -549,6 +549,7 @@ gradle -p android assembleRelease</code></pre>
     </div>
   </footer>
 
+  <span id="copy-live-region" class="sr-only" role="status" aria-live="polite"></span>
   <script src="wave.js"></script>
   <script>
     (function () {
@@ -557,6 +558,8 @@ gradle -p android assembleRelease</code></pre>
       if (window.initLiquidWave) {
         window.initLiquidWave(document.getElementById("docs-wave"), { intensity: 0.9, initialTime: 5.5 });
       }
+
+      var copyLiveRegion = document.getElementById("copy-live-region");
 
       function attachCopy(btn, getText) {
         btn.addEventListener("click", function () {
@@ -567,6 +570,10 @@ gradle -p android assembleRelease</code></pre>
           function markCopied() {
             btn.textContent = "Copied";
             btn.setAttribute("data-copied", "true");
+            if (copyLiveRegion) {
+              copyLiveRegion.textContent = "";
+              setTimeout(function () { copyLiveRegion.textContent = "Copied to clipboard"; }, 10);
+            }
             clearTimeout(btn._copyTimer);
             btn._copyTimer = setTimeout(function () {
               btn.textContent = label;
