@@ -1,11 +1,11 @@
 ## Summary
-<!-- What does this PR change and why? -->
+<!-- Briefly describe what this PR changes and why. -->
 
-## Changes
--
+Fixes #
 
-## Verification
-- [ ] `ruff check --select E,F,W --ignore E501 aether tests examples`
-- [ ] `python -m unittest discover -s tests -v`
-- [ ] `gradle -p android assembleDebug lintDebug` (if Android code or contract changed)
-- [ ] Updated `CHANGELOG.md` and docs (`site/docs.html` / `README.md`) if user-facing behavior changed
+## Verification Checklist
+- [ ] Ran Python & JVM parity tests (`python -m unittest discover -s tests -v`)
+- [ ] Ran Python lint (`ruff check --select E,F,W --ignore E501 aether tests examples`)
+- [ ] If `android/` changed: verified Android build & lint (`gradle -p android assembleDebug lintDebug`)
+- [ ] If `site/` changed: verified desktop & mobile layout, links, and accessibility
+- [ ] If `aether/` CLI or contract changed: checked `site/docs.html` and `aether/android_compatibility.json` parity

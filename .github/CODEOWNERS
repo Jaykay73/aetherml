@@ -1,0 +1,9 @@
+# Default maintainer ownership for reviews across all infrastructure and surfaces
+* @Jaykay73
+
+# Critical contract, licensing, build, and release configuration
+/aether/android_compatibility.json @Jaykay73
+/.github/ @Jaykay73
+/android/build.gradle @Jaykay73
+/LICENSE @Jaykay73
+/pyproject.toml @Jaykay73
