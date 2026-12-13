@@ -1,0 +1,1234 @@
+{
+  "trained_at_utc": "2026-12-10 09:57:13 UTC",
+  "champion_model": "Stacking Ensemble",
+  "random_state": 42,
+  "target_transform": "log1p / expm1",
+  "cleaning_audit": {
+    "raw_rows": 4600,
+    "exact_duplicates_removed": 0,
+    "zero_or_negative_price_removed": 49,
+    "zero_rooms_or_invalid_sqft_removed": 2,
+    "price_and_ppsf_anomalies_removed": 12,
+    "cleaned_rows": 4537,
+    "total_removed": 63
+  },
+  "train_rows": 3629,
+  "test_rows": 908,
+  "cv_champion_metrics": {
+    "Model": "Stacking Ensemble",
+    "R2": 0.8212712848881157,
+    "RMSE": 156981.5196913931,
+    "MAE": 84210.07098101605,
+    "MedAE": 49119.79471691779,
+    "MAPE": 15.614787779892,
+    "Within_10pct": 46.789749242215485,
+    "Within_20pct": 76.08156516946816,
+    "CV_Time_s": 77.03
+  },
+  "test_metrics": {
+    "R2": 0.8479466476123555,
+    "RMSE": 132508.8399511307,
+    "MAE": 77550.76455906186,
+    "MedAE": 46004.61133037758,
+    "MAPE": 14.557482834036414,
+    "Within_10pct": 48.348017621145374,
+    "Within_20pct": 79.07488986784142
+  },
+  "conformal_80": {
+    "log_residual_q10": -0.22838721132130324,
+    "log_residual_q90": 0.22100680748085144,
+    "empirical_test_coverage_pct": 81.6079295154185
+  },
+  "leaderboard": [
+    {
+      "Model": "Stacking Ensemble",
+      "R2": 0.8212712848881157,
+      "RMSE": 156981.5196913931,
+      "MAE": 84210.07098101605,
+      "MedAE": 49119.79471691779,
+      "MAPE": 15.614787779892,
+      "Within_10pct": 46.789749242215485,
+      "Within_20pct": 76.08156516946816,
+      "CV_Time_s": 77.03
+    },
+    {
+      "Model": "Ridge Regression",
+      "R2": 0.8113542802091266,
+      "RMSE": 161277.8927672744,
+      "MAE": 87959.67042684568,
+      "MedAE": 52326.64755588933,
+      "MAPE": 16.357317111529476,
+      "Within_10pct": 44.77817580600716,
+      "Within_20pct": 73.54643152383576,
+      "CV_Time_s": 0.67
+    },
+    {
+      "Model": "Tuned XGBoost",
+      "R2": 0.8092204622026606,
+      "RMSE": 162187.45483104853,
+      "MAE": 84922.38603317484,
+      "MedAE": 49456.40625,
+      "MAPE": 15.655409609585972,
+      "Within_10pct": 47.06530724717553,
+      "Within_20pct": 76.38467897492423,
+      "CV_Time_s": 5.75
+    },
+    {
+      "Model": "CatBoost",
+      "R2": 0.8026681711554106,
+      "RMSE": 164949.09339181116,
+      "MAE": 84806.2997786728,
+      "MedAE": 48441.204123686155,
+      "MAPE": 15.449495049536754,
+      "Within_10pct": 47.671534858087625,
+      "Within_20pct": 75.97134196748415,
+      "CV_Time_s": 26.29
+    },
+    {
+      "Model": "ElasticNet",
+      "R2": 0.795288045483265,
+      "RMSE": 168005.29317909956,
+      "MAE": 91160.73195286158,
+      "MedAE": 56006.56589699589,
+      "MAPE": 16.819968413975676,
+      "Within_10pct": 42.5186001653348,
+      "Within_20pct": 72.82998071093965,
+      "CV_Time_s": 0.77
+    },
+    {
+      "Model": "Tuned CatBoost",
+      "R2": 0.7944677195300947,
+      "RMSE": 168341.5737608763,
+      "MAE": 86825.76249629991,
+      "MedAE": 51720.528546826565,
+      "MAPE": 15.926025686731546,
+      "Within_10pct": 45.24662441443924,
+      "Within_20pct": 75.08955635161202,
+      "CV_Time_s": 12.72
+    },
+    {
+      "Model": "HistGradientBoosting",
+      "R2": 0.7859456132941346,
+      "RMSE": 171796.15067747887,
+      "MAE": 88877.70688809153,
+      "MedAE": 51312.745640148816,
+      "MAPE": 16.178267399198408,
+      "Within_10pct": 46.76219344171948,
+      "Within_20pct": 74.18021493524387,
+      "CV_Time_s": 24.6
+    },
+    {
+      "Model": "Tuned LightGBM",
+      "R2": 0.784923738779912,
+      "RMSE": 172205.73136827152,
+      "MAE": 86890.78288872734,
+      "MedAE": 49739.99233422172,
+      "MAPE": 15.846581849828542,
+      "Within_10pct": 46.65197023973546,
+      "Within_20pct": 74.97933314962799,
+      "CV_Time_s": 4.49
+    },
+    {
+      "Model": "LightGBM",
+      "R2": 0.7844086140394422,
+      "RMSE": 172411.83124268407,
+      "MAE": 88443.68408793544,
+      "MedAE": 49972.43183848774,
+      "MAPE": 16.141005254065558,
+      "Within_10pct": 47.092863047671536,
+      "Within_20pct": 74.23532653623587,
+      "CV_Time_s": 13.75
+    },
+    {
+      "Model": "XGBoost",
+      "R2": 0.7773002330865341,
+      "RMSE": 175231.1227803823,
+      "MAE": 86565.80436108293,
+      "MedAE": 49101.453125,
+      "MAPE": 15.725377993978483,
+      "Within_10pct": 48.002204464039686,
+      "Within_20pct": 75.97134196748415,
+      "CV_Time_s": 13.58
+    },
+    {
+      "Model": "Random Forest",
+      "R2": 0.7729550032970711,
+      "RMSE": 176932.38447143263,
+      "MAE": 91700.99029500628,
+      "MedAE": 51267.290786574944,
+      "MAPE": 16.398269131569833,
+      "Within_10pct": 45.797740424359326,
+      "Within_20pct": 72.91264811242768,
+      "CV_Time_s": 30.39
+    },
+    {
+      "Model": "Dummy (Median)",
+      "R2": -0.05224959176996036,
+      "RMSE": 380899.8006810973,
+      "MAE": 226320.6820402064,
+      "MedAE": 155220.00000000023,
+      "MAPE": 44.47615564770271,
+      "Within_10pct": 15.37613667677046,
+      "Within_20pct": 31.468724166437035,
+      "CV_Time_s": 0.63
+    }
+  ],
+  "permutation_importance": [
+    {
+      "Feature": "statezip",
+      "Importance_Mean": 125349.6878203098,
+      "Importance_Std": 6922.436065217861
+    },
+    {
+      "Feature": "sqft_living",
+      "Importance_Mean": 110905.8856782002,
+      "Importance_Std": 4278.005153787165
+    },
+    {
+      "Feature": "sqft_above",
+      "Importance_Mean": 29859.464658998902,
+      "Importance_Std": 2481.5792354543764
+    },
+    {
+      "Feature": "view",
+      "Importance_Mean": 19167.670643465317,
+      "Importance_Std": 2838.7331854946356
+    },
+    {
+      "Feature": "city",
+      "Importance_Mean": 19126.122185529402,
+      "Importance_Std": 3898.5635135924554
+    },
+    {
+      "Feature": "bathrooms",
+      "Importance_Mean": 11195.707305259904,
+      "Importance_Std": 1055.2410479152882
+    },
+    {
+      "Feature": "sqft_lot",
+      "Importance_Mean": 10672.194503994542,
+      "Importance_Std": 3929.0175728228787
+    },
+    {
+      "Feature": "condition",
+      "Importance_Mean": 5675.516992697154,
+      "Importance_Std": 2161.143092765582
+    },
+    {
+      "Feature": "waterfront",
+      "Importance_Mean": 5365.843921554017,
+      "Importance_Std": 1781.1437885112196
+    },
+    {
+      "Feature": "yr_built",
+      "Importance_Mean": 1248.9452743493384,
+      "Importance_Std": 825.1204962298617
+    },
+    {
+      "Feature": "bedrooms",
+      "Importance_Mean": 1177.2252081661973,
+      "Importance_Std": 1464.7214341770123
+    },
+    {
+      "Feature": "yr_renovated",
+      "Importance_Mean": 179.90421826316742,
+      "Importance_Std": 509.039204374141
+    },
+    {
+      "Feature": "sqft_basement",
+      "Importance_Mean": -43.818963283374615,
+      "Importance_Std": 656.1973545449204
+    },
+    {
+      "Feature": "floors",
+      "Importance_Mean": -558.3365570551687,
+      "Importance_Std": 326.711484684029
+    }
+  ],
+  "global_shap_drivers": [
+    {
+      "Driver": "Location (City & ZIP)",
+      "Mean_Abs_Log_SHAP": 0.2735087191374054
+    },
+    {
+      "Driver": "Living Area & Layout",
+      "Mean_Abs_Log_SHAP": 0.21633189156649646
+    },
+    {
+      "Driver": "Waterfront & View",
+      "Mean_Abs_Log_SHAP": 0.042216404815082986
+    },
+    {
+      "Driver": "Bedrooms & Bathrooms",
+      "Mean_Abs_Log_SHAP": 0.032243954664646884
+    },
+    {
+      "Driver": "Age & Renovation",
+      "Mean_Abs_Log_SHAP": 0.01616785027454613
+    },
+    {
+      "Driver": "Lot Size & Density",
+      "Mean_Abs_Log_SHAP": 0.015199529517136951
+    },
+    {
+      "Driver": "Basement",
+      "Mean_Abs_Log_SHAP": 0.009481349313071909
+    },
+    {
+      "Driver": "Condition",
+      "Mean_Abs_Log_SHAP": 0.005136498091288863
+    }
+  ],
+  "cities_sorted_by_count": [
+    "Seattle",
+    "Renton",
+    "Bellevue",
+    "Redmond",
+    "Kirkland",
+    "Issaquah",
+    "Kent",
+    "Auburn",
+    "Sammamish",
+    "Federal Way",
+    "Shoreline",
+    "Woodinville",
+    "Maple Valley",
+    "Mercer Island",
+    "Burien",
+    "Snoqualmie",
+    "Kenmore",
+    "Des Moines",
+    "North Bend",
+    "Duvall",
+    "Covington",
+    "Lake Forest Park",
+    "Bothell",
+    "Newcastle",
+    "Vashon",
+    "SeaTac",
+    "Tukwila",
+    "Enumclaw",
+    "Carnation",
+    "Normandy Park",
+    "Fall City",
+    "Medina",
+    "Clyde Hill",
+    "Black Diamond",
+    "Ravensdale",
+    "Pacific",
+    "Algona",
+    "Yarrow Point",
+    "Skykomish",
+    "Milton",
+    "Preston",
+    "Inglewood-Finn Hill",
+    "Snoqualmie Pass",
+    "Beaux Arts Village"
+  ],
+  "city_to_zips": {
+    "Algona": [
+      "WA 98001"
+    ],
+    "Auburn": [
+      "WA 98092",
+      "WA 98001",
+      "WA 98002"
+    ],
+    "Beaux Arts Village": [
+      "WA 98004"
+    ],
+    "Bellevue": [
+      "WA 98006",
+      "WA 98004",
+      "WA 98008",
+      "WA 98007",
+      "WA 98005"
+    ],
+    "Black Diamond": [
+      "WA 98010"
+    ],
+    "Bothell": [
+      "WA 98011",
+      "WA 98028"
+    ],
+    "Burien": [
+      "WA 98166",
+      "WA 98168",
+      "WA 98148",
+      "WA 98146"
+    ],
+    "Carnation": [
+      "WA 98014"
+    ],
+    "Clyde Hill": [
+      "WA 98004"
+    ],
+    "Covington": [
+      "WA 98042"
+    ],
+    "Des Moines": [
+      "WA 98198",
+      "WA 98148"
+    ],
+    "Duvall": [
+      "WA 98019"
+    ],
+    "Enumclaw": [
+      "WA 98022"
+    ],
+    "Fall City": [
+      "WA 98024"
+    ],
+    "Federal Way": [
+      "WA 98023",
+      "WA 98003",
+      "WA 98001"
+    ],
+    "Inglewood-Finn Hill": [
+      "WA 98034"
+    ],
+    "Issaquah": [
+      "WA 98027",
+      "WA 98029",
+      "WA 98075"
+    ],
+    "Kenmore": [
+      "WA 98028"
+    ],
+    "Kent": [
+      "WA 98031",
+      "WA 98042",
+      "WA 98030",
+      "WA 98032"
+    ],
+    "Kirkland": [
+      "WA 98034",
+      "WA 98033"
+    ],
+    "Lake Forest Park": [
+      "WA 98155"
+    ],
+    "Maple Valley": [
+      "WA 98038"
+    ],
+    "Medina": [
+      "WA 98039"
+    ],
+    "Mercer Island": [
+      "WA 98040"
+    ],
+    "Milton": [
+      "WA 98354"
+    ],
+    "Newcastle": [
+      "WA 98056",
+      "WA 98059"
+    ],
+    "Normandy Park": [
+      "WA 98166",
+      "WA 98198"
+    ],
+    "North Bend": [
+      "WA 98045"
+    ],
+    "Pacific": [
+      "WA 98047"
+    ],
+    "Preston": [
+      "WA 98050"
+    ],
+    "Ravensdale": [
+      "WA 98051"
+    ],
+    "Redmond": [
+      "WA 98052",
+      "WA 98053",
+      "WA 98074"
+    ],
+    "Renton": [
+      "WA 98058",
+      "WA 98059",
+      "WA 98056",
+      "WA 98055",
+      "WA 98057"
+    ],
+    "Sammamish": [
+      "WA 98074",
+      "WA 98075"
+    ],
+    "SeaTac": [
+      "WA 98188",
+      "WA 98168",
+      "WA 98198"
+    ],
+    "Seattle": [
+      "WA 98103",
+      "WA 98117",
+      "WA 98115",
+      "WA 98125",
+      "WA 98118",
+      "WA 98144",
+      "WA 98126",
+      "WA 98112",
+      "WA 98106",
+      "WA 98122",
+      "WA 98199",
+      "WA 98116",
+      "WA 98107",
+      "WA 98136",
+      "WA 98119",
+      "WA 98133",
+      "WA 98105",
+      "WA 98146",
+      "WA 98108",
+      "WA 98178",
+      "WA 98109",
+      "WA 98177",
+      "WA 98168",
+      "WA 98102",
+      "WA 98148"
+    ],
+    "Shoreline": [
+      "WA 98155",
+      "WA 98133",
+      "WA 98177"
+    ],
+    "Skykomish": [
+      "WA 98288"
+    ],
+    "Snoqualmie": [
+      "WA 98065"
+    ],
+    "Snoqualmie Pass": [
+      "WA 98068"
+    ],
+    "Tukwila": [
+      "WA 98168",
+      "WA 98188",
+      "WA 98178"
+    ],
+    "Vashon": [
+      "WA 98070"
+    ],
+    "Woodinville": [
+      "WA 98072",
+      "WA 98077"
+    ],
+    "Yarrow Point": [
+      "WA 98004"
+    ]
+  },
+  "city_stats": {
+    "Algona": {
+      "count": 5,
+      "median_price": 230000.0,
+      "mean_price": 207288.0,
+      "median_ppsf": 125.92307692307692
+    },
+    "Auburn": {
+      "count": 175,
+      "median_price": 276000.0,
+      "mean_price": 301050.9595813714,
+      "median_ppsf": 144.3298969072165
+    },
+    "Beaux Arts Village": {
+      "count": 1,
+      "median_price": 745000.0,
+      "mean_price": 745000.0,
+      "median_ppsf": 500.0
+    },
+    "Bellevue": {
+      "count": 281,
+      "median_price": 725000.0,
+      "mean_price": 862255.052016605,
+      "median_ppsf": 300.0
+    },
+    "Black Diamond": {
+      "count": 8,
+      "median_price": 326500.0,
+      "mean_price": 382056.25,
+      "median_ppsf": 183.39360184372256
+    },
+    "Bothell": {
+      "count": 33,
+      "median_price": 458000.0,
+      "mean_price": 481441.8939393939,
+      "median_ppsf": 226.775956284153
+    },
+    "Burien": {
+      "count": 72,
+      "median_price": 287475.0,
+      "mean_price": 358640.2276234583,
+      "median_ppsf": 183.0641694569623
+    },
+    "Carnation": {
+      "count": 22,
+      "median_price": 432175.0,
+      "mean_price": 508751.95454545453,
+      "median_ppsf": 216.99699103045475
+    },
+    "Clyde Hill": {
+      "count": 9,
+      "median_price": 1325000.0,
+      "mean_price": 1615711.111111111,
+      "median_ppsf": 414.0625
+    },
+    "Covington": {
+      "count": 39,
+      "median_price": 249900.0,
+      "mean_price": 265933.5164835128,
+      "median_ppsf": 151.12107623318386
+    },
+    "Des Moines": {
+      "count": 58,
+      "median_price": 256975.0,
+      "mean_price": 304992.54679803445,
+      "median_ppsf": 164.26228668067444
+    },
+    "Duvall": {
+      "count": 42,
+      "median_price": 402750.0,
+      "mean_price": 403994.12698411907,
+      "median_ppsf": 192.12584545478285
+    },
+    "Enumclaw": {
+      "count": 27,
+      "median_price": 289000.0,
+      "mean_price": 319007.7160493704,
+      "median_ppsf": 164.66346153846155
+    },
+    "Fall City": {
+      "count": 11,
+      "median_price": 563500.0,
+      "mean_price": 692681.8181818182,
+      "median_ppsf": 228.57142857142858
+    },
+    "Federal Way": {
+      "count": 145,
+      "median_price": 264950.0,
+      "mean_price": 295885.3806239655,
+      "median_ppsf": 145.66326530612244
+    },
+    "Inglewood-Finn Hill": {
+      "count": 1,
+      "median_price": 425000.0,
+      "mean_price": 425000.0,
+      "median_ppsf": 279.60526315789474
+    },
+    "Issaquah": {
+      "count": 186,
+      "median_price": 561000.0,
+      "mean_price": 599368.9289127849,
+      "median_ppsf": 258.0794625275107
+    },
+    "Kenmore": {
+      "count": 65,
+      "median_price": 438000.0,
+      "mean_price": 454378.5641025539,
+      "median_ppsf": 218.38235294117646
+    },
+    "Kent": {
+      "count": 182,
+      "median_price": 283600.0,
+      "mean_price": 299911.2761534066,
+      "median_ppsf": 151.18980963045914
+    },
+    "Kirkland": {
+      "count": 187,
+      "median_price": 522000.0,
+      "mean_price": 651583.5919080963,
+      "median_ppsf": 272.8045325779037
+    },
+    "Lake Forest Park": {
+      "count": 34,
+      "median_price": 455000.0,
+      "mean_price": 474855.8823529412,
+      "median_ppsf": 215.39392537773665
+    },
+    "Maple Valley": {
+      "count": 95,
+      "median_price": 321000.0,
+      "mean_price": 340016.7529824526,
+      "median_ppsf": 166.41221374045801
+    },
+    "Medina": {
+      "count": 10,
+      "median_price": 2185575.0,
+      "mean_price": 2232415.0,
+      "median_ppsf": 576.8575686794031
+    },
+    "Mercer Island": {
+      "count": 82,
+      "median_price": 950466.6666665,
+      "mean_price": 1178637.9918699146,
+      "median_ppsf": 348.72416548617923
+    },
+    "Milton": {
+      "count": 2,
+      "median_price": 285000.0,
+      "mean_price": 285000.0,
+      "median_ppsf": 226.43744397490076
+    },
+    "Newcastle": {
+      "count": 33,
+      "median_price": 602500.0,
+      "mean_price": 666046.696969697,
+      "median_ppsf": 255.7377049180328
+    },
+    "Normandy Park": {
+      "count": 17,
+      "median_price": 455000.0,
+      "mean_price": 536604.4117647059,
+      "median_ppsf": 256.9306930693069
+    },
+    "North Bend": {
+      "count": 50,
+      "median_price": 394250.0,
+      "mean_price": 399565.70666666003,
+      "median_ppsf": 197.82608695652175
+    },
+    "Pacific": {
+      "count": 6,
+      "median_price": 221200.0,
+      "mean_price": 225233.33333333334,
+      "median_ppsf": 168.59757643360544
+    },
+    "Preston": {
+      "count": 2,
+      "median_price": 562450.0,
+      "mean_price": 562450.0,
+      "median_ppsf": 264.72306653157716
+    },
+    "Ravensdale": {
+      "count": 7,
+      "median_price": 499000.0,
+      "mean_price": 514071.4285714286,
+      "median_ppsf": 209.41176470588235
+    },
+    "Redmond": {
+      "count": 234,
+      "median_price": 636500.0,
+      "mean_price": 664965.7806563632,
+      "median_ppsf": 274.2180610265154
+    },
+    "Renton": {
+      "count": 291,
+      "median_price": 345000.0,
+      "mean_price": 379632.3131766426,
+      "median_ppsf": 180.11363636363637
+    },
+    "Sammamish": {
+      "count": 171,
+      "median_price": 668500.0,
+      "mean_price": 702985.8311003743,
+      "median_ppsf": 246.9359756097561
+    },
+    "SeaTac": {
+      "count": 28,
+      "median_price": 238500.0,
+      "mean_price": 254051.0,
+      "median_ppsf": 158.86024423337858
+    },
+    "Seattle": {
+      "count": 1557,
+      "median_price": 490000.0,
+      "mean_price": 575038.4314076847,
+      "median_ppsf": 312.5
+    },
+    "Shoreline": {
+      "count": 123,
+      "median_price": 360000.0,
+      "mean_price": 420392.3640469756,
+      "median_ppsf": 233.5820895522388
+    },
+    "Skykomish": {
+      "count": 3,
+      "median_price": 150000.0,
+      "mean_price": 233000.0,
+      "median_ppsf": 159.6153846153846
+    },
+    "Snoqualmie": {
+      "count": 69,
+      "median_price": 536751.0,
+      "mean_price": 551850.3768115942,
+      "median_ppsf": 208.47826086956522
+    },
+    "Snoqualmie Pass": {
+      "count": 1,
+      "median_price": 525000.0,
+      "mean_price": 525000.0,
+      "median_ppsf": 250.0
+    },
+    "Tukwila": {
+      "count": 27,
+      "median_price": 260000.0,
+      "mean_price": 252689.33333333334,
+      "median_ppsf": 155.0268817204301
+    },
+    "Vashon": {
+      "count": 29,
+      "median_price": 445000.0,
+      "mean_price": 472556.8965517241,
+      "median_ppsf": 245.53571428571428
+    },
+    "Woodinville": {
+      "count": 114,
+      "median_price": 562450.0,
+      "mean_price": 614912.0833333334,
+      "median_ppsf": 232.55578093306286
+    },
+    "Yarrow Point": {
+      "count": 3,
+      "median_price": 1895000.0,
+      "mean_price": 1565000.0,
+      "median_ppsf": 607.4324324324324
+    }
+  },
+  "zip_stats": {
+    "WA 98001": {
+      "count": 66,
+      "median_price": 246500.0,
+      "median_ppsf": 141.31364997860504
+    },
+    "WA 98002": {
+      "count": 35,
+      "median_price": 229500.0,
+      "median_ppsf": 141.8238993710692
+    },
+    "WA 98003": {
+      "count": 48,
+      "median_price": 256250.0,
+      "median_ppsf": 151.14172687708623
+    },
+    "WA 98004": {
+      "count": 70,
+      "median_price": 1105000.0,
+      "median_ppsf": 443.10260647491043
+    },
+    "WA 98005": {
+      "count": 29,
+      "median_price": 729032.0,
+      "median_ppsf": 290.9836065573771
+    },
+    "WA 98006": {
+      "count": 109,
+      "median_price": 746000.0,
+      "median_ppsf": 276.6961661341853
+    },
+    "WA 98007": {
+      "count": 38,
+      "median_price": 590000.0,
+      "median_ppsf": 299.0739639693204
+    },
+    "WA 98008": {
+      "count": 48,
+      "median_price": 526500.0,
+      "median_ppsf": 288.82488479262673
+    },
+    "WA 98010": {
+      "count": 8,
+      "median_price": 326500.0,
+      "median_ppsf": 183.39360184372256
+    },
+    "WA 98011": {
+      "count": 32,
+      "median_price": 458000.0,
+      "median_ppsf": 225.8158508158508
+    },
+    "WA 98014": {
+      "count": 22,
+      "median_price": 432175.0,
+      "median_ppsf": 216.99699103045475
+    },
+    "WA 98019": {
+      "count": 42,
+      "median_price": 402750.0,
+      "median_ppsf": 192.12584545478285
+    },
+    "WA 98022": {
+      "count": 27,
+      "median_price": 289000.0,
+      "median_ppsf": 164.66346153846155
+    },
+    "WA 98023": {
+      "count": 93,
+      "median_price": 265000.0,
+      "median_ppsf": 143.68263473053892
+    },
+    "WA 98024": {
+      "count": 11,
+      "median_price": 563500.0,
+      "median_ppsf": 228.57142857142858
+    },
+    "WA 98027": {
+      "count": 95,
+      "median_price": 555000.0,
+      "median_ppsf": 229.1139240506329
+    },
+    "WA 98028": {
+      "count": 66,
+      "median_price": 432045.0,
+      "median_ppsf": 218.91712725347415
+    },
+    "WA 98029": {
+      "count": 88,
+      "median_price": 563000.0,
+      "median_ppsf": 269.87298063879643
+    },
+    "WA 98030": {
+      "count": 40,
+      "median_price": 266000.0,
+      "median_ppsf": 149.3222757267701
+    },
+    "WA 98031": {
+      "count": 65,
+      "median_price": 268971.875,
+      "median_ppsf": 153.125
+    },
+    "WA 98032": {
+      "count": 21,
+      "median_price": 260000.0,
+      "median_ppsf": 136.63594470046084
+    },
+    "WA 98033": {
+      "count": 89,
+      "median_price": 750000.0,
+      "median_ppsf": 298.5074626865672
+    },
+    "WA 98034": {
+      "count": 99,
+      "median_price": 449500.0,
+      "median_ppsf": 252.7173913043478
+    },
+    "WA 98038": {
+      "count": 95,
+      "median_price": 321000.0,
+      "median_ppsf": 166.41221374045801
+    },
+    "WA 98039": {
+      "count": 10,
+      "median_price": 2185575.0,
+      "median_ppsf": 576.8575686794031
+    },
+    "WA 98040": {
+      "count": 82,
+      "median_price": 950466.6666665,
+      "median_ppsf": 348.72416548617923
+    },
+    "WA 98042": {
+      "count": 95,
+      "median_price": 291000.0,
+      "median_ppsf": 154.64852607724868
+    },
+    "WA 98045": {
+      "count": 50,
+      "median_price": 394250.0,
+      "median_ppsf": 197.82608695652175
+    },
+    "WA 98047": {
+      "count": 6,
+      "median_price": 221200.0,
+      "median_ppsf": 168.59757643360544
+    },
+    "WA 98050": {
+      "count": 2,
+      "median_price": 562450.0,
+      "median_ppsf": 264.72306653157716
+    },
+    "WA 98051": {
+      "count": 7,
+      "median_price": 499000.0,
+      "median_ppsf": 209.41176470588235
+    },
+    "WA 98052": {
+      "count": 135,
+      "median_price": 605000.0,
+      "median_ppsf": 278.65168539325845
+    },
+    "WA 98053": {
+      "count": 97,
+      "median_price": 677099.565217,
+      "median_ppsf": 256.3157894736842
+    },
+    "WA 98055": {
+      "count": 28,
+      "median_price": 316250.0,
+      "median_ppsf": 176.33341305907678
+    },
+    "WA 98056": {
+      "count": 81,
+      "median_price": 400000.0,
+      "median_ppsf": 201.44927536231884
+    },
+    "WA 98057": {
+      "count": 14,
+      "median_price": 241500.0,
+      "median_ppsf": 144.69357605794892
+    },
+    "WA 98058": {
+      "count": 95,
+      "median_price": 327500.0,
+      "median_ppsf": 165.9090909090909
+    },
+    "WA 98059": {
+      "count": 106,
+      "median_price": 451750.0,
+      "median_ppsf": 195.8440761203192
+    },
+    "WA 98065": {
+      "count": 69,
+      "median_price": 536751.0,
+      "median_ppsf": 208.47826086956522
+    },
+    "WA 98068": {
+      "count": 1,
+      "median_price": 525000.0,
+      "median_ppsf": 250.0
+    },
+    "WA 98070": {
+      "count": 29,
+      "median_price": 445000.0,
+      "median_ppsf": 245.53571428571428
+    },
+    "WA 98072": {
+      "count": 63,
+      "median_price": 525000.0,
+      "median_ppsf": 232.35294117647058
+    },
+    "WA 98074": {
+      "count": 94,
+      "median_price": 620500.0,
+      "median_ppsf": 246.80747119971198
+    },
+    "WA 98075": {
+      "count": 82,
+      "median_price": 723250.0,
+      "median_ppsf": 247.62897555392036
+    },
+    "WA 98077": {
+      "count": 51,
+      "median_price": 646212.5,
+      "median_ppsf": 232.86052009456264
+    },
+    "WA 98092": {
+      "count": 83,
+      "median_price": 325000.0,
+      "median_ppsf": 148.21777777777777
+    },
+    "WA 98102": {
+      "count": 22,
+      "median_price": 643000.0,
+      "median_ppsf": 427.19521044992746
+    },
+    "WA 98103": {
+      "count": 148,
+      "median_price": 532000.0,
+      "median_ppsf": 342.6496478873239
+    },
+    "WA 98105": {
+      "count": 48,
+      "median_price": 756800.5,
+      "median_ppsf": 383.0037608678312
+    },
+    "WA 98106": {
+      "count": 66,
+      "median_price": 307000.0,
+      "median_ppsf": 213.28166401695813
+    },
+    "WA 98107": {
+      "count": 58,
+      "median_price": 515000.0,
+      "median_ppsf": 372.25877192982455
+    },
+    "WA 98108": {
+      "count": 44,
+      "median_price": 336250.0,
+      "median_ppsf": 211.1972961773542
+    },
+    "WA 98109": {
+      "count": 30,
+      "median_price": 892500.0,
+      "median_ppsf": 458.2105837424986
+    },
+    "WA 98112": {
+      "count": 69,
+      "median_price": 850000.0,
+      "median_ppsf": 421.34831460674155
+    },
+    "WA 98115": {
+      "count": 129,
+      "median_price": 545000.0,
+      "median_ppsf": 328.125
+    },
+    "WA 98116": {
+      "count": 64,
+      "median_price": 589250.0,
+      "median_ppsf": 329.71833668775156
+    },
+    "WA 98117": {
+      "count": 132,
+      "median_price": 532550.0,
+      "median_ppsf": 334.93589743589746
+    },
+    "WA 98118": {
+      "count": 79,
+      "median_price": 408000.0,
+      "median_ppsf": 230.9090909090909
+    },
+    "WA 98119": {
+      "count": 49,
+      "median_price": 780000.0,
+      "median_ppsf": 400.0
+    },
+    "WA 98122": {
+      "count": 66,
+      "median_price": 595000.0,
+      "median_ppsf": 351.65043290043286
+    },
+    "WA 98125": {
+      "count": 88,
+      "median_price": 401750.0,
+      "median_ppsf": 243.04384702374833
+    },
+    "WA 98126": {
+      "count": 78,
+      "median_price": 387225.0,
+      "median_ppsf": 273.2232299986463
+    },
+    "WA 98133": {
+      "count": 93,
+      "median_price": 371500.0,
+      "median_ppsf": 236.19631901840492
+    },
+    "WA 98136": {
+      "count": 56,
+      "median_price": 440825.0,
+      "median_ppsf": 300.8063031976076
+    },
+    "WA 98144": {
+      "count": 79,
+      "median_price": 435000.0,
+      "median_ppsf": 310.6060606060606
+    },
+    "WA 98146": {
+      "count": 53,
+      "median_price": 319950.0,
+      "median_ppsf": 218.75
+    },
+    "WA 98148": {
+      "count": 16,
+      "median_price": 292475.0,
+      "median_ppsf": 172.30117588484237
+    },
+    "WA 98155": {
+      "count": 86,
+      "median_price": 368250.0,
+      "median_ppsf": 226.49368175683963
+    },
+    "WA 98166": {
+      "count": 57,
+      "median_price": 403000.0,
+      "median_ppsf": 216.7487684729064
+    },
+    "WA 98168": {
+      "count": 64,
+      "median_price": 229500.0,
+      "median_ppsf": 164.29386283225983
+    },
+    "WA 98177": {
+      "count": 52,
+      "median_price": 577944.0,
+      "median_ppsf": 280.0
+    },
+    "WA 98178": {
+      "count": 47,
+      "median_price": 269000.0,
+      "median_ppsf": 155.17241379310346
+    },
+    "WA 98188": {
+      "count": 22,
+      "median_price": 256639.5,
+      "median_ppsf": 154.23757879124952
+    },
+    "WA 98198": {
+      "count": 56,
+      "median_price": 255500.0,
+      "median_ppsf": 159.56955023263828
+    },
+    "WA 98199": {
+      "count": 65,
+      "median_price": 639000.0,
+      "median_ppsf": 338.60759493670884
+    },
+    "WA 98288": {
+      "count": 3,
+      "median_price": 150000.0,
+      "median_ppsf": 159.6153846153846
+    },
+    "WA 98354": {
+      "count": 2,
+      "median_price": 285000.0,
+      "median_ppsf": 226.43744397490076
+    }
+  },
+  "feature_ranges": {
+    "bedrooms": {
+      "min": 1.0,
+      "median": 3.0,
+      "max": 9.0
+    },
+    "bathrooms": {
+      "min": 0.75,
+      "median": 2.25,
+      "max": 8.0
+    },
+    "sqft_living": {
+      "min": 370.0,
+      "median": 1970.0,
+      "max": 13540.0
+    },
+    "sqft_lot": {
+      "min": 638.0,
+      "median": 7673.0,
+      "max": 1074218.0
+    },
+    "floors": {
+      "min": 1.0,
+      "median": 1.5,
+      "max": 3.5
+    },
+    "sqft_above": {
+      "min": 370.0,
+      "median": 1590.0,
+      "max": 9410.0
+    },
+    "sqft_basement": {
+      "min": 0.0,
+      "median": 0.0,
+      "max": 4820.0
+    },
+    "yr_built": {
+      "min": 1900.0,
+      "median": 1976.0,
+      "max": 2014.0
+    },
+    "condition": {
+      "min": 1.0,
+      "median": 3.0,
+      "max": 5.0
+    },
+    "view": {
+      "min": 0.0,
+      "median": 0.0,
+      "max": 4.0
+    }
+  },
+  "market_summary": {
+    "median_price": 465000.0,
+    "mean_price": 548711.858197808,
+    "median_ppsf": 245.4248366013072,
+    "total_properties": 4537,
+    "total_cities": 44,
+    "total_zips": 77
+  }
+}
