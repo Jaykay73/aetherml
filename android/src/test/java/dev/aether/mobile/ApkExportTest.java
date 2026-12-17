@@ -15,8 +15,35 @@ public final class ApkExportTest {
     public static void main(String[] args) throws Exception {
         File work = args.length > 0 ? new File(args[0]) : new File(System.getProperty("java.io.tmpdir"));
         testSanitizePackageId();
+        testStandaloneThemeHelpers();
         testAxmlPatchUtf16AndUtf8();
         testAlignedZipAndV2Sign(work);
+    }
+
+    private static void testStandaloneThemeHelpers() {
+        assert "#0F766E".equals(StandaloneTheme.normalizeHex(" 0f766e "));
+        assert "#C2451A".equals(StandaloneTheme.normalizeHex("#c2451a"));
+        assert StandaloneTheme.normalizeHex("#12345") == null;
+        assert StandaloneTheme.normalizeHex("#GGGGGG") == null;
+        assert StandaloneTheme.normalizeHex("") == null;
+        assert StandaloneTheme.normalizeHex(null) == null;
+
+        int teal = StandaloneTheme.parseColor("#0F766E", StandaloneTheme.DEFAULT_ACCENT);
+        assert teal == 0xFF0F766E;
+        assert StandaloneTheme.parseColor("invalid", 0xFF123456) == 0xFF123456;
+
+        int soft = StandaloneTheme.softTint(teal);
+        assert (soft >>> 24) == 0xFF;
+        assert StandaloneTheme.relativeLuminance(soft) > 0.7;
+
+        assert StandaloneTheme.readableTextOn(0xFF051120) == 0xFFFFFFFF;
+        assert StandaloneTheme.readableTextOn(0xFFFEF08A) == StandaloneTheme.DARK_INK;
+
+        // Bright pastel yellow/cyan should be darkened on light backgrounds to >= 4.5:1 contrast.
+        int readableYellow = StandaloneTheme.readableAccentTextOnLight(0xFFFEF08A);
+        assert StandaloneTheme.contrastRatio(readableYellow, StandaloneTheme.WHITE) >= 4.5;
+        int readableDark = StandaloneTheme.readableAccentTextOnLight(0xFF0D5EA8);
+        assert readableDark == 0xFF0D5EA8;
     }
 
     private static void testSanitizePackageId() {
@@ -72,6 +99,8 @@ public final class ApkExportTest {
             writer.addDeflatedBytes("AndroidManifest.xml", manifest);
             writer.addDeflatedBytes("assets/standalone/config.json",
                     "{\"mode\":\"standalone\"}\n".getBytes(StandardCharsets.UTF_8));
+            writer.addStoredBytes("assets/standalone/icon.png",
+                    new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}, 4);
             writer.addStoredFile("resources.arsc", resourcesFile, 4);
             writer.addStoredFile("lib/arm64-v8a/libonnxruntime.so", soFile, 16384);
             layout = writer.finish();
@@ -96,8 +125,10 @@ public final class ApkExportTest {
         assert asLatin.contains("APK Sig Block 42");
 
         long resOff = findDataOffset(signedBytes, "resources.arsc");
+        long iconOff = findDataOffset(signedBytes, "assets/standalone/icon.png");
         long soOff = findDataOffset(signedBytes, "lib/arm64-v8a/libonnxruntime.so");
         assert resOff > 0 && resOff % 4 == 0;
+        assert iconOff > 0 && iconOff % 4 == 0;
         assert soOff > 0 && soOff % 16384 == 0;
 
         try (ZipFile zf = new ZipFile(signedApk)) {

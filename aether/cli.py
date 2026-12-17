@@ -199,6 +199,8 @@ def main(argv=None):
     export_apk_cmd.add_argument("--template", type=Path, default=None, help="Base AetherML.apk path (auto-downloaded if omitted).")
     export_apk_cmd.add_argument("--target", default=TARGET, help=f"Installed app target. Defaults to {TARGET}.")
     export_apk_cmd.add_argument("--dev-tools", action="store_true", help="Keep Benchmark and Evaluate test set buttons visible.")
+    export_apk_cmd.add_argument("--icon", type=Path, default=None, help="Optional PNG/JPEG/WebP image to replace the standalone launcher & header icon.")
+    export_apk_cmd.add_argument("--accent-color", default=None, help="Optional 6-digit hex accent color for the standalone app theme (e.g. #0F766E).")
     export_apk_cmd.add_argument("--key", type=Path, default=None, help="PEM EC signing private key path.")
     export_apk_cmd.add_argument("--cert", type=Path, default=None, help="PEM signing X.509 certificate path.")
     export_apk_cmd.add_argument("--json", action="store_true", help="Print export metadata as JSON.")
@@ -298,6 +300,8 @@ def main(argv=None):
                     app_id=args.app_id,
                     template_apk=args.template,
                     show_dev_tools=args.dev_tools,
+                    icon_path=args.icon,
+                    accent_color=args.accent_color,
                     key_path=args.key,
                     cert_path=args.cert,
                     target=args.target,
@@ -308,6 +312,17 @@ def main(argv=None):
                 mb = summary["size_bytes"] / (1024 * 1024)
                 print(f"Exported standalone APK: {summary['output']} ({mb:.1f} MB)")
                 print(f"App name: {summary['app_name']} | Package ID: {summary['app_id']} | Runtime: {summary['runtime']}")
+                if summary.get("accent_color"):
+                    print(f"Accent color: {summary['accent_color']}")
+                if summary.get("custom_icon"):
+                    replaced = summary.get("launcher_icons_replaced", 0)
+                    print(f"Custom icon embedded ({replaced} launcher icon assets updated)")
+                    if replaced == 0:
+                        print(
+                            "Warning: this template APK did not contain replaceable raster launcher icon paths "
+                            "(use a newer AetherML template APK for home-screen launcher replacement).",
+                            file=sys.stderr,
+                        )
             return 0
         if args.command == "eval":
             targets = None

@@ -103,8 +103,8 @@ final class LibraryScreens {
                             boolean active = activeProject != null && activeProject.id.equals(id);
                             LinearLayout item = activity.column();
                             item.setBackground(AppTheme.bordered(activity,
-                                    active ? AppTheme.COBALT_SOFT : AppTheme.CARD,
-                                    active ? AppTheme.COBALT : AppTheme.BORDER, 1, 14));
+                                    active ? AppTheme.activeAccentSoft : AppTheme.CARD,
+                                    active ? AppTheme.activeAccent : AppTheme.BORDER, 1, 14));
                             item.setPadding(activity.dp(16), activity.dp(14), activity.dp(16), activity.dp(14));
                             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
                             lp.setMargins(0, activity.dp(8), 0, 0);
@@ -113,11 +113,12 @@ final class LibraryScreens {
                             row.setOrientation(LinearLayout.HORIZONTAL);
                             row.setGravity(Gravity.CENTER_VERTICAL);
                             TextView nameView = activity.text(candidate.name, 16,
-                                    active ? AppTheme.COBALT : AppTheme.INK, true);
+                                    active ? AppTheme.activeAccentText : AppTheme.INK, true);
                             nameView.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
                             row.addView(nameView);
                             if (active) {
-                                row.addView(AppTheme.pill(activity, "ACTIVE", AppTheme.COBALT, 0xFFFFFFFF));
+                                row.addView(AppTheme.pill(activity, "ACTIVE",
+                                        AppTheme.activeAccent, AppTheme.activeAccentOnPrimary));
                             }
                             item.addView(row);
                             item.setOnClickListener(v -> activity.selectProjectFromLibrary(id));

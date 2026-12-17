@@ -46,10 +46,10 @@ aether serve examples/delivery_time.py --watch
   aether package examples/delivery_time.py -o .work/delivery.aether
   aether eval examples/delivery_time.py test.csv --target price -o desktop_eval.json
   aether diff desktop_eval.json phone_eval.json
-  aether export-apk examples/delivery_time.py -o delivery-estimator.apk
+  aether export-apk examples/delivery_time.py -o delivery-estimator.apk --icon icon.png --accent-color "#0F766E"
   ```
 
-In **AetherML** on Android, scan the Camera2 QR scanner (or open a saved `project-qr.png`) and confirm the download. Once installed, the project runs 100% offline, compares reference examples against desktop expectations, supports configurable thread counts and CPU/NNAPI delegates, runs single-tap `Benchmark (20×)` percentiles (`cold`, `min`, `median p50`, `p95`, `max`) as well as batch **`Evaluate test set`** (CSV or media `.zip`, with live cancellation), captures live camera test photos or image/WAV inputs, draws object detection bounding-box overlays (`DetectBoxes` / `view="boxes"`), records peak RSS memory & SoC telemetry, exports JSON run/evaluation reports directly from the result screen (`Export result as JSON`) or Run History, and can package any loaded model as its own **standalone shareable APK** (`Export standalone APK`) with the unused runtime stripped (~20.5 MB ONNX / ~6.5 MB LiteRT + model).
+In **AetherML** on Android, scan the Camera2 QR scanner (or open a saved `project-qr.png`) and confirm the download. Once installed, the project runs 100% offline, compares reference examples against desktop expectations, supports configurable thread counts and CPU/NNAPI delegates, runs single-tap `Benchmark (20×)` percentiles (`cold`, `min`, `median p50`, `p95`, `max`) as well as batch **`Evaluate test set`** (CSV or media `.zip`, with live cancellation), captures live camera test photos or image/WAV inputs, draws object detection bounding-box overlays (`DetectBoxes` / `view="boxes"`), records peak RSS memory & SoC telemetry, exports JSON run/evaluation reports directly from the result screen (`Export result as JSON`) or Run History, and can package any loaded model as its own **standalone shareable APK** (`Export standalone APK`) with custom icon & accent theme, a clean consumer result view (with telemetry collapsed under **Technical details**), and the unused runtime stripped (~20.5 MB ONNX / ~6.5 MB LiteRT + model).
 
 ## Examples
 

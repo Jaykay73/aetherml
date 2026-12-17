@@ -23,7 +23,27 @@ final class AppTheme {
     static final int DANGER = 0xFFB8321A;
     static final int DANGER_SOFT = 0xFFFDECE9;
 
+    static volatile int activeAccent = COBALT;
+    static volatile int activeAccentSoft = COBALT_SOFT;
+    static volatile int activeAccentOnPrimary = 0xFFFFFFFF;
+    static volatile int activeAccentText = COBALT;
+
     private AppTheme() {}
+
+    static void applyAccent(int accentArgb) {
+        int opaque = 0xFF000000 | (accentArgb & 0xFFFFFF);
+        if (opaque == COBALT) {
+            activeAccent = COBALT;
+            activeAccentSoft = COBALT_SOFT;
+            activeAccentOnPrimary = 0xFFFFFFFF;
+            activeAccentText = COBALT;
+            return;
+        }
+        activeAccent = opaque;
+        activeAccentSoft = StandaloneTheme.softTint(opaque);
+        activeAccentOnPrimary = StandaloneTheme.readableTextOn(opaque);
+        activeAccentText = StandaloneTheme.readableAccentTextOnLight(opaque);
+    }
 
     static int dp(Context context, int value) {
         return Math.round(value * context.getResources().getDisplayMetrics().density);

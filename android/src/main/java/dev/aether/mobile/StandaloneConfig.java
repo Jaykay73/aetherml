@@ -14,23 +14,42 @@ final class StandaloneConfig {
     static final String ASSET_DIR = "standalone";
     static final String CONFIG_ASSET = ASSET_DIR + "/config.json";
     static final String DEFAULT_BUNDLE_ASSET = ASSET_DIR + "/project.aether";
+    static final String DEFAULT_ICON_ASSET = ASSET_DIR + "/icon.png";
 
     final boolean standalone;
     final String appName;
     final boolean showDevTools;
     final String bundleAsset;
     final String bundleSha256;
+    final String accentColorHex;
+    final int accentColor;
+    final String iconAsset;
 
     StandaloneConfig(boolean standalone, String appName, boolean showDevTools, String bundleAsset, String bundleSha256) {
+        this(standalone, appName, showDevTools, bundleAsset, bundleSha256, "", StandaloneTheme.DEFAULT_ACCENT, "");
+    }
+
+    StandaloneConfig(
+            boolean standalone,
+            String appName,
+            boolean showDevTools,
+            String bundleAsset,
+            String bundleSha256,
+            String accentColorHex,
+            int accentColor,
+            String iconAsset) {
         this.standalone = standalone;
         this.appName = appName;
         this.showDevTools = showDevTools;
         this.bundleAsset = bundleAsset;
         this.bundleSha256 = bundleSha256;
+        this.accentColorHex = accentColorHex;
+        this.accentColor = accentColor;
+        this.iconAsset = iconAsset;
     }
 
     static StandaloneConfig normal() {
-        return new StandaloneConfig(false, "AetherML", true, "", "");
+        return new StandaloneConfig(false, "AetherML", true, "", "", "", StandaloneTheme.DEFAULT_ACCENT, "");
     }
 
     static StandaloneConfig load(Context context) {
@@ -58,7 +77,13 @@ final class StandaloneConfig {
                 bundleAsset = DEFAULT_BUNDLE_ASSET;
             }
             String sha = json.optString("bundle_sha256", "").trim();
-            return new StandaloneConfig(true, appName, devTools, bundleAsset, sha);
+            String normHex = StandaloneTheme.normalizeHex(json.optString("accent_color", ""));
+            int accentColor = normHex == null
+                    ? StandaloneTheme.DEFAULT_ACCENT
+                    : StandaloneTheme.parseColor(normHex, StandaloneTheme.DEFAULT_ACCENT);
+            String accentHex = normHex == null ? "" : normHex;
+            String iconAsset = json.optString("icon_asset", "").trim();
+            return new StandaloneConfig(true, appName, devTools, bundleAsset, sha, accentHex, accentColor, iconAsset);
         } catch (FileNotFoundException missing) {
             return normal();
         } catch (IOException | JSONException ignored) {

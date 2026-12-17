@@ -1062,7 +1062,6 @@ class NativeModelAndPackagingTests(unittest.TestCase):
 
     def test_standalone_apk_export_axml_stripping_and_v2_signing(self):
         import os
-        import struct
         import subprocess
         import zipfile
         from sklearn.linear_model import Ridge
@@ -1082,41 +1081,13 @@ class NativeModelAndPackagingTests(unittest.TestCase):
         with self.assertRaises(SpecError):
             validate_app_id("bad")
 
-        def build_axml(items, utf8=False):
-            body = bytearray()
-            offs = []
-            for s in items:
-                offs.append(len(body))
-                if utf8:
-                    raw = s.encode("utf-8")
-                    body.extend((len(s), len(raw)))
-                    body.extend(raw + b"\x00")
-                else:
-                    raw = s.encode("utf-16-le")
-                    body.extend(struct.pack("<H", len(s)))
-                    body.extend(raw + b"\x00\x00")
-            while len(body) % 4:
-                body.append(0)
-            strings_start = 28 + 4 * len(items)
-            sp_size = strings_start + len(body)
-            trailing = b"\x00\x01\x08\x00\x08\x00\x00\x00"
-            total = 8 + sp_size + len(trailing)
-            out = bytearray()
-            out.extend(struct.pack("<HHI", 0x0003, 8, total))
-            out.extend(struct.pack("<HHIIIIII", 0x0001, 28, sp_size, len(items), 0, (1 << 8) if utf8 else 0, strings_start, 0))
-            for o in offs:
-                out.extend(struct.pack("<I", o))
-            out.extend(body)
-            out.extend(trailing)
-            return bytes(out)
-
         patched16 = patch_axml(
-            build_axml(["AetherML", "dev.aether.mobile", "aether"], utf8=False),
+            self._build_axml(["AetherML", "dev.aether.mobile", "aether"], utf8=False),
             {"AetherML": "Custom Predictor", "dev.aether.mobile": "dev.aether.app.custom", "aether": "aether-abcd"},
         )
         self.assertIn("Custom Predictor", patched16.decode("utf-16-le", errors="ignore"))
         patched8 = patch_axml(
-            build_axml(["AetherML", "dev.aether.mobile"], utf8=True),
+            self._build_axml(["AetherML", "dev.aether.mobile"], utf8=True),
             {"AetherML": "Custom 8", "dev.aether.mobile": "dev.aether.app.custom8"},
         )
         self.assertIn(b"Custom 8", patched8)
@@ -1146,7 +1117,7 @@ class NativeModelAndPackagingTests(unittest.TestCase):
             with zipfile.ZipFile(template_apk, "w") as zf:
                 zf.writestr("META-INF/CERT.SF", "old-sig")
                 zf.writestr("META-INF/CERT.RSA", b"old-rsa")
-                zf.writestr("AndroidManifest.xml", build_axml(["AetherML", "dev.aether.mobile", "aether"], utf8=False))
+                zf.writestr("AndroidManifest.xml", self._build_axml(["AetherML", "dev.aether.mobile", "aether"], utf8=False))
                 info_res = zipfile.ZipInfo("resources.arsc")
                 info_res.compress_type = zipfile.ZIP_STORED
                 zf.writestr(info_res, b"\x02\x00\x0c\x00\x01\x02\x03\x04")
@@ -1208,6 +1179,183 @@ class NativeModelAndPackagingTests(unittest.TestCase):
             ])
             self.assertEqual(rc, 0)
             self.assertTrue(cli_out.is_file())
+
+    @staticmethod
+    def _build_axml(items, utf8=False):
+        body = bytearray()
+        offs = []
+        for s in items:
+            offs.append(len(body))
+            if utf8:
+                raw = s.encode("utf-8")
+                body.extend((len(s), len(raw)))
+                body.extend(raw + b"\x00")
+            else:
+                raw = s.encode("utf-16-le")
+                body.extend(struct.pack("<H", len(s)))
+                body.extend(raw + b"\x00\x00")
+        while len(body) % 4:
+            body.append(0)
+        strings_start = 28 + 4 * len(items)
+        sp_size = strings_start + len(body)
+        trailing = b"\x00\x01\x08\x00\x08\x00\x00\x00"
+        total = 8 + sp_size + len(trailing)
+        out = bytearray()
+        out.extend(struct.pack("<HHI", 0x0003, 8, total))
+        out.extend(struct.pack("<HHIIIIII", 0x0001, 28, sp_size, len(items), 0, (1 << 8) if utf8 else 0, strings_start, 0))
+        for o in offs:
+            out.extend(struct.pack("<I", o))
+        out.extend(body)
+        out.extend(trailing)
+        return bytes(out)
+
+    def test_standalone_apk_custom_icon_and_accent_color(self):
+        import io
+        import os
+        import subprocess
+        import zipfile
+        from contextlib import redirect_stderr
+        from PIL import Image
+        from skl2onnx.common.data_types import FloatTensorType
+        from sklearn.linear_model import Ridge
+        from aether.apk_export import export_standalone_apk, normalize_hex_color
+        from aether.cli import main as cli_main
+        from aether.schema import SpecError
+
+        self.assertEqual(normalize_hex_color("0f766e"), "#0F766E")
+        self.assertEqual(normalize_hex_color(" #c2451a "), "#C2451A")
+        for bad in ("", "#12345", "#GGGGGG", "not-hex"):
+            with self.assertRaises(SpecError):
+                normalize_hex_color(bad)
+
+        with TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            reg = Ridge().fit([[0.0, 1.0], [2.0, 3.0]], [5.0, 15.0])
+            step = OnnxModel.from_sklearn(
+                reg, "ridge.onnx", [("features", FloatTensorType([None, 2]))],
+                root=work, inputs={"features": "features"}, outputs={"variable": "pred"},
+            )
+            pipe = AppSpec(
+                TabularFeatures(("x", "y")),
+                step,
+                ExtractScalar("pred", "y_hat"),
+                name="Breast Risk Demo",
+                project_id="breast-risk-demo",
+                version="1.0",
+                root=work,
+                inputs=[Input("x", float, default=1.0), Input("y", float, default=2.0)],
+                outputs=[Output("y_hat", "text")],
+            )
+            bundle = pipe.package(work / "demo.aether")
+
+            canonical_entries = [
+                ("res/drawable-nodpi-v4/ic_launcher_foreground.png", (432, 432)),
+                ("res/drawable-nodpi-v4/ic_launcher_background.png", (432, 432)),
+                ("res/mipmap-mdpi-v4/ic_launcher.png", (48, 48)),
+                ("res/mipmap-mdpi-v4/ic_launcher_round.png", (48, 48)),
+                ("res/mipmap-hdpi-v4/ic_launcher.png", (72, 72)),
+                ("res/mipmap-hdpi-v4/ic_launcher_round.png", (72, 72)),
+                ("res/mipmap-xhdpi-v4/ic_launcher.png", (96, 96)),
+                ("res/mipmap-xhdpi-v4/ic_launcher_round.png", (96, 96)),
+                ("res/mipmap-xxhdpi-v4/ic_launcher.png", (144, 144)),
+                ("res/mipmap-xxhdpi-v4/ic_launcher_round.png", (144, 144)),
+                ("res/mipmap-xxxhdpi-v4/ic_launcher.png", (192, 192)),
+                ("res/mipmap-xxxhdpi-v4/ic_launcher_round.png", (192, 192)),
+            ]
+
+            template_apk = work / "template_with_icons.apk"
+            dummy_png = io.BytesIO()
+            Image.new("RGBA", (8, 8), (1, 2, 3, 255)).save(dummy_png, format="PNG")
+            with zipfile.ZipFile(template_apk, "w") as zf:
+                zf.writestr("META-INF/CERT.SF", "old-sig")
+                zf.writestr("META-INF/CERT.RSA", b"old-rsa")
+                zf.writestr("AndroidManifest.xml", self._build_axml(["AetherML", "dev.aether.mobile", "aether"], utf8=False))
+                info_res = zipfile.ZipInfo("resources.arsc")
+                info_res.compress_type = zipfile.ZIP_STORED
+                zf.writestr(info_res, b"\x02\x00\x0c\x00\x01\x02\x03\x04")
+                zi_lib = zipfile.ZipInfo("lib/arm64-v8a/libonnxruntime.so")
+                zi_lib.compress_type = zipfile.ZIP_STORED
+                zf.writestr(zi_lib, b"\x7fELF" + b"\x00" * 16)
+                zf.writestr("classes.dex", b"dex\n039\x00")
+                for icon_entry, _ in canonical_entries:
+                    zi_icon = zipfile.ZipInfo(icon_entry)
+                    zi_icon.compress_type = zipfile.ZIP_STORED
+                    zf.writestr(zi_icon, dummy_png.getvalue())
+
+            opaque_icon = work / "opaque_icon.png"
+            Image.new("RGB", (320, 200), (20, 140, 200)).save(opaque_icon, format="PNG")
+
+            trans_icon = work / "transparent_icon.png"
+            trans_img = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+            for py in range(64, 192):
+                for px in range(64, 192):
+                    trans_img.putpixel((px, py), (240, 240, 240, 255))
+            trans_img.save(trans_icon, format="PNG")
+
+            # 1. Transparent icon + custom accent color via CLI
+            out_trans = work / "branded-trans.apk"
+            rc = cli_main([
+                "export-apk", str(bundle),
+                "-o", str(out_trans),
+                "--template", str(template_apk),
+                "--icon", str(trans_icon),
+                "--accent-color", "#0f766e",
+                "--json",
+            ])
+            self.assertEqual(rc, 0)
+            with zipfile.ZipFile(out_trans, "r") as zf:
+                cfg = json.loads(zf.read("assets/standalone/config.json").decode("utf-8"))
+                self.assertEqual(cfg["accent_color"], "#0F766E")
+                self.assertEqual(cfg["icon_asset"], "standalone/icon.png")
+                self.assertEqual(zf.getinfo("assets/standalone/icon.png").compress_type, zipfile.ZIP_STORED)
+                with Image.open(io.BytesIO(zf.read("assets/standalone/icon.png"))) as hdr_img:
+                    self.assertEqual(hdr_img.size, (192, 192))
+                for entry_name, expected_size in canonical_entries:
+                    self.assertEqual(zf.getinfo(entry_name).compress_type, zipfile.ZIP_STORED)
+                    with Image.open(io.BytesIO(zf.read(entry_name))) as icon_img:
+                        self.assertEqual(icon_img.size, expected_size)
+
+            # 2. Opaque non-square icon via export_standalone_apk + apksigner verify
+            out_opaque = work / "branded-opaque.apk"
+            summary = export_standalone_apk(
+                bundle,
+                out_opaque,
+                template_apk=template_apk,
+                icon_path=opaque_icon,
+                accent_color="#C2451A",
+            )
+            self.assertEqual(summary["accent_color"], "#C2451A")
+            self.assertTrue(summary["custom_icon"])
+            self.assertEqual(summary["launcher_icons_replaced"], 12)
+
+            apksigner = Path(r"C:\Users\Admin\AppData\Local\AetherPhase0\sdk\build-tools\35.0.0\apksigner.bat")
+            if apksigner.is_file():
+                apksigner_env = os.environ.copy()
+                apksigner_env.setdefault("JAVA_HOME", r"C:\Users\Admin\AppData\Local\AetherPhase0\jdk-17.0.21.1+2")
+                subprocess.run(
+                    [str(apksigner), "verify", "--verbose", "--min-sdk-version", "24", str(out_opaque)],
+                    env=apksigner_env,
+                    check=True,
+                )
+
+            # 3. Invalid --accent-color and missing --icon fail cleanly
+            err_buf = io.StringIO()
+            with redirect_stderr(err_buf):
+                rc_bad_hex = cli_main([
+                    "export-apk", str(bundle),
+                    "--template", str(template_apk),
+                    "--accent-color", "xyz",
+                ])
+            self.assertEqual(rc_bad_hex, 1)
+
+            err_buf = io.StringIO()
+            with redirect_stderr(err_buf):
+                rc_missing_icon = cli_main([
+                    "export-apk", str(bundle),
+                    "--template", str(template_apk),
+                    "--icon", str(work / "does_not_exist.png"),
+                ])
+            self.assertEqual(rc_missing_icon, 1)
 
     def test_cli_broken_pipe_preview_error_and_diff_median_label(self):
         from contextlib import redirect_stderr

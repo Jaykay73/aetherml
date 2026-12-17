@@ -57,6 +57,7 @@ public final class MainActivity extends Activity {
     private static final int TEST_AUDIO = 6;
     static final int EVAL_CSV = 7;
     private static final int EXPORT_APK = 8;
+    private static final int EXPORT_APK_ICON = 9;
     private static final int CAMERA_PERMISSION = 10;
     private static final int BENCHMARK_WARM_RUNS = 20;
     static final int HOME = 0;
@@ -66,7 +67,6 @@ public final class MainActivity extends Activity {
     private static final long IMAGE_LIMIT = 32L * 1024 * 1024;
     private static final int INK = AppTheme.INK;
     private static final int MUTED = AppTheme.MUTED;
-    private static final int ACCENT = AppTheme.COBALT;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final EvaluationController evaluationController = new EvaluationController();
     private final List<Button> actions = new ArrayList<>();
@@ -123,7 +123,10 @@ public final class MainActivity extends Activity {
     private String pendingCameraPath;
     private String pendingApkName;
     private boolean pendingApkDevTools;
+    private String pendingApkAccentHex;
+    private String pendingApkIconPath;
     private StandaloneConfig standaloneConfig = StandaloneConfig.normal();
+    private Bitmap standaloneIconBitmap;
     private int historyOffset;
 
     @Override
@@ -134,7 +137,11 @@ public final class MainActivity extends Activity {
         pendingCameraPath = state == null ? null : state.getString("pending_camera_path");
         pendingApkName = state == null ? null : state.getString("pending_apk_name");
         pendingApkDevTools = state != null && state.getBoolean("pending_apk_devtools", false);
+        pendingApkAccentHex = state == null ? null : state.getString("pending_apk_accent");
+        pendingApkIconPath = state == null ? null : state.getString("pending_apk_icon_path");
         standaloneConfig = StandaloneConfig.load(this);
+        AppTheme.applyAccent(standaloneConfig.accentColor);
+        standaloneIconBitmap = loadStandaloneIcon(standaloneConfig);
         TestSession retained = (TestSession) getLastNonConfigurationInstance();
         if (retained != null) session = retained;
         session.view = this;
@@ -208,6 +215,8 @@ public final class MainActivity extends Activity {
         state.putString("pending_camera_path", pendingCameraPath);
         state.putString("pending_apk_name", pendingApkName);
         state.putBoolean("pending_apk_devtools", pendingApkDevTools);
+        state.putString("pending_apk_accent", pendingApkAccentHex);
+        state.putString("pending_apk_icon_path", pendingApkIconPath);
         super.onSaveInstanceState(state);
     }
 
@@ -272,7 +281,7 @@ public final class MainActivity extends Activity {
 
         busySpinner = new ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
         busySpinner.setIndeterminate(true);
-        busySpinner.setIndeterminateTintList(ColorStateList.valueOf(AppTheme.COBALT));
+        busySpinner.setIndeterminateTintList(ColorStateList.valueOf(AppTheme.activeAccent));
         busySpinner.setVisibility(View.GONE);
         LinearLayout.LayoutParams spinLp = new LinearLayout.LayoutParams(dp(18), dp(18));
         spinLp.setMarginEnd(dp(8));
@@ -296,7 +305,12 @@ public final class MainActivity extends Activity {
         brandRow.setOrientation(LinearLayout.HORIZONTAL);
         brandRow.setGravity(Gravity.CENTER_VERTICAL);
         ImageView brandMark = new ImageView(this);
-        brandMark.setImageResource(R.drawable.ic_brand_mark);
+        if (standaloneIconBitmap != null) {
+            brandMark.setImageBitmap(standaloneIconBitmap);
+            brandMark.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        } else {
+            brandMark.setImageResource(R.drawable.ic_brand_mark);
+        }
         brandMark.setContentDescription(null);
         LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(dp(32), dp(32));
         markLp.setMarginEnd(dp(10));
@@ -329,8 +343,8 @@ public final class MainActivity extends Activity {
             compactNavButton(shortcuts, "Runtime", () -> LibraryScreens.showRuntimeDialog(this));
         }
         if (!message.isEmpty()) {
-            TextView notice = text(message, 14, AppTheme.COBALT, true);
-            notice.setBackground(AppTheme.bordered(this, AppTheme.COBALT_SOFT, AppTheme.BORDER, 1, 10));
+            TextView notice = text(message, 14, AppTheme.activeAccentText, true);
+            notice.setBackground(AppTheme.bordered(this, AppTheme.activeAccentSoft, AppTheme.BORDER, 1, 10));
             notice.setPadding(dp(12), dp(8), dp(12), dp(8));
             LinearLayout.LayoutParams noticeLp = new LinearLayout.LayoutParams(-1, -2);
             noticeLp.setMargins(0, dp(12), 0, 0);
@@ -351,7 +365,7 @@ public final class MainActivity extends Activity {
                 mpLp.setMargins(0, dp(6), 0, dp(4));
                 metaPills.addView(AppTheme.pill(this, "v" + project.version, AppTheme.SURFACE, AppTheme.MUTED));
                 TextView rtPill = AppTheme.pill(this, rtCfg.acceleratorLabel() + " \u00b7 " + rtCfg.threadLabel() + "T",
-                        AppTheme.COBALT_SOFT, AppTheme.COBALT);
+                        AppTheme.activeAccentSoft, AppTheme.activeAccentText);
                 LinearLayout.LayoutParams rtLp = new LinearLayout.LayoutParams(-2, -2);
                 rtLp.setMargins(dp(6), 0, 0, 0);
                 metaPills.addView(rtPill, rtLp);
@@ -447,7 +461,9 @@ public final class MainActivity extends Activity {
                 button(primaryResultRow, "Edit inputs", false, () -> editTest(false));
             }
             button(primaryResultRow, "New test", true, () -> editTest(true));
-            button(resultActions, "Export result as JSON", false, () -> chooseExportLocation(session.record));
+            if (showDevTools) {
+                button(resultActions, "Export result as JSON", false, () -> chooseExportLocation(session.record));
+            }
             resultActions.setVisibility(View.GONE);
 
             timelineContainer = column();
@@ -482,8 +498,13 @@ public final class MainActivity extends Activity {
                 detectionPreview.setVisibility(View.GONE);
             }
         }
-        ResultViewBuilder.renderResultAndPerformance(this, resultBoxContainer, record);
-        ResultViewBuilder.renderTimelineBox(this, timelineContainer, record, false);
+        boolean consumerMode = standaloneConfig != null && standaloneConfig.standalone && !standaloneConfig.showDevTools;
+        ResultViewBuilder.renderResultAndPerformance(this, resultBoxContainer, record, consumerMode);
+        if (consumerMode && !record.json.has("evaluation")) {
+            ResultViewBuilder.renderConsumerTechnicalDrawer(this, timelineContainer, record);
+        } else {
+            ResultViewBuilder.renderTimelineBox(this, timelineContainer, record, false);
+        }
         resultActions.setVisibility(View.VISIBLE);
         markPreviousInputs();
     }
@@ -735,8 +756,15 @@ public final class MainActivity extends Activity {
             if (result == RESULT_OK && data != null && data.getData() != null) {
                 writeApkExport(data.getData());
             } else {
-                pendingApkName = null;
-                pendingApkDevTools = false;
+                clearPendingApkDraft();
+            }
+            return;
+        }
+        if (request == EXPORT_APK_ICON) {
+            if (!busy && result == RESULT_OK && data != null && data.getData() != null) {
+                handleExportApkIconPicked(data.getData());
+            } else if (!busy && project != null) {
+                showExportApkDialog(project);
             }
             return;
         }
@@ -1386,20 +1414,200 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private Bitmap loadStandaloneIcon(StandaloneConfig cfg) {
+        if (cfg == null || !cfg.standalone || cfg.iconAsset == null || cfg.iconAsset.isEmpty()) {
+            return null;
+        }
+        try (InputStream stream = getAssets().open(cfg.iconAsset)) {
+            return BitmapFactory.decodeStream(stream);
+        } catch (IOException ignored) {
+            return null;
+        }
+    }
+
+    private void clearPendingApkDraft() {
+        if (pendingApkIconPath != null) {
+            new File(pendingApkIconPath).delete();
+        }
+        pendingApkName = null;
+        pendingApkDevTools = false;
+        pendingApkAccentHex = null;
+        pendingApkIconPath = null;
+    }
+
+    private void handleExportApkIconPicked(Uri uri) {
+        try {
+            File workDir = new File(getCacheDir(), "apk-export-work");
+            if (!workDir.isDirectory() && !workDir.mkdirs()) {
+                throw new IOException("Could not prepare icon workspace.");
+            }
+            File dest = new File(workDir, "pending-export-icon.img");
+            copyImage(uri, dest);
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(dest.getPath(), bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                dest.delete();
+                throw new IOException("Selected file is not a supported image.");
+            }
+            pendingApkIconPath = dest.getPath();
+        } catch (Exception error) {
+            Toast.makeText(this, "Could not use that image: " + error.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+        if (project != null) {
+            showExportApkDialog(project);
+        }
+    }
+
+    private void launchApkIconPicker() {
+        try {
+            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            picker.setType("image/*");
+            picker.addCategory(Intent.CATEGORY_OPENABLE);
+            picker.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/png", "image/jpeg", "image/webp"});
+            startActivityForResult(picker, EXPORT_APK_ICON);
+        } catch (ActivityNotFoundException error) {
+            status.setText("No image picker is available on this phone.");
+        }
+    }
+
+    private void bindExportIconPreview(ImageView preview, Button resetBtn) {
+        Bitmap bmp = null;
+        if (pendingApkIconPath != null) {
+            File f = new File(pendingApkIconPath);
+            if (f.isFile()) {
+                try {
+                    bmp = ApkExporter.decodeSquareBitmap(f, 192);
+                } catch (IOException ignored) {
+                    bmp = null;
+                }
+            }
+        }
+        if (bmp != null) {
+            preview.setImageBitmap(bmp);
+            preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            resetBtn.setVisibility(View.VISIBLE);
+        } else {
+            preview.setImageResource(R.drawable.ic_brand_mark);
+            preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            resetBtn.setVisibility(View.GONE);
+        }
+    }
+
     void showExportApkDialog(Project target) {
         if (busy || target == null || store == null) {
             return;
         }
+        ScrollView scroll = new ScrollView(this);
         LinearLayout box = column();
         int pad = dp(20);
         box.setPadding(pad, dp(12), pad, dp(4));
+        scroll.addView(box);
 
         box.addView(text("App name", 14, INK, true));
         EditText nameInput = new EditText(this);
-        nameInput.setText(target.name);
+        String initialName = (pendingApkName != null && !pendingApkName.trim().isEmpty())
+                ? pendingApkName
+                : target.name;
+        nameInput.setText(initialName);
         nameInput.setSingleLine(true);
         nameInput.setSelection(nameInput.getText().length());
         box.addView(nameInput);
+
+        // Accent color picker (8 presets)
+        String initialAccent = StandaloneTheme.normalizeHex(pendingApkAccentHex);
+        if (initialAccent == null) {
+            initialAccent = StandaloneTheme.PRESET_HEX[0];
+        }
+        final String[] selectedAccent = new String[] {initialAccent};
+
+        LinearLayout accentHdr = new LinearLayout(this);
+        accentHdr.setOrientation(LinearLayout.HORIZONTAL);
+        accentHdr.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams ahLp = new LinearLayout.LayoutParams(-1, -2);
+        ahLp.setMargins(0, dp(12), 0, dp(6));
+        TextView accentLbl = text("Accent color", 14, INK, true);
+        accentLbl.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        accentHdr.addView(accentLbl);
+        TextView accentHexView = AppTheme.mono(this, selectedAccent[0], 12, MUTED, true);
+        accentHdr.addView(accentHexView);
+        box.addView(accentHdr, ahLp);
+
+        LinearLayout swatchRow = new LinearLayout(this);
+        swatchRow.setOrientation(LinearLayout.HORIZONTAL);
+        swatchRow.setGravity(Gravity.CENTER_VERTICAL);
+        final View[] swatchViews = new View[StandaloneTheme.PRESET_HEX.length];
+        Runnable refreshSwatches = () -> {
+            accentHexView.setText(selectedAccent[0]);
+            for (int i = 0; i < swatchViews.length; i++) {
+                String hex = StandaloneTheme.PRESET_HEX[i];
+                int fill = StandaloneTheme.parseColor(hex, AppTheme.COBALT);
+                boolean isSel = hex.equalsIgnoreCase(selectedAccent[0]);
+                GradientDrawable oval = new GradientDrawable();
+                oval.setShape(GradientDrawable.OVAL);
+                oval.setColor(fill);
+                oval.setStroke(isSel ? Math.max(3, dp(3)) : Math.max(1, dp(1)),
+                        isSel ? AppTheme.INK : AppTheme.BORDER);
+                swatchViews[i].setBackground(oval);
+            }
+        };
+        for (int i = 0; i < StandaloneTheme.PRESET_HEX.length; i++) {
+            final String hex = StandaloneTheme.PRESET_HEX[i];
+            View dot = new View(this);
+            dot.setContentDescription(StandaloneTheme.PRESET_NAMES[i] + " (" + hex + ")");
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(28), dp(28));
+            if (i > 0) {
+                dlp.setMarginStart(dp(8));
+            }
+            dot.setOnClickListener(v -> {
+                selectedAccent[0] = hex;
+                refreshSwatches.run();
+            });
+            swatchViews[i] = dot;
+            swatchRow.addView(dot, dlp);
+        }
+        refreshSwatches.run();
+        box.addView(swatchRow);
+
+        // App icon picker row
+        TextView iconLbl = text("App icon (optional)", 14, INK, true);
+        iconLbl.setPadding(0, dp(14), 0, dp(6));
+        box.addView(iconLbl);
+
+        LinearLayout iconRow = new LinearLayout(this);
+        iconRow.setOrientation(LinearLayout.HORIZONTAL);
+        iconRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        ImageView iconPreview = new ImageView(this);
+        iconPreview.setBackground(AppTheme.bordered(this, AppTheme.SURFACE, AppTheme.BORDER, 1, 10));
+        iconPreview.setPadding(dp(4), dp(4), dp(4), dp(4));
+        iconPreview.setContentDescription("Selected app icon preview");
+        LinearLayout.LayoutParams prevLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        prevLp.setMarginEnd(dp(10));
+        iconRow.addView(iconPreview, prevLp);
+
+        Button pickIconBtn = new Button(this);
+        pickIconBtn.setAllCaps(false);
+        pickIconBtn.setText("Choose icon");
+        pickIconBtn.setTextSize(13);
+        pickIconBtn.setTextColor(AppTheme.activeAccentText);
+        pickIconBtn.setBackground(background(AppTheme.activeAccentSoft, 10));
+        pickIconBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(-2, dp(40));
+        pickLp.setMarginEnd(dp(8));
+        iconRow.addView(pickIconBtn, pickLp);
+
+        Button resetIconBtn = new Button(this);
+        resetIconBtn.setAllCaps(false);
+        resetIconBtn.setText("Reset");
+        resetIconBtn.setTextSize(13);
+        resetIconBtn.setTextColor(MUTED);
+        resetIconBtn.setBackground(background(AppTheme.SURFACE, 10));
+        resetIconBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        iconRow.addView(resetIconBtn, new LinearLayout.LayoutParams(-2, dp(40)));
+        box.addView(iconRow);
+
+        bindExportIconPreview(iconPreview, resetIconBtn);
 
         String pkgId = AxmlPatcher.sanitizePackageId(target.id);
         String stripHint = "onnx".equals(target.adapter.id)
@@ -1410,43 +1618,68 @@ public final class MainActivity extends Activity {
         TextView info = text("Package ID: " + pkgId + "\n"
                 + "Installs side-by-side as its own offline app without QR setup.\n"
                 + stripHint, 12, MUTED, false);
-        info.setPadding(0, dp(8), 0, dp(8));
+        info.setPadding(0, dp(10), 0, dp(8));
         box.addView(info);
 
         CheckBox devToolsBox = new CheckBox(this);
         devToolsBox.setText("Include Benchmark & Evaluation tools");
-        devToolsBox.setChecked(false);
+        devToolsBox.setChecked(pendingApkDevTools);
         box.addView(devToolsBox);
 
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Export standalone APK")
-                .setView(box)
-                .setNeutralButton("Cancel", null)
-                .setNegativeButton("Share APK", (dialog, which) -> {
+                .setView(scroll)
+                .setOnCancelListener(d -> clearPendingApkDraft())
+                .setNeutralButton("Cancel", (d, which) -> clearPendingApkDraft())
+                .setNegativeButton("Share APK", (d, which) -> {
                     String name = nameInput.getText().toString().trim();
                     if (name.isEmpty()) name = target.name;
-                    shareStandaloneApk(target, name, devToolsBox.isChecked());
+                    String accentHex = selectedAccent[0];
+                    File iconFile = pendingApkIconPath == null ? null : new File(pendingApkIconPath);
+                    pendingApkName = null;
+                    pendingApkDevTools = false;
+                    pendingApkAccentHex = null;
+                    pendingApkIconPath = null;
+                    shareStandaloneApk(target, name, devToolsBox.isChecked(), accentHex, iconFile);
                 })
-                .setPositiveButton("Save APK", (dialog, which) -> {
+                .setPositiveButton("Save APK", (d, which) -> {
                     String name = nameInput.getText().toString().trim();
                     if (name.isEmpty()) name = target.name;
-                    launchApkSavePicker(target, name, devToolsBox.isChecked());
+                    launchApkSavePicker(target, name, devToolsBox.isChecked(), selectedAccent[0]);
                 })
-                .show();
+                .create();
+
+        pickIconBtn.setOnClickListener(v -> {
+            String curName = nameInput.getText().toString().trim();
+            pendingApkName = curName.isEmpty() ? target.name : curName;
+            pendingApkDevTools = devToolsBox.isChecked();
+            pendingApkAccentHex = selectedAccent[0];
+            dialog.dismiss();
+            launchApkIconPicker();
+        });
+        resetIconBtn.setOnClickListener(v -> {
+            if (pendingApkIconPath != null) {
+                new File(pendingApkIconPath).delete();
+                pendingApkIconPath = null;
+            }
+            bindExportIconPreview(iconPreview, resetIconBtn);
+        });
+
+        dialog.show();
     }
 
-    private void launchApkSavePicker(Project target, String appName, boolean showDevTools) {
+    private void launchApkSavePicker(Project target, String appName, boolean showDevTools, String accentHex) {
         try {
             pendingApkName = appName;
             pendingApkDevTools = showDevTools;
+            pendingApkAccentHex = accentHex;
             Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT);
             picker.addCategory(Intent.CATEGORY_OPENABLE);
             picker.setType("application/vnd.android.package-archive");
             picker.putExtra(Intent.EXTRA_TITLE, ApkExporter.suggestedFilename(appName));
             startActivityForResult(picker, EXPORT_APK);
         } catch (ActivityNotFoundException error) {
-            pendingApkName = null;
-            pendingApkDevTools = false;
+            clearPendingApkDraft();
             status.setText("No file picker is available on this phone.");
         }
     }
@@ -1465,15 +1698,19 @@ public final class MainActivity extends Activity {
         return exportsDir;
     }
 
-    private void shareStandaloneApk(Project target, String appName, boolean showDevTools) {
-        if (busy || target == null || store == null) return;
+    private void shareStandaloneApk(
+            Project target, String appName, boolean showDevTools, String accentHex, File customIconFile) {
+        if (busy || target == null || store == null) {
+            if (customIconFile != null) customIconFile.delete();
+            return;
+        }
         setBusy(true, "Building standalone APK");
         executor.submit(() -> {
             try {
                 File exportsDir = prepareExportsDir();
                 File outFile = new File(exportsDir, ApkExporter.suggestedFilename(appName));
                 ApkExporter.ExportSummary summary = ApkExporter.export(
-                        this, store, target, appName, showDevTools, outFile);
+                        this, store, target, appName, showDevTools, accentHex, customIconFile, outFile);
                 double mb = summary.sizeBytes / (1024.0 * 1024.0);
                 update(() -> {
                     setBusy(false, String.format(Locale.US,
@@ -1492,6 +1729,8 @@ public final class MainActivity extends Activity {
                 });
             } catch (Exception error) {
                 update(() -> setBusy(false, "Could not build standalone APK: " + error.getMessage()));
+            } finally {
+                if (customIconFile != null) customIconFile.delete();
             }
         });
     }
@@ -1499,10 +1738,15 @@ public final class MainActivity extends Activity {
     private void writeApkExport(Uri uri) {
         String appName = pendingApkName;
         boolean devTools = pendingApkDevTools;
+        String accentHex = pendingApkAccentHex;
+        File customIconFile = pendingApkIconPath == null ? null : new File(pendingApkIconPath);
         pendingApkName = null;
         pendingApkDevTools = false;
+        pendingApkAccentHex = null;
+        pendingApkIconPath = null;
         Project target = project;
         if (target == null || store == null) {
+            if (customIconFile != null) customIconFile.delete();
             status.setText("Open a project before exporting a standalone APK.");
             return;
         }
@@ -1513,7 +1757,7 @@ public final class MainActivity extends Activity {
                 File exportsDir = prepareExportsDir();
                 tempApk = File.createTempFile("standalone-", ".apk", exportsDir);
                 ApkExporter.ExportSummary summary = ApkExporter.export(
-                        this, store, target, appName, devTools, tempApk);
+                        this, store, target, appName, devTools, accentHex, customIconFile, tempApk);
                 try (java.io.FileInputStream src = new java.io.FileInputStream(tempApk);
                         OutputStream dst = getContentResolver().openOutputStream(uri, "w")) {
                     if (dst == null) {
@@ -1535,6 +1779,7 @@ public final class MainActivity extends Activity {
                 update(() -> setBusy(false, "Could not export standalone APK: " + error.getMessage()));
             } finally {
                 if (tempApk != null) tempApk.delete();
+                if (customIconFile != null) customIconFile.delete();
             }
         });
     }
@@ -1647,8 +1892,8 @@ public final class MainActivity extends Activity {
         button.setSingleLine(true);
         button.setEllipsize(TextUtils.TruncateAt.END);
         button.setMinHeight(dp(40));
-        button.setTextColor(ACCENT);
-        button.setBackground(background(AppTheme.COBALT_SOFT, 10));
+        button.setTextColor(AppTheme.activeAccentText);
+        button.setBackground(background(AppTheme.activeAccentSoft, 10));
         int hPad = dp(fillWidth ? 8 : 14);
         button.setPadding(hPad, dp(6), hPad, dp(6));
         button.setOnClickListener(view -> action.run());
@@ -1661,8 +1906,10 @@ public final class MainActivity extends Activity {
     }
 
     void button(LinearLayout layout, String label, boolean primary, Runnable action) {
-        styledButton(layout, label, primary ? 0xFFFFFFFF : ACCENT,
-                primary ? ACCENT : AppTheme.COBALT_SOFT, action);
+        styledButton(layout, label,
+                primary ? AppTheme.activeAccentOnPrimary : AppTheme.activeAccentText,
+                primary ? AppTheme.activeAccent : AppTheme.activeAccentSoft,
+                action);
     }
 
     void destructiveButton(LinearLayout layout, String label, Runnable action) {
