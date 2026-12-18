@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
+from PIL import Image, ImageDraw, UnidentifiedImageError
 
 from . import __version__
 from .compatibility import TARGET
@@ -35,6 +37,187 @@ _SIG_ECDSA_SHA256 = 0x0201
 _APK_V2_BLOCK_ID = 0x7109871A
 _APK_SIG_BLOCK_MAGIC = b"APK Sig Block 42"
 _PACKAGE_SEGMENT_RE = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$")
+_HEX_COLOR_RE = re.compile(r"^#?([0-9a-fA-F]{6})$")
+_LAUNCHER_DENSITIES = (
+    ("mdpi", 48),
+    ("hdpi", 72),
+    ("xhdpi", 96),
+    ("xxhdpi", 144),
+    ("xxxhdpi", 192),
+)
+
+
+def normalize_hex_color(value: str) -> str:
+    """Validate and canonicalize a 6-digit hex RGB color string to #RRGGBB."""
+    raw = (value or "").strip()
+    match = _HEX_COLOR_RE.match(raw)
+    if not match:
+        raise SpecError(f"Invalid --accent-color {value!r}: expected a 6-digit hex color like #0F766E.")
+    return f"#{match.group(1).upper()}"
+
+
+def _hex_to_rgba(hex_color: str) -> tuple[int, int, int, int]:
+    norm = normalize_hex_color(hex_color)
+    rgb = int(norm[1:], 16)
+    return ((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, 255)
+
+
+def _relative_luminance(rgb: tuple[int, ...]) -> float:
+    def _lin(ch: int) -> float:
+        c = ch / 255.0
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * _lin(rgb[0]) + 0.7152 * _lin(rgb[1]) + 0.0722 * _lin(rgb[2])
+
+
+def _encode_png(image: Image.Image) -> bytes:
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _supersampled_circle_mask(size: int) -> Image.Image:
+    scale = 4
+    big = Image.new("L", (size * scale, size * scale), 0)
+    draw = ImageDraw.Draw(big)
+    draw.ellipse((0, 0, size * scale - 1, size * scale - 1), fill=255)
+    return big.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def _supersampled_round_rect_mask(size: int, radius_ratio: float) -> Image.Image:
+    scale = 4
+    big = Image.new("L", (size * scale, size * scale), 0)
+    draw = ImageDraw.Draw(big)
+    rad = max(1, round(size * scale * radius_ratio))
+    draw.rounded_rectangle((0, 0, size * scale - 1, size * scale - 1), radius=rad, fill=255)
+    return big.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def _render_square_icon(
+    square: Image.Image,
+    size: int,
+    has_transparency: bool,
+    bg_rgba: tuple[int, int, int, int],
+    radius_ratio: float,
+) -> bytes:
+    if has_transparency:
+        mask = _supersampled_round_rect_mask(size, radius_ratio)
+        canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        bg = Image.new("RGBA", (size, size), bg_rgba)
+        canvas.paste(bg, (0, 0), mask)
+        fg_size = max(1, round(size * 0.76))
+        offset = (size - fg_size) // 2
+        fg = square.resize((fg_size, fg_size), Image.Resampling.LANCZOS)
+        canvas.paste(fg, (offset, offset), fg)
+        return _encode_png(canvas)
+    return _encode_png(square.resize((size, size), Image.Resampling.LANCZOS))
+
+
+def _render_round_icon(
+    square: Image.Image,
+    size: int,
+    has_transparency: bool,
+    bg_rgba: tuple[int, int, int, int],
+) -> bytes:
+    mask = _supersampled_circle_mask(size)
+    if has_transparency:
+        canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        bg = Image.new("RGBA", (size, size), bg_rgba)
+        canvas.paste(bg, (0, 0), mask)
+        fg_size = max(1, round(size * 0.76))
+        offset = (size - fg_size) // 2
+        fg = square.resize((fg_size, fg_size), Image.Resampling.LANCZOS)
+        canvas.paste(fg, (offset, offset), fg)
+        return _encode_png(canvas)
+    resized = square.resize((size, size), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    canvas.paste(resized, (0, 0), mask)
+    return _encode_png(canvas)
+
+
+def _render_in_app_icon(
+    square: Image.Image,
+    size: int,
+    has_transparency: bool,
+    bg_rgba: tuple[int, int, int, int],
+) -> bytes:
+    if has_transparency:
+        return _render_square_icon(square, size, True, bg_rgba, 0.22)
+    mask = _supersampled_round_rect_mask(size, 0.22)
+    resized = square.resize((size, size), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    canvas.paste(resized, (0, 0), mask)
+    return _encode_png(canvas)
+
+
+def build_icon_assets(icon_path: Path, accent_color: str | None = None) -> tuple[dict[str, bytes], bytes]:
+    """Build Android adaptive/legacy launcher icon PNGs and in-app brand icon from a source image."""
+    path = Path(icon_path).resolve()
+    if not path.is_file():
+        raise SpecError(f"App icon not found: {icon_path}")
+    try:
+        with Image.open(path) as opened:
+            rgba = opened.convert("RGBA")
+    except (OSError, UnidentifiedImageError) as error:
+        raise SpecError(f"Could not read app icon {icon_path}: {error}") from error
+
+    w, h = rgba.size
+    if w <= 0 or h <= 0:
+        raise SpecError(f"Invalid app icon dimensions for {icon_path}.")
+    side = min(w, h)
+    left = (w - side) // 2
+    top = (h - side) // 2
+    square = rgba.crop((left, top, left + side, top + side))
+
+    step = max(1, side // 32)
+    has_transparency = False
+    lum_sum = 0.0
+    opaque_count = 0
+    pixels = square.load()
+    for py in range(0, side, step):
+        for px in range(0, side, step):
+            r, g, b, a = pixels[px, py]
+            if a < 250:
+                has_transparency = True
+            if a >= 200:
+                lum_sum += _relative_luminance((r, g, b))
+                opaque_count += 1
+    avg_lum = (lum_sum / opaque_count) if opaque_count > 0 else 0.5
+
+    if accent_color is not None:
+        bg_rgba = _hex_to_rgba(accent_color)
+    elif has_transparency:
+        bg_rgba = (255, 255, 255, 255) if avg_lum < 0.45 else (0x05, 0x11, 0x20, 255)
+    else:
+        r0, g0, b0, _ = pixels[0, 0]
+        bg_rgba = (r0, g0, b0, 255)
+
+    entries: dict[str, bytes] = {}
+
+    # Adaptive foreground (432x432) and background (432x432)
+    if has_transparency:
+        fg_canvas = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
+        fg_inner = square.resize((288, 288), Image.Resampling.LANCZOS)
+        fg_canvas.paste(fg_inner, (72, 72), fg_inner)
+        fg_bytes = _encode_png(fg_canvas)
+    else:
+        fg_bytes = _encode_png(square.resize((432, 432), Image.Resampling.LANCZOS))
+    bg_bytes = _encode_png(Image.new("RGBA", (432, 432), bg_rgba))
+    entries["res/drawable-nodpi-v4/ic_launcher_foreground.png"] = fg_bytes
+    entries["res/drawable-nodpi/ic_launcher_foreground.png"] = fg_bytes
+    entries["res/drawable-nodpi-v4/ic_launcher_background.png"] = bg_bytes
+    entries["res/drawable-nodpi/ic_launcher_background.png"] = bg_bytes
+
+    for density, px in _LAUNCHER_DENSITIES:
+        sq_bytes = _render_square_icon(square, px, has_transparency, bg_rgba, 0.20)
+        rnd_bytes = _render_round_icon(square, px, has_transparency, bg_rgba)
+        entries[f"res/mipmap-{density}-v4/ic_launcher.png"] = sq_bytes
+        entries[f"res/mipmap-{density}/ic_launcher.png"] = sq_bytes
+        entries[f"res/mipmap-{density}-v4/ic_launcher_round.png"] = rnd_bytes
+        entries[f"res/mipmap-{density}/ic_launcher_round.png"] = rnd_bytes
+
+    in_app_icon_png = _render_in_app_icon(square, 192, has_transparency, bg_rgba)
+    return entries, in_app_icon_png
 
 
 def sanitize_app_id(project_id: str) -> str:
@@ -338,6 +521,13 @@ class _AlignedZipWriter:
             raise SpecError(f"Short read copying ZIP entry {name!r}.")
         self._records.append((name_bytes, 0, crc, size, size, lfh_offset))
 
+    def add_stored_bytes(self, name: str, raw: bytes, align: int) -> None:
+        name_bytes = name.encode("utf-8")
+        crc = zlib.crc32(raw) & 0xFFFFFFFF
+        lfh_offset = self._write_lfh(name_bytes, 0, crc, len(raw), len(raw), align)
+        self._write(raw)
+        self._records.append((name_bytes, 0, crc, len(raw), len(raw), lfh_offset))
+
     def add_stored_file(self, name: str, file_path: Path, align: int) -> None:
         crc = 0
         size = 0
@@ -536,6 +726,8 @@ def export_standalone_apk(
     app_id: str | None = None,
     template_apk: str | Path | None = None,
     show_dev_tools: bool = False,
+    icon_path: str | Path | None = None,
+    accent_color: str | None = None,
     key_path: str | Path | None = None,
     cert_path: str | Path | None = None,
     target: str | None = TARGET,
@@ -544,6 +736,12 @@ def export_standalone_apk(
     bundle = Path(bundle_path).resolve()
     if not bundle.is_file():
         raise SpecError(f"Bundle not found: {bundle}")
+
+    norm_accent = normalize_hex_color(accent_color) if accent_color is not None else None
+    icon_overrides: dict[str, bytes] = {}
+    in_app_icon_png: bytes | None = None
+    if icon_path is not None:
+        icon_overrides, in_app_icon_png = build_icon_assets(Path(icon_path), norm_accent)
 
     report = preflight(bundle, target)[1]
     if not report.get("compatible"):
@@ -566,25 +764,25 @@ def export_standalone_apk(
         out = Path(output_path).resolve()
 
     bundle_sha = hashlib.sha256(bundle.read_bytes()).hexdigest()
-    config_bytes = (
-        json.dumps(
-            {
-                "mode": "standalone",
-                "app_name": resolved_name,
-                "show_dev_tools": bool(show_dev_tools),
-                "bundle_asset": "standalone/project.aether",
-                "bundle_sha256": bundle_sha,
-            },
-            indent=2,
-        )
-        + "\n"
-    ).encode("utf-8")
+    config_payload: dict[str, object] = {
+        "mode": "standalone",
+        "app_name": resolved_name,
+        "show_dev_tools": bool(show_dev_tools),
+        "bundle_asset": "standalone/project.aether",
+        "bundle_sha256": bundle_sha,
+    }
+    if norm_accent is not None:
+        config_payload["accent_color"] = norm_accent
+    if in_app_icon_png is not None:
+        config_payload["icon_asset"] = "standalone/icon.png"
+    config_bytes = (json.dumps(config_payload, indent=2) + "\n").encode("utf-8")
 
     private_key, cert_der, spki_der = load_or_create_signing_identity(
         Path(key_path) if key_path else None,
         Path(cert_path) if cert_path else None,
     )
 
+    launcher_icons_replaced = 0
     with TemporaryDirectory() as tmp:
         unsigned_path = Path(tmp) / "unsigned.apk"
         writer = _AlignedZipWriter(unsigned_path)
@@ -595,12 +793,21 @@ def export_standalone_apk(
                 if info.filename == "AndroidManifest.xml":
                     patched = patch_axml(tpl_zip.read(info.filename), replacements)
                     writer.add_deflated_bytes("AndroidManifest.xml", patched)
+                elif info.filename in icon_overrides:
+                    replacement = icon_overrides[info.filename]
+                    launcher_icons_replaced += 1
+                    if info.compress_type == zipfile.ZIP_STORED:
+                        writer.add_stored_bytes(info.filename, replacement, ALIGN_STORED)
+                    else:
+                        writer.add_deflated_bytes(info.filename, replacement)
                 elif info.compress_type == zipfile.ZIP_STORED:
                     align = ALIGN_NATIVE_LIB if (info.filename.startswith("lib/") and info.filename.endswith(".so")) else ALIGN_STORED
                     with tpl_zip.open(info, "r") as member_fp:
                         writer.add_stored_stream(info.filename, member_fp, info.file_size, info.CRC, align)
                 else:
                     writer.add_deflated_bytes(info.filename, tpl_zip.read(info.filename))
+        if in_app_icon_png is not None:
+            writer.add_stored_bytes("assets/standalone/icon.png", in_app_icon_png, ALIGN_STORED)
         writer.add_stored_file("assets/standalone/project.aether", bundle, ALIGN_STORED)
         writer.add_deflated_bytes("assets/standalone/config.json", config_bytes)
         cd_offset, eocd_offset, total_len = writer.finish()
@@ -617,6 +824,9 @@ def export_standalone_apk(
         "project_version": proj_meta["version"],
         "runtime": keep_runtime,
         "show_dev_tools": bool(show_dev_tools),
+        "accent_color": norm_accent,
+        "custom_icon": in_app_icon_png is not None,
+        "launcher_icons_replaced": launcher_icons_replaced,
         "size_bytes": size_bytes,
         "template_bytes": template_bytes,
         "saved_bytes": template_bytes - size_bytes,

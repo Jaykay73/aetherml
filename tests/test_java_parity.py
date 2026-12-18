@@ -77,6 +77,7 @@ class JavaParityTests(unittest.TestCase):
                 android_src / "main/java/dev/aether/mobile/ProjectActivation.java",
                 android_src / "main/java/dev/aether/mobile/RunTiming.java",
                 android_src / "main/java/dev/aether/mobile/RunTimingBreakdown.java",
+                android_src / "main/java/dev/aether/mobile/StandaloneTheme.java",
                 android_src / "test/java/dev/aether/mobile/ApkExportTest.java",
                 android_src / "test/java/dev/aether/mobile/StrictJsonAndContractTest.java",
                 android_src / "test/java/dev/aether/mobile/BenchmarkStatsTest.java",

@@ -211,6 +211,16 @@ final class ApkV2Signer {
             records.add(new CentralRecord(nameBytes, 0, crc, size, size, offset, 0));
         }
 
+        void addStoredBytes(String name, byte[] data, int alignment) throws IOException {
+            CRC32 crc32 = new CRC32();
+            crc32.update(data);
+            long crc = crc32.getValue();
+            byte[] nameBytes = name.getBytes(StandardCharsets.UTF_8);
+            long offset = writeLfh(nameBytes, 0, crc, data.length, data.length, alignment);
+            out.write(data, 0, data.length);
+            records.add(new CentralRecord(nameBytes, 0, crc, data.length, data.length, offset, 0));
+        }
+
         void addDeflatedBytes(String name, byte[] data) throws IOException {
             CRC32 crc32 = new CRC32();
             crc32.update(data);

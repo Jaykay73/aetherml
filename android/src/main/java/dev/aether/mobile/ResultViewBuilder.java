@@ -18,13 +18,85 @@ final class ResultViewBuilder {
             Context context,
             LinearLayout container,
             RunStore.Record record) {
+        renderResultAndPerformance(context, container, record, false);
+    }
+
+    static void renderResultAndPerformance(
+            Context context,
+            LinearLayout container,
+            RunStore.Record record,
+            boolean consumerMode) {
         container.removeAllViews();
         if (record.json.has("evaluation")) {
             addEvaluationBoxes(context, container, record);
             return;
         }
-        addHeroBox(context, container, record);
-        addPerformanceBox(context, container, record);
+        addHeroBox(context, container, record, consumerMode);
+        if (!consumerMode) {
+            addPerformanceBox(context, container, record);
+        }
+    }
+
+    static void renderConsumerTechnicalDrawer(
+            Context context,
+            LinearLayout container,
+            RunStore.Record record) {
+        container.removeAllViews();
+        LinearLayout box = new LinearLayout(context);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(AppTheme.bordered(context, AppTheme.SURFACE, AppTheme.BORDER, 1, 14));
+        box.setPadding(AppTheme.dp(context, 14), AppTheme.dp(context, 10),
+                AppTheme.dp(context, 14), AppTheme.dp(context, 10));
+        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(-1, -2);
+        boxLp.setMargins(0, AppTheme.dp(context, 12), 0, 0);
+
+        LinearLayout header = new LinearLayout(context);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setMinimumHeight(AppTheme.dp(context, 32));
+
+        TextView title = AppTheme.text(context, "Technical details", 13, AppTheme.MUTED, true);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView chevron = AppTheme.mono(context, "\u25b8", 13, AppTheme.MUTED, true);
+        header.addView(chevron);
+        box.addView(header);
+
+        LinearLayout body = new LinearLayout(context);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setVisibility(View.GONE);
+        body.addView(AppTheme.divider(context, 6, 8));
+
+        String rt = record.runtimeLine();
+        String shortId = record.id().length() >= 8 ? record.id().substring(0, 8) : record.id();
+        String metaLine = rt;
+        if (!shortId.isEmpty()) {
+            metaLine = metaLine.isEmpty() ? ("Run " + shortId) : (metaLine + " \u00b7 Run " + shortId);
+        }
+        if (!metaLine.isEmpty()) {
+            TextView metaView = AppTheme.mono(context, metaLine, 11, AppTheme.MUTED, false);
+            metaView.setPadding(0, 0, 0, AppTheme.dp(context, 6));
+            body.addView(metaView);
+        }
+
+        addPerformanceBox(context, body, record);
+
+        RunTimingBreakdown bd = record.breakdown();
+        if (!bd.timeline.isEmpty()) {
+            TextView eventsHeader = AppTheme.mono(context,
+                    "EVENTS (" + bd.timeline.size() + ")", 11, AppTheme.MUTED, true);
+            eventsHeader.setPadding(0, AppTheme.dp(context, 10), 0, AppTheme.dp(context, 4));
+            body.addView(eventsHeader);
+            appendTimelineRows(context, body, bd);
+        }
+
+        box.addView(body);
+        header.setOnClickListener(v -> {
+            boolean open = body.getVisibility() != View.VISIBLE;
+            body.setVisibility(open ? View.VISIBLE : View.GONE);
+            chevron.setText(open ? "\u25be" : "\u25b8");
+        });
+        container.addView(box, boxLp);
     }
 
     static void renderTimelineBox(
@@ -68,7 +140,21 @@ final class ResultViewBuilder {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setVisibility(expandedByDefault ? View.VISIBLE : View.GONE);
         body.addView(AppTheme.divider(context, 8, 6));
+        appendTimelineRows(context, body, bd);
 
+        box.addView(body);
+        header.setOnClickListener(v -> {
+            boolean open = body.getVisibility() != View.VISIBLE;
+            body.setVisibility(open ? View.VISIBLE : View.GONE);
+            chevron.setText(open ? "\u25be" : "\u25b8");
+        });
+        container.addView(box, boxLp);
+    }
+
+    private static void appendTimelineRows(
+            Context context,
+            LinearLayout body,
+            RunTimingBreakdown bd) {
         for (RunTimingBreakdown.TimelineRow row : bd.timeline) {
             LinearLayout line = new LinearLayout(context);
             line.setOrientation(LinearLayout.HORIZONTAL);
@@ -90,24 +176,18 @@ final class ResultViewBuilder {
 
             body.addView(line);
         }
-
-        box.addView(body);
-        header.setOnClickListener(v -> {
-            boolean open = body.getVisibility() != View.VISIBLE;
-            body.setVisibility(open ? View.VISIBLE : View.GONE);
-            chevron.setText(open ? "\u25be" : "\u25b8");
-        });
-        container.addView(box, boxLp);
     }
 
-    private static void addHeroBox(Context context, LinearLayout container, RunStore.Record record) {
+    private static void addHeroBox(Context context, LinearLayout container, RunStore.Record record, boolean consumerMode) {
         JSONObject output = record.json.optJSONObject("outputs");
         boolean ok = output != null && "success".equals(record.json.optString("status"));
         String modelState = record.json.optString("model_state", "unknown");
 
         LinearLayout hero = new LinearLayout(context);
         hero.setOrientation(LinearLayout.VERTICAL);
-        int borderColor = !ok ? AppTheme.DANGER : ("cold".equals(modelState) ? AppTheme.NAVY : AppTheme.COBALT);
+        int borderColor = !ok
+                ? AppTheme.DANGER
+                : (consumerMode ? AppTheme.activeAccent : ("cold".equals(modelState) ? AppTheme.NAVY : AppTheme.activeAccent));
         int bgColor = ok ? AppTheme.CARD : AppTheme.DANGER_SOFT;
         hero.setBackground(AppTheme.bordered(context, bgColor, borderColor, 1, 14));
         hero.setPadding(AppTheme.dp(context, 14), AppTheme.dp(context, 14),
@@ -121,9 +201,16 @@ final class ResultViewBuilder {
         badgeRow.setGravity(Gravity.CENTER_VERTICAL);
 
         String example = record.json.optString("example_name");
-        String headerTitle = ok
-                ? (example.isEmpty() ? "PREDICTION RESULT" : ("EXAMPLE \u00b7 " + example.toUpperCase(Locale.ROOT)))
-                : "RUN STOPPED";
+        String headerTitle;
+        if (consumerMode) {
+            headerTitle = ok
+                    ? (example.isEmpty() ? "RESULT" : ("EXAMPLE \u00b7 " + example.toUpperCase(Locale.ROOT)))
+                    : "COULD NOT RUN";
+        } else {
+            headerTitle = ok
+                    ? (example.isEmpty() ? "PREDICTION RESULT" : ("EXAMPLE \u00b7 " + example.toUpperCase(Locale.ROOT)))
+                    : "RUN STOPPED";
+        }
         TextView label = AppTheme.mono(context, headerTitle, 11, AppTheme.MUTED, true);
         label.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
         label.setSingleLine(true);
@@ -132,10 +219,12 @@ final class ResultViewBuilder {
 
         if (!ok) {
             badgeRow.addView(AppTheme.pill(context, "FAILED", AppTheme.DANGER, 0xFFFFFFFF));
-        } else if ("cold".equals(modelState)) {
-            badgeRow.addView(AppTheme.pill(context, "COLD RUN", AppTheme.VERMILION_SOFT, AppTheme.VERMILION));
-        } else if ("warm".equals(modelState)) {
-            badgeRow.addView(AppTheme.pill(context, "WARM RUN", AppTheme.COBALT_SOFT, AppTheme.COBALT));
+        } else if (!consumerMode) {
+            if ("cold".equals(modelState)) {
+                badgeRow.addView(AppTheme.pill(context, "COLD RUN", AppTheme.VERMILION_SOFT, AppTheme.VERMILION));
+            } else if ("warm".equals(modelState)) {
+                badgeRow.addView(AppTheme.pill(context, "WARM RUN", AppTheme.activeAccentSoft, AppTheme.activeAccentText));
+            }
         }
         hero.addView(badgeRow);
 
@@ -149,27 +238,29 @@ final class ResultViewBuilder {
             renderStructuredOutputs(context, hero, record.json.optJSONArray("result_views"), output, record.json.optJSONObject("result_labels"));
         }
 
-        // Metadata pills at bottom of hero box
-        LinearLayout metaRow = new LinearLayout(context);
-        metaRow.setOrientation(LinearLayout.HORIZONTAL);
-        metaRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(-1, -2);
-        metaLp.setMargins(0, AppTheme.dp(context, 12), 0, 0);
+        if (!consumerMode) {
+            // Metadata pills at bottom of hero box
+            LinearLayout metaRow = new LinearLayout(context);
+            metaRow.setOrientation(LinearLayout.HORIZONTAL);
+            metaRow.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(-1, -2);
+            metaLp.setMargins(0, AppTheme.dp(context, 12), 0, 0);
 
-        String rt = record.runtimeLine();
-        if (!rt.isEmpty()) {
-            TextView rtPill = AppTheme.pill(context, rt, AppTheme.SURFACE, AppTheme.MUTED);
-            metaRow.addView(rtPill);
-        }
-        String shortId = record.id().length() >= 8 ? record.id().substring(0, 8) : record.id();
-        if (!shortId.isEmpty()) {
-            TextView idView = AppTheme.mono(context, "Run " + shortId, 11, AppTheme.MUTED, false);
-            LinearLayout.LayoutParams idLp = new LinearLayout.LayoutParams(-2, -2);
-            idLp.setMargins(rt.isEmpty() ? 0 : AppTheme.dp(context, 8), 0, 0, 0);
-            metaRow.addView(idView, idLp);
-        }
-        if (metaRow.getChildCount() > 0) {
-            hero.addView(metaRow, metaLp);
+            String rt = record.runtimeLine();
+            if (!rt.isEmpty()) {
+                TextView rtPill = AppTheme.pill(context, rt, AppTheme.SURFACE, AppTheme.MUTED);
+                metaRow.addView(rtPill);
+            }
+            String shortId = record.id().length() >= 8 ? record.id().substring(0, 8) : record.id();
+            if (!shortId.isEmpty()) {
+                TextView idView = AppTheme.mono(context, "Run " + shortId, 11, AppTheme.MUTED, false);
+                LinearLayout.LayoutParams idLp = new LinearLayout.LayoutParams(-2, -2);
+                idLp.setMargins(rt.isEmpty() ? 0 : AppTheme.dp(context, 8), 0, 0, 0);
+                metaRow.addView(idView, idLp);
+            }
+            if (metaRow.getChildCount() > 0) {
+                hero.addView(metaRow, metaLp);
+            }
         }
 
         container.addView(hero, heroLp);
@@ -283,7 +374,7 @@ final class ResultViewBuilder {
             nameView.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
             labelRow.addView(nameView);
             TextView scoreView = AppTheme.mono(context, String.format(Locale.ROOT, "%.3f", score),
-                    12, best ? AppTheme.COBALT : AppTheme.MUTED, best);
+                    12, best ? AppTheme.activeAccentText : AppTheme.MUTED, best);
             labelRow.addView(scoreView);
             row.addView(labelRow);
 
@@ -296,7 +387,7 @@ final class ResultViewBuilder {
             int pct = (int) Math.round(clamped * 100.0);
             if (pct > 0) {
                 View fill = new View(context);
-                fill.setBackground(AppTheme.rounded(context, best ? AppTheme.COBALT : 0xFF9EB0C7, 4));
+                fill.setBackground(AppTheme.rounded(context, best ? AppTheme.activeAccent : 0xFF9EB0C7, 4));
                 track.addView(fill, new LinearLayout.LayoutParams(0, -1, pct));
             }
             if (pct < 100) {
@@ -389,13 +480,13 @@ final class ResultViewBuilder {
 
             addMiniTile(context, kpiGrid, firstWarm ? "1ST RUN" : "COLD",
                     RunTimingBreakdown.formatMs(bench.optDouble("cold_ms")),
-                    firstWarm ? AppTheme.COBALT : AppTheme.VERMILION, false, true);
+                    firstWarm ? AppTheme.activeAccentText : AppTheme.VERMILION, false, true);
             addMiniTile(context, kpiGrid, "MEDIAN",
                     RunTimingBreakdown.formatMs(bench.optDouble("median_ms")), AppTheme.INK, true, true);
             addMiniTile(context, kpiGrid, "P95",
                     RunTimingBreakdown.formatMs(bench.optDouble("p95_ms")), AppTheme.INK, true, true);
             addMiniTile(context, kpiGrid, "RATE",
-                    String.format(Locale.ROOT, "%.0f/s", bench.optDouble("throughput_rps")), AppTheme.COBALT, true, true);
+                    String.format(Locale.ROOT, "%.0f/s", bench.optDouble("throughput_rps")), AppTheme.activeAccentText, true, true);
             perf.addView(kpiGrid, kpiLp);
         }
 
@@ -419,7 +510,7 @@ final class ResultViewBuilder {
                 }
                 if (inferW > 0) {
                     View v = new View(context);
-                    v.setBackgroundColor(AppTheme.COBALT);
+                    v.setBackgroundColor(AppTheme.activeAccent);
                     bar.addView(v, new LinearLayout.LayoutParams(0, -1, inferW));
                 }
                 if (overW > 0) {
@@ -440,7 +531,7 @@ final class ResultViewBuilder {
             for (RunTimingBreakdown.StepRow step : bd.steps) {
                 String lbl = step.failed ? step.label + " (failed)" : step.label;
                 addMetricRow(context, perf, lbl, RunTimingBreakdown.formatMs(step.pureMs),
-                        step.failed ? AppTheme.DANGER : AppTheme.COBALT, false);
+                        step.failed ? AppTheme.DANGER : AppTheme.activeAccentText, false);
             }
 
             if (bd.overheadMs >= 0.05) {
@@ -491,7 +582,7 @@ final class ResultViewBuilder {
 
         LinearLayout hero = new LinearLayout(context);
         hero.setOrientation(LinearLayout.VERTICAL);
-        int borderColor = !ok ? AppTheme.DANGER : (rowsFailed > 0 ? AppTheme.VERMILION : AppTheme.COBALT);
+        int borderColor = !ok ? AppTheme.DANGER : (rowsFailed > 0 ? AppTheme.VERMILION : AppTheme.activeAccent);
         int bgColor = ok ? AppTheme.CARD : AppTheme.DANGER_SOFT;
         hero.setBackground(AppTheme.bordered(context, bgColor, borderColor, 1, 14));
         hero.setPadding(AppTheme.dp(context, 14), AppTheme.dp(context, 14),
@@ -517,7 +608,7 @@ final class ResultViewBuilder {
         } else if (rowsFailed > 0) {
             badgeRow.addView(AppTheme.pill(context, rowsFailed + " ERRORS", AppTheme.VERMILION_SOFT, AppTheme.VERMILION));
         } else {
-            badgeRow.addView(AppTheme.pill(context, "PASS", AppTheme.COBALT_SOFT, AppTheme.COBALT));
+            badgeRow.addView(AppTheme.pill(context, "PASS", AppTheme.activeAccentSoft, AppTheme.activeAccentText));
         }
         hero.addView(badgeRow);
 
@@ -570,7 +661,7 @@ final class ResultViewBuilder {
                         addMiniTile(context, kpiGrid, "MAE", formatEvalCompact(metric.optDouble("mae")), AppTheme.INK, false, true);
                         addMiniTile(context, kpiGrid, "RMSE", formatEvalCompact(metric.optDouble("rmse")), AppTheme.INK, true, true);
                         String r2Str = metric.isNull("r2") ? "\u2014" : String.format(Locale.ROOT, "%.3f", metric.optDouble("r2"));
-                        addMiniTile(context, kpiGrid, "R\u00b2", r2Str, AppTheme.COBALT, true, true);
+                        addMiniTile(context, kpiGrid, "R\u00b2", r2Str, AppTheme.activeAccentText, true, true);
                         addMiniTile(context, kpiGrid, "MAX ERR", formatEvalCompact(metric.optDouble("max_error")), AppTheme.VERMILION, true, true);
                         hero.addView(kpiGrid, kpiLp);
                     } else if ("classification".equals(task)) {
@@ -578,7 +669,7 @@ final class ResultViewBuilder {
                         int correct = metric.optInt("correct");
                         addMiniTile(context, kpiGrid, "ACCURACY",
                                 String.format(Locale.ROOT, "%.1f%%", metric.optDouble("accuracy") * 100.0),
-                                AppTheme.COBALT, false, true);
+                                AppTheme.activeAccentText, false, true);
                         addMiniTile(context, kpiGrid, "MACRO F1",
                                 String.format(Locale.ROOT, "%.3f", metric.optDouble("macro_f1")),
                                 AppTheme.INK, true, true);
@@ -665,7 +756,7 @@ final class ResultViewBuilder {
                     formatCompactMs(latency.optDouble("total_ms")), AppTheme.INK, true, true);
             addMiniTile(context, latGrid, "RATE",
                     String.format(Locale.ROOT, "%.0f/s", latency.optDouble("throughput_rps")),
-                    AppTheme.COBALT, true, true);
+                    AppTheme.activeAccentText, true, true);
             perf.addView(latGrid, latLp);
         }
         addMemoryGrid(context, perf, record.json.optJSONObject("memory"));
