@@ -1392,6 +1392,25 @@ class NativeModelAndPackagingTests(unittest.TestCase):
         rendered = format_diff_report(compare_reports(base_bench, cand_bench))
         self.assertIn("(median 2.00x speedup)", rendered)
 
+    def test_bundled_house_price_example_checks_and_evaluates(self):
+        from aether.cli import _load_spec
+        from aether.targets import check_spec
+
+        root = Path(__file__).resolve().parents[1]
+        app_spec = _load_spec(root / "examples/house_price/app.py")
+        report = check_spec(app_spec)
+        self.assertTrue(report["compatible"])
+        self.assertEqual(report["runtime"]["id"], "onnx")
+
+        checks = app_spec.check()
+        self.assertEqual(len(checks), 3)
+        self.assertTrue(all(item["passed"] for item in checks))
+
+        eval_report = app_spec.evaluate()
+        self.assertEqual(eval_report["rows_evaluated"], 908)
+        self.assertEqual(eval_report["rows_failed"], 0)
+        self.assertGreater(eval_report["metrics"]["price"]["r2"], 0.80)
+
     def test_check_reports_distinct_error_details_for_missing_syntax_and_missing_app(self):
         from contextlib import redirect_stdout
         import io

@@ -54,6 +54,7 @@ In **AetherML** on Android, scan the Camera2 QR scanner (or open a saved `projec
 ## Examples
 
 - [examples/delivery_time.py](https://github.com/Jaykay73/aetherml/blob/main/examples/delivery_time.py) — scikit-learn `DecisionTreeRegressor` exported to `.onnx` with `AffineValues`, `TabularFeatures`, and `ExtractScalar`.
+- [examples/house_price/app.py](https://github.com/Jaykay73/aetherml/blob/main/examples/house_price/app.py) — Washington State house price stacking regressor exported to `.onnx` (~287.5 KB, 14 mixed categorical/numeric inputs) with a bundled 908-row `eval_set="test.csv"`.
 - [examples/customer_tier_onnx.py](https://github.com/Jaykay73/aetherml/blob/main/examples/customer_tier_onnx.py) — scikit-learn `ColumnTransformer` + `RandomForestClassifier` baked into one `.onnx` file (`choice`, `int`, `float` inputs).
 - [examples/shapes_onnx.py](https://github.com/Jaykay73/aetherml/blob/main/examples/shapes_onnx.py) — PyTorch CNN exported to `.onnx` with `ImagePreprocess` (`NCHW` + ImageNet normalization) and `Classify` (softmax + scores).
 - [examples/shapes_litert.py](https://github.com/Jaykay73/aetherml/blob/main/examples/shapes_litert.py) — Keras CNN exported to `.tflite` with `ImagePreprocess` (`NHWC` + scaling) and `Classify`.

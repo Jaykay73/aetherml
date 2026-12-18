@@ -13,4 +13,5 @@ install-qr.png
 *.keystore
 *.aether
 *.onnx
+!examples/house_price/*.onnx
 *.tflite
