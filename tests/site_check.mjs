@@ -132,19 +132,38 @@ async function run() {
       }
     }
 
-    // 2. Mobile viewport checks (390x844)
-    for (const pagePath of ["index.html", "docs.html", "open.html", "404.html"]) {
-      const { context, page } = await inspectPage(browser, baseUrl, pagePath, { width: 390, height: 844 });
-      try {
-        const overflow = await page.evaluate(() => ({
-          docScroll: document.documentElement.scrollWidth,
-          docClient: document.documentElement.clientWidth,
-        }));
-        if (overflow.docScroll > overflow.docClient + 1) {
-          warnOrFail(`${pagePath} overflows horizontally on 390px viewport (${overflow.docScroll} > ${overflow.docClient})`);
+    // 2. Mobile viewport checks (390x844 and 360x800 + mobile menu toggle)
+    for (const vp of [
+      { width: 390, height: 844 },
+      { width: 360, height: 800 },
+    ]) {
+      for (const pagePath of ["index.html", "docs.html", "open.html", "404.html"]) {
+        const { context, page } = await inspectPage(browser, baseUrl, pagePath, vp);
+        try {
+          const checkOverflow = async (phase) => {
+            const overflow = await page.evaluate(() => ({
+              docScroll: document.documentElement.scrollWidth,
+              docClient: document.documentElement.clientWidth,
+            }));
+            if (overflow.docScroll > overflow.docClient + 1) {
+              warnOrFail(
+                `${pagePath} (${phase}) overflows horizontally on ${vp.width}px viewport (${overflow.docScroll} > ${overflow.docClient})`
+              );
+            }
+          };
+          await checkOverflow("closed");
+          if (pagePath === "index.html" || pagePath === "docs.html") {
+            const toggle = page.locator(".nav-toggle");
+            if (await toggle.isVisible()) {
+              await toggle.click();
+              await page.waitForTimeout(100);
+              assert.equal(await toggle.getAttribute("aria-expanded"), "true", `Menu toggle did not expand on ${pagePath}`);
+              await checkOverflow("menu-open");
+            }
+          }
+        } finally {
+          await context.close();
         }
-      } finally {
-        await context.close();
       }
     }
 
