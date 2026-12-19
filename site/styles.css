@@ -1048,20 +1048,18 @@ body.handoff-page {
   .telemetry-cell:last-child {
     border-bottom: none;
   }
-  .nav-links {
+  .site-nav-inner {
     gap: 12px;
   }
-  .nav-cta {
-    padding: 7px 11px;
-    font-size: 12.5px;
-  }
-  .nav-links a:not(.nav-cta):not(.nav-keep) {
+  .nav-links {
     display: none;
   }
   .nav-toggle {
     display: inline-flex;
+    flex-shrink: 0;
   }
   .nav-links.is-open {
+    display: flex;
     position: absolute;
     top: 100%;
     left: 0;
@@ -1076,7 +1074,6 @@ body.handoff-page {
     backdrop-filter: blur(10px);
     z-index: 10;
   }
-  .nav-links.is-open a:not(.nav-cta):not(.nav-keep),
   .nav-links.is-open a {
     display: block;
     padding: 11px 0;
@@ -1085,6 +1082,7 @@ body.handoff-page {
   .nav-links.is-open a:last-child {
     border-bottom: none;
     margin-top: 10px;
+    padding: 10px 14px;
     text-align: center;
   }
   .section-head {
@@ -1109,6 +1107,9 @@ body.handoff-page {
 }
 
 @media (max-width: 480px) {
+  .brand-tag {
+    display: none;
+  }
   .cmd-bar {
     width: 100%;
     justify-content: space-between;
