@@ -1442,6 +1442,21 @@ class NativeModelAndPackagingTests(unittest.TestCase):
         self.assertEqual(eval_report["rows_failed"], 0)
         self.assertGreater(eval_report["metrics"]["price"]["r2"], 0.80)
 
+    def test_example_tolerance_separates_abs_and_rel(self):
+        from aether import Example
+        from aether.pipeline import _match
+
+        with self.assertRaises(SpecError):
+            Example("too-loose", {"x": 1.0}, {"y": 500000.0}, tolerance=5.0)
+
+        ex_abs = Example("abs-only", {"x": 1.0}, {"y": 500000.0}, abs_tol=5.0)
+        rel_tol, abs_tol = ex_abs.resolved_tolerances()
+        self.assertEqual(rel_tol, 0.0)
+        self.assertEqual(abs_tol, 5.0)
+        self.assertTrue(_match({"y": 500004.5}, {"y": 500000.0}, ex_abs.tolerance, rel_tol=rel_tol, abs_tol=abs_tol))
+        self.assertFalse(_match({"y": 0.0}, {"y": 500000.0}, ex_abs.tolerance, rel_tol=rel_tol, abs_tol=abs_tol))
+        self.assertFalse(_match({"y": 500010.0}, {"y": 500000.0}, ex_abs.tolerance, rel_tol=rel_tol, abs_tol=abs_tol))
+
     def test_check_reports_distinct_error_details_for_missing_syntax_and_missing_app(self):
         from contextlib import redirect_stdout
         import io

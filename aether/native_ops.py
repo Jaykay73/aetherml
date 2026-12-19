@@ -1336,6 +1336,10 @@ def validate_native_manifest(manifest, *, inventory=None):
         if (not _text(ename) or ename in seen_names or not isinstance(einputs, dict)
                 or einputs.keys() != inputs.keys() or not _number(tolerance) or tolerance < 0):
             raise ValueError("Each reference example needs a unique name, all inputs, and a finite nonnegative tolerance.")
+        for tol_key in ("abs_tol", "rel_tol"):
+            if tol_key in example and example[tol_key] is not None:
+                if not _number(example[tol_key]) or example[tol_key] < 0:
+                    raise ValueError(f"Example '{ename}' {tol_key} must be a finite nonnegative number.")
         seen_names.add(ename)
         for fname, fkind in inputs.items():
             val = einputs[fname]

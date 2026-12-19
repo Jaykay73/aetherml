@@ -172,6 +172,17 @@ abstract class PipelineRunner implements AutoCloseable {
             if (!Double.isFinite(tolerance) || tolerance < 0) {
                 throw failedReference();
             }
+            boolean hasExplicitTol = (example.has("abs_tol") && !example.isNull("abs_tol"))
+                    || (example.has("rel_tol") && !example.isNull("rel_tol"));
+            double relTol = hasExplicitTol
+                    ? (example.has("rel_tol") && !example.isNull("rel_tol") ? example.getDouble("rel_tol") : 0.0)
+                    : tolerance;
+            double absTol = hasExplicitTol
+                    ? (example.has("abs_tol") && !example.isNull("abs_tol") ? example.getDouble("abs_tol") : 0.0)
+                    : tolerance;
+            if (!Double.isFinite(relTol) || relTol < 0 || !Double.isFinite(absTol) || absTol < 0) {
+                throw failedReference();
+            }
             for (int i = 0; i < project.outputs.length(); i++) {
                 JSONObject outSpec = project.outputs.getJSONObject(i);
                 String name = outSpec.getString("name");
@@ -181,7 +192,7 @@ abstract class PipelineRunner implements AutoCloseable {
                         throw failedReference();
                     }
                 } else if ("score".equals(view)) {
-                    if (!close(actual.getDouble(name), expected.getDouble(name), tolerance)) {
+                    if (!close(actual.getDouble(name), expected.getDouble(name), relTol, absTol)) {
                         throw failedReference();
                     }
                 } else if ("scores".equals(view)) {
@@ -191,7 +202,7 @@ abstract class PipelineRunner implements AutoCloseable {
                         throw failedReference();
                     }
                     for (int j = 0; j < expArr.length(); j++) {
-                        if (!close(actArr.getDouble(j), expArr.getDouble(j), tolerance)) {
+                        if (!close(actArr.getDouble(j), expArr.getDouble(j), relTol, absTol)) {
                             throw failedReference();
                         }
                     }
@@ -205,7 +216,7 @@ abstract class PipelineRunner implements AutoCloseable {
                         JSONObject actBox = actArr.getJSONObject(j);
                         JSONObject expBox = expArr.getJSONObject(j);
                         if (!expBox.getString("label").equals(actBox.getString("label"))
-                                || !close(actBox.getDouble("score"), expBox.getDouble("score"), tolerance)) {
+                                || !close(actBox.getDouble("score"), expBox.getDouble("score"), relTol, absTol)) {
                             throw failedReference();
                         }
                         JSONArray actCoords = actBox.getJSONArray("box");
@@ -214,7 +225,7 @@ abstract class PipelineRunner implements AutoCloseable {
                             throw failedReference();
                         }
                         for (int c = 0; c < 4; c++) {
-                            if (!close(actCoords.getDouble(c), expCoords.getDouble(c), tolerance)) {
+                            if (!close(actCoords.getDouble(c), expCoords.getDouble(c), relTol, absTol)) {
                                 throw failedReference();
                             }
                         }
@@ -236,9 +247,9 @@ abstract class PipelineRunner implements AutoCloseable {
         return acceleratorRequested();
     }
 
-    private static boolean close(double actual, double expected, double tolerance) {
+    private static boolean close(double actual, double expected, double relTol, double absTol) {
         return Double.isFinite(actual) && Double.isFinite(expected)
-                && Math.abs(actual - expected) <= Math.max(tolerance, tolerance * Math.max(Math.abs(actual), Math.abs(expected)));
+                && Math.abs(actual - expected) <= Math.max(absTol, relTol * Math.max(Math.abs(actual), Math.abs(expected)));
     }
 
     abstract void ensureLoaded() throws Exception;

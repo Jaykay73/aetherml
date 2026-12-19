@@ -167,7 +167,7 @@ examples = [
             "waterfront": bool(ex["inputs"]["waterfront"]),
         },
         expected={"price": float(ex["expected_price_usd"])},
-        tolerance=5.0,
+        abs_tol=5.0,
     )
     for ex in _onnx_meta["reference_examples"]
 ]

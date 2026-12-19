@@ -44,16 +44,36 @@ class Example:
     inputs: Mapping
     expected: Mapping | None = None
     tolerance: float = 1e-4
+    abs_tol: float | None = None
+    rel_tol: float | None = None
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not self.name.strip():
             raise PipelineError("Give each example a name.")
         if type(self.tolerance) not in (float, int) or not 0 <= self.tolerance < math.inf:
             raise PipelineError("Example tolerance must be finite and nonnegative.")
+        if self.abs_tol is not None and (type(self.abs_tol) not in (float, int) or not 0 <= self.abs_tol < math.inf):
+            raise PipelineError("Example abs_tol must be finite and nonnegative.")
+        if self.rel_tol is not None and (type(self.rel_tol) not in (float, int) or not 0 <= self.rel_tol < math.inf):
+            raise PipelineError("Example rel_tol must be finite and nonnegative.")
+        if self.abs_tol is None and self.rel_tol is None and self.tolerance >= 1.0:
+            raise PipelineError(
+                "Example tolerance >= 1.0 sets a >= 100% relative tolerance; "
+                "pass abs_tol=... (and optional rel_tol=...) instead."
+            )
         if not isinstance(self.inputs, Mapping) or (
             self.expected is not None and not isinstance(self.expected, Mapping)
         ):
             raise PipelineError("Example inputs and expected outputs must be mappings.")
+
+    def resolved_tolerances(self) -> tuple[float, float]:
+        """Return (rel_tol, abs_tol) for numeric reference output matching."""
+        if self.abs_tol is None and self.rel_tol is None:
+            tol = float(self.tolerance)
+            return tol, tol
+        rel = 0.0 if self.rel_tol is None else float(self.rel_tol)
+        abs_ = 0.0 if self.abs_tol is None else float(self.abs_tol)
+        return rel, abs_
 
 
 @dataclass(frozen=True)
@@ -72,19 +92,21 @@ class _BoundStep:
     outputs: tuple
 
 
-def _match(actual, expected, tolerance):
+def _match(actual, expected, tolerance, *, rel_tol=None, abs_tol=None):
+    rel = tolerance if rel_tol is None else rel_tol
+    abs_ = tolerance if abs_tol is None else abs_tol
     if isinstance(expected, Mapping):
         return isinstance(actual, Mapping) and actual.keys() == expected.keys() and all(
-            _match(actual[key], value, tolerance) for key, value in expected.items()
+            _match(actual[key], value, tolerance, rel_tol=rel, abs_tol=abs_) for key, value in expected.items()
         )
     if isinstance(expected, (list, tuple)):
         return isinstance(actual, (list, tuple)) and len(actual) == len(expected) and all(
-            _match(left, right, tolerance) for left, right in zip(actual, expected)
+            _match(left, right, tolerance, rel_tol=rel, abs_tol=abs_) for left, right in zip(actual, expected)
         )
     if type(expected) is bool:
         return type(actual) is bool and actual == expected
     if type(expected) in (float, int) and type(actual) in (float, int):
-        return math.isclose(actual, expected, rel_tol=tolerance, abs_tol=tolerance)
+        return math.isclose(actual, expected, rel_tol=rel, abs_tol=abs_)
     return type(actual) is type(expected) and actual == expected
 
 
@@ -356,9 +378,10 @@ class AppSpec:
                 continue
             self._validate_expected(example)
             result = self.run(self._example_inputs(example))
+            rel_tol, abs_tol = example.resolved_tolerances()
             results.append({
                 "name": example.name,
-                "passed": _match(result["outputs"], example.expected, example.tolerance),
+                "passed": _match(result["outputs"], example.expected, example.tolerance, rel_tol=rel_tol, abs_tol=abs_tol),
                 "elapsed_ms": result["elapsed_ms"],
             })
         if not results:
@@ -435,11 +458,16 @@ class AppSpec:
         for example in self.examples:
             self._validate_expected(example)
             values = self._example_inputs(example, assets)
-            examples.append({
+            entry = {
                 "name": example.name, "inputs": values,
                 "expected": dict(example.expected) if example.expected is not None else None,
                 "tolerance": example.tolerance,
-            })
+            }
+            if example.abs_tol is not None:
+                entry["abs_tol"] = example.abs_tol
+            if example.rel_tol is not None:
+                entry["rel_tol"] = example.rel_tol
+            examples.append(entry)
         manifest = {
             "schema_version": 2 if self.execution == NATIVE_EXECUTION else 1,
             "project": {"id": self.project_id, "name": self.name, "version": self.version},
