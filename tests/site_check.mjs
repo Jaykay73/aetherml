@@ -13,7 +13,7 @@ const AxeBuilder = require("@axe-core/playwright").default;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SITE_DIR = path.resolve(__dirname, "..", "site");
-const STRICT = process.env.STRICT_SITE_AUDIT === "1";
+const STRICT = process.env.STRICT_SITE_AUDIT !== "0";
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
