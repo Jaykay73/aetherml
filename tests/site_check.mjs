@@ -36,7 +36,8 @@ function warnOrFail(message) {
 function startStaticServer() {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
-      const urlPath = (req.url || "/").split("?")[0];
+      const rawPath = (req.url || "/").split("?")[0];
+      const urlPath = rawPath.replace(/^\/aetherml(?=\/|$)/, "") || "/";
       const rel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
       const filePath = path.resolve(SITE_DIR, rel);
       if (!filePath.startsWith(SITE_DIR) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
@@ -99,7 +100,7 @@ async function run() {
 
   try {
     // 1. Desktop checks + axe-core WCAG 2A/2AA audit
-    for (const pagePath of ["index.html", "docs.html", "open.html"]) {
+    for (const pagePath of ["index.html", "docs.html", "open.html", "404.html"]) {
       const { context, page } = await inspectPage(browser, baseUrl, pagePath, { width: 1280, height: 900 });
       try {
         const axe = await new AxeBuilder({ page })
@@ -132,7 +133,7 @@ async function run() {
     }
 
     // 2. Mobile viewport checks (390x844)
-    for (const pagePath of ["index.html", "docs.html", "open.html"]) {
+    for (const pagePath of ["index.html", "docs.html", "open.html", "404.html"]) {
       const { context, page } = await inspectPage(browser, baseUrl, pagePath, { width: 390, height: 844 });
       try {
         const overflow = await page.evaluate(() => ({
