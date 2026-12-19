@@ -3,6 +3,7 @@
 import argparse
 from contextlib import contextmanager, redirect_stdout
 import importlib.util
+from itertools import count
 import json
 import os
 from pathlib import Path
@@ -16,35 +17,44 @@ from .compatibility import TARGET, finding, load_contract
 from .diff import compare_reports, format_diff_report, load_report_json
 from .eval import format_eval_report, load_bundle_spec
 from .pipeline import AppSpec
-from .schema import SpecError, check_key
+from .schema import SpecError
 from .targets import check_bundle, check_spec, definition_error, failure_report, preflight
+
+_SPEC_COUNTER = count(1)
+_LOADED_SPEC_MODULES: dict[Path, str] = {}
 
 
 def _load_spec(definition):
     path = Path(definition).resolve()
-    if path.suffix != ".py" or not path.is_file():
+    if path.suffix.lower() != ".py" or not path.is_file():
         raise SpecError("Supply a Python file that defines an AppSpec named app (or spec / pipeline).")
-    check_key(path.stem)
-    if path.stem in sys.modules:
-        raise SpecError("Choose a definition filename that does not shadow an imported module.")
     cwd = str(Path.cwd())
     if cwd not in sys.path:
         sys.path.insert(0, cwd)
     parent = str(path.parent)
     if parent not in sys.path:
         sys.path.insert(0, parent)
-    spec = importlib.util.spec_from_file_location(path.stem, path)
+    previous = _LOADED_SPEC_MODULES.pop(path, None)
+    if previous is not None:
+        sys.modules.pop(previous, None)
+    module_name = f"_aether_spec_{next(_SPEC_COUNTER)}"
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise SpecError("Supply a Python file that defines an AppSpec named app (or spec / pipeline).")
     module = importlib.util.module_from_spec(spec)
-    sys.modules[path.stem] = module
+    sys.modules[module_name] = module
     try:
-        spec.loader.exec_module(module)
+        code = compile(path.read_bytes(), str(path), "exec")
+        exec(code, module.__dict__)
     except BaseException:
-        sys.modules.pop(path.stem, None)
+        sys.modules.pop(module_name, None)
         raise
     for attr in ("app", "spec", "pipeline"):
         candidate = getattr(module, attr, None)
         if isinstance(candidate, AppSpec):
+            _LOADED_SPEC_MODULES[path] = module_name
             return candidate
+    sys.modules.pop(module_name, None)
     raise SpecError("Define an AppSpec instance named app (or spec / pipeline).")
 
 
