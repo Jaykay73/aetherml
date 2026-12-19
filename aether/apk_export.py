@@ -7,17 +7,18 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
+import secrets
 import struct
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 import urllib.error
 import urllib.request
 import zipfile
 import zlib
 
 from cryptography import x509
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from cryptography.x509.oid import NameOID
 from PIL import Image, ImageDraw, UnidentifiedImageError
 
@@ -26,10 +27,10 @@ from .compatibility import TARGET
 from .schema import SpecError
 from .targets import preflight
 
-TEMPLATE_RELEASE_URLS = (
-    f"https://github.com/Jaykay73/aetherml/releases/download/v{__version__}/AetherML.apk",
-    "https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk",
-)
+PUBLISHER_CERT_SHA256 = "d54184e2846d552140d9ad1c678f626f853b5c56ba6cdce368051e741d628339"
+TEMPLATE_MAX_BYTES = 128 * 1024 * 1024
+TEMPLATE_RELEASE_URL = f"https://github.com/Jaykay73/aetherml/releases/download/v{__version__}/AetherML.apk"
+TEMPLATE_RELEASE_URLS = (TEMPLATE_RELEASE_URL,)
 ALIGN_NATIVE_LIB = 16384
 ALIGN_STORED = 4
 _CHUNK_SIZE = 1024 * 1024
@@ -674,6 +675,247 @@ def sign_apk_v2(
         dst.write(eocd)
 
 
+def _read_lp32(buf: bytes, pos: int) -> tuple[bytes, int]:
+    if pos + 4 > len(buf):
+        raise SpecError("Truncated length-prefixed field in APK Signature Scheme v2 block.")
+    length = struct.unpack_from("<I", buf, pos)[0]
+    end = pos + 4 + length
+    if end > len(buf):
+        raise SpecError("Invalid length-prefixed field in APK Signature Scheme v2 block.")
+    return buf[pos + 4:end], end
+
+
+def _compute_signed_v2_digest(
+    apk_path: Path,
+    block_start: int,
+    cd_offset: int,
+    eocd_offset: int,
+    total_len: int,
+    hash_alg: str,
+) -> bytes:
+    """Compute APK Signature Scheme v2 content digest over Sections 1, 3, and patched EOCD (Section 4)."""
+    hash_fn = hashlib.sha256 if hash_alg == "sha256" else hashlib.sha512
+    sec1_len = block_start
+    sec3_len = eocd_offset - cd_offset
+    sec4_len = total_len - eocd_offset
+    total_chunks = sum((s + _CHUNK_SIZE - 1) // _CHUNK_SIZE for s in (sec1_len, sec3_len, sec4_len))
+    top_parts = [b"\x5a" + struct.pack("<I", total_chunks)]
+
+    with open(apk_path, "rb") as fp:
+        # Section 1: [0, block_start)
+        rem = sec1_len
+        while rem > 0:
+            want = min(_CHUNK_SIZE, rem)
+            chunk = fp.read(want)
+            if len(chunk) != want:
+                raise SpecError("Unexpected EOF hashing APK Section 1.")
+            h = hash_fn()
+            h.update(b"\xa5" + struct.pack("<I", want))
+            h.update(chunk)
+            top_parts.append(h.digest())
+            rem -= want
+
+        # Section 3: Central Directory [cd_offset, eocd_offset)
+        fp.seek(cd_offset)
+        rem = sec3_len
+        while rem > 0:
+            want = min(_CHUNK_SIZE, rem)
+            chunk = fp.read(want)
+            if len(chunk) != want:
+                raise SpecError("Unexpected EOF hashing APK Central Directory.")
+            h = hash_fn()
+            h.update(b"\xa5" + struct.pack("<I", want))
+            h.update(chunk)
+            top_parts.append(h.digest())
+            rem -= want
+
+        # Section 4: EOCD with cd_offset patched back to pre-signing block_start
+        fp.seek(eocd_offset)
+        eocd = bytearray(fp.read(sec4_len))
+        if len(eocd) != sec4_len or len(eocd) < 22:
+            raise SpecError("Unexpected EOF reading APK EOCD.")
+        struct.pack_into("<I", eocd, 16, block_start)
+        pos = 0
+        while pos < len(eocd):
+            chunk = bytes(eocd[pos:pos + _CHUNK_SIZE])
+            h = hash_fn()
+            h.update(b"\xa5" + struct.pack("<I", len(chunk)))
+            h.update(chunk)
+            top_parts.append(h.digest())
+            pos += len(chunk)
+
+    return hash_fn(b"".join(top_parts)).digest()
+
+
+def _verify_v2_sig_bytes(public_key, alg_id: int, signature: bytes, signed_data: bytes) -> str | None:
+    """Verify a single APK v2 signature entry; return digest hash name ('sha256'/'sha512') or None if unsupported."""
+    try:
+        if alg_id == 0x0101 and isinstance(public_key, rsa.RSAPublicKey):
+            public_key.verify(
+                signature, signed_data,
+                padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32),
+                hashes.SHA256(),
+            )
+            return "sha256"
+        if alg_id == 0x0102 and isinstance(public_key, rsa.RSAPublicKey):
+            public_key.verify(
+                signature, signed_data,
+                padding.PSS(mgf=padding.MGF1(hashes.SHA512()), salt_length=64),
+                hashes.SHA512(),
+            )
+            return "sha512"
+        if alg_id == 0x0103 and isinstance(public_key, rsa.RSAPublicKey):
+            public_key.verify(signature, signed_data, padding.PKCS1v15(), hashes.SHA256())
+            return "sha256"
+        if alg_id == 0x0104 and isinstance(public_key, rsa.RSAPublicKey):
+            public_key.verify(signature, signed_data, padding.PKCS1v15(), hashes.SHA512())
+            return "sha512"
+        if alg_id == 0x0201 and isinstance(public_key, ec.EllipticCurvePublicKey):
+            public_key.verify(signature, signed_data, ec.ECDSA(hashes.SHA256()))
+            return "sha256"
+        if alg_id == 0x0202 and isinstance(public_key, ec.EllipticCurvePublicKey):
+            public_key.verify(signature, signed_data, ec.ECDSA(hashes.SHA512()))
+            return "sha512"
+    except InvalidSignature as err:
+        raise SpecError("Template APK v2 cryptographic signature verification failed.") from err
+    return None
+
+
+def verify_apk_v2_signature(apk_path: Path, expected_cert_sha256: str | None = PUBLISHER_CERT_SHA256) -> str:
+    """Verify APK Signature Scheme v2 signature, content digest, and optional certificate SHA-256 pin."""
+    path = Path(apk_path)
+    if not path.is_file():
+        raise SpecError(f"APK not found for signature verification: {path}")
+    total_len = path.stat().st_size
+    if total_len < 64:
+        raise SpecError("Template APK is too small to contain an APK Signature Scheme v2 block.")
+
+    tail_len = min(total_len, 65557)
+    with open(path, "rb") as fp:
+        fp.seek(total_len - tail_len)
+        tail = fp.read(tail_len)
+        eocd_rel = -1
+        for pos in range(len(tail) - 22, -1, -1):
+            if tail[pos:pos + 4] == b"PK\x05\x06":
+                comment_len = struct.unpack_from("<H", tail, pos + 20)[0]
+                if pos + 22 + comment_len == len(tail):
+                    eocd_rel = pos
+                    break
+        if eocd_rel < 0:
+            raise SpecError("Template APK is missing a valid ZIP End of Central Directory.")
+        eocd_offset = total_len - tail_len + eocd_rel
+        cd_size, cd_offset = struct.unpack_from("<II", tail, eocd_rel + 12)
+        if cd_offset + cd_size != eocd_offset or cd_offset < 32:
+            raise SpecError("Template APK Central Directory offset is inconsistent.")
+
+        fp.seek(cd_offset - 24)
+        footer = fp.read(24)
+        footer_size = struct.unpack_from("<Q", footer, 0)[0]
+        if footer[8:24] != _APK_SIG_BLOCK_MAGIC:
+            raise SpecError("Template APK is missing an APK Signature Scheme v2 signing block.")
+        block_start = cd_offset - (footer_size + 8)
+        if block_start < 0 or footer_size < 24 or footer_size > 16 * 1024 * 1024:
+            raise SpecError("Template APK signing block size is invalid.")
+        fp.seek(block_start)
+        header_size = struct.unpack("<Q", fp.read(8))[0]
+        if header_size != footer_size:
+            raise SpecError("Template APK signing block header/footer size mismatch.")
+        pairs_bytes = fp.read(footer_size - 24)
+
+    v2_block = None
+    pos = 0
+    while pos < len(pairs_bytes):
+        if pos + 12 > len(pairs_bytes):
+            raise SpecError("Corrupt APK Signing Block pair header.")
+        pair_len = struct.unpack_from("<Q", pairs_bytes, pos)[0]
+        pos += 8
+        if pair_len < 4 or pos + pair_len > len(pairs_bytes):
+            raise SpecError("Corrupt APK Signing Block pair length.")
+        pair_id = struct.unpack_from("<I", pairs_bytes, pos)[0]
+        pair_val = pairs_bytes[pos + 4:pos + pair_len]
+        pos += pair_len
+        if pair_id == _APK_V2_BLOCK_ID:
+            v2_block = pair_val
+    if v2_block is None:
+        raise SpecError("Template APK does not contain an APK Signature Scheme v2 entry.")
+
+    signers_blob, _ = _read_lp32(v2_block, 0)
+    if not signers_blob:
+        raise SpecError("Template APK v2 block contains no signers.")
+
+    s_pos = 0
+    digest_cache: dict[str, bytes] = {}
+    verified_certs: list[str] = []
+    while s_pos < len(signers_blob):
+        signer_blob, s_pos = _read_lp32(signers_blob, s_pos)
+        signed_data, off = _read_lp32(signer_blob, 0)
+        signatures_blob, off = _read_lp32(signer_blob, off)
+        spki_der, _ = _read_lp32(signer_blob, off)
+
+        digests_blob, sd_off = _read_lp32(signed_data, 0)
+        certs_blob, _ = _read_lp32(signed_data, sd_off)
+        if not certs_blob:
+            raise SpecError("Template APK v2 signer contains no certificate.")
+        cert_der, _ = _read_lp32(certs_blob, 0)
+        cert_sha256 = hashlib.sha256(cert_der).hexdigest()
+        try:
+            cert = x509.load_der_x509_certificate(cert_der)
+        except ValueError as err:
+            raise SpecError("Template APK v2 certificate could not be parsed.") from err
+        cert_spki = cert.public_key().public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+        if cert_spki != spki_der:
+            raise SpecError("Template APK v2 certificate public key does not match signer public key.")
+
+        digests_by_alg: dict[int, bytes] = {}
+        d_pos = 0
+        while d_pos < len(digests_blob):
+            item, d_pos = _read_lp32(digests_blob, d_pos)
+            if len(item) < 8:
+                raise SpecError("Malformed digest entry in APK v2 block.")
+            alg_id = struct.unpack_from("<I", item, 0)[0]
+            dig_val, _ = _read_lp32(item, 4)
+            digests_by_alg[alg_id] = dig_val
+
+        verified_any = False
+        sig_pos = 0
+        while sig_pos < len(signatures_blob):
+            item, sig_pos = _read_lp32(signatures_blob, sig_pos)
+            if len(item) < 8:
+                raise SpecError("Malformed signature entry in APK v2 block.")
+            alg_id = struct.unpack_from("<I", item, 0)[0]
+            sig_bytes, _ = _read_lp32(item, 4)
+            hash_alg = _verify_v2_sig_bytes(cert.public_key(), alg_id, sig_bytes, signed_data)
+            if hash_alg is None:
+                continue
+            expected_dig = digests_by_alg.get(alg_id)
+            if expected_dig is None:
+                raise SpecError("Template APK v2 signature algorithm missing matching content digest.")
+            actual_dig = digest_cache.get(hash_alg)
+            if actual_dig is None:
+                actual_dig = _compute_signed_v2_digest(
+                    path, block_start, cd_offset, eocd_offset, total_len, hash_alg
+                )
+                digest_cache[hash_alg] = actual_dig
+            if not secrets.compare_digest(actual_dig, expected_dig):
+                raise SpecError("Template APK v2 content digest mismatch (file may be corrupted or tampered).")
+            verified_any = True
+
+        if not verified_any:
+            raise SpecError("Template APK v2 signer uses no supported signature algorithm.")
+        verified_certs.append(cert_sha256)
+
+    if expected_cert_sha256 is not None:
+        pin = expected_cert_sha256.strip().lower()
+        if not any(secrets.compare_digest(c, pin) for c in verified_certs):
+            raise SpecError(
+                f"Template APK signing certificate fingerprint mismatch "
+                f"(expected {pin}, got {', '.join(verified_certs)})."
+            )
+    return verified_certs[0]
+
+
 def resolve_template_apk(template_apk: Path | None = None) -> Path:
     """Locate or download the signed base AetherML APK used as the standalone template."""
     if template_apk is not None:
@@ -695,24 +937,42 @@ def resolve_template_apk(template_apk: Path | None = None) -> Path:
     cache_dir = Path.home() / ".aetherml" / "templates"
     cached = cache_dir / f"AetherML-v{__version__}.apk"
     if cached.is_file():
-        return cached
+        try:
+            verify_apk_v2_signature(cached, PUBLISHER_CERT_SHA256)
+            return cached
+        except SpecError:
+            cached.unlink(missing_ok=True)
 
     cache_dir.mkdir(parents=True, exist_ok=True)
-    tmp_path = cached.with_suffix(".apk.part")
-    last_error = None
+    tmp_path: Path | None = None
+    last_error: Exception | None = None
     for url in TEMPLATE_RELEASE_URLS:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": f"aether-mobile/{__version__}"})
-            with urllib.request.urlopen(req, timeout=60) as resp, open(tmp_path, "wb") as dst:
-                shutil.copyfileobj(resp, dst, length=65536)
+            with NamedTemporaryFile(
+                dir=cache_dir, prefix=f"AetherML-v{__version__}-", suffix=".apk.part", delete=False
+            ) as tmp_fp:
+                tmp_path = Path(tmp_fp.name)
+                downloaded = 0
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    while chunk := resp.read(65536):
+                        downloaded += len(chunk)
+                        if downloaded > TEMPLATE_MAX_BYTES:
+                            raise SpecError(
+                                f"Downloaded template APK exceeded maximum allowed size ({TEMPLATE_MAX_BYTES} bytes)."
+                            )
+                        tmp_fp.write(chunk)
+            verify_apk_v2_signature(tmp_path, PUBLISHER_CERT_SHA256)
             os.replace(tmp_path, cached)
+            tmp_path = None
             return cached
-        except (urllib.error.URLError, OSError) as err:
+        except (urllib.error.URLError, OSError, SpecError) as err:
             last_error = err
-            if tmp_path.exists():
+            if tmp_path is not None and tmp_path.exists():
                 tmp_path.unlink(missing_ok=True)
+            tmp_path = None
     raise SpecError(
-        "Could not locate or download the AetherML.apk template. "
+        "Could not locate or verify the AetherML.apk template. "
         "Pass --template path/to/AetherML.apk for offline APK export."
         + (f" ({last_error})" if last_error else "")
     )
