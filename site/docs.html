@@ -396,7 +396,7 @@ OnnxModel.from_sklearn(estimator, path, initial_types, *, root=None, target_opse
               <table class="param-table">
                 <thead><tr><th>Parameter</th><th>Allowed / Type</th><th>Default</th><th>Details</th></tr></thead>
                 <tbody>
-                  <tr><td><code>size</code></td><td><code>(width, height)</code> ints &gt; 0</td><td>required</td><td>Target resize dimensions. Uses deterministic half-pixel center <code>float32</code> bilinear or nearest resampling matching exactly across Pillow and Android Bitmap.</td></tr>
+                  <tr><td><code>size</code></td><td><code>(height, width)</code> ints (1..4096, product &le; 12,000,000)</td><td>required</td><td>Target resize dimensions. Uses deterministic half-pixel center <code>float32</code> bilinear or nearest resampling matching exactly across Pillow and Android Bitmap.</td></tr>
                   <tr><td><code>color</code></td><td><code>"rgb" | "grayscale"</code></td><td><code>"rgb"</code></td><td>3 channels or 1-channel luminance (<code>0.299R + 0.587G + 0.114B</code>).</td></tr>
                   <tr><td><code>resize</code></td><td><code>"bilinear" | "nearest"</code></td><td><code>"bilinear"</code></td><td>Resampling kernel.</td></tr>
                   <tr><td><code>layout</code></td><td><code>"NHWC" | "NCHW"</code></td><td><code>"NHWC"</code></td><td><code>[1, H, W, C]</code> (typical for Keras/LiteRT) or <code>[1, C, H, W]</code> (typical for PyTorch/ONNX).</td></tr>
