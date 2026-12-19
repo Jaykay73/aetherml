@@ -1388,6 +1388,65 @@ class NativeModelAndPackagingTests(unittest.TestCase):
                 ])
             self.assertEqual(rc_missing_icon, 1)
 
+    def test_verify_apk_v2_signature_and_cert_pin(self):
+        from aether.apk_export import (
+            PUBLISHER_CERT_SHA256,
+            TEMPLATE_RELEASE_URLS,
+            _AlignedZipWriter,
+            load_or_create_signing_identity,
+            sign_apk_v2,
+            verify_apk_v2_signature,
+        )
+        import hashlib
+
+        # Ensure versioned download URLs never silently fall back to mutable /releases/latest/
+        self.assertTrue(TEMPLATE_RELEASE_URLS)
+        for url in TEMPLATE_RELEASE_URLS:
+            self.assertNotIn("/releases/latest/", url)
+
+        with TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            unsigned = work / "unsigned.apk"
+            signed = work / "signed.apk"
+            writer = _AlignedZipWriter(unsigned)
+            writer.add_deflated_bytes("AndroidManifest.xml", self._build_axml(["AetherML", "dev.aether.mobile"]))
+            writer.add_stored_bytes("resources.arsc", b"\x02\x00\x0c\x00\x01\x02\x03\x04", 4)
+            cd_off, eocd_off, total = writer.finish()
+
+            from unittest.mock import patch
+
+            with patch("pathlib.Path.home", return_value=work):
+                priv, cert_der, spki_der = load_or_create_signing_identity()
+            sign_apk_v2(unsigned, cd_off, eocd_off, total, signed, priv, cert_der, spki_der)
+            expected_pin = hashlib.sha256(cert_der).hexdigest()
+
+            # Valid signature & matching pin succeeds
+            self.assertEqual(verify_apk_v2_signature(signed, expected_pin), expected_pin)
+
+            # Wrong certificate pin rejected
+            with self.assertRaisesRegex(SpecError, "fingerprint mismatch"):
+                verify_apk_v2_signature(signed, "0" * 64)
+
+            # Tampering a byte in Section 1 fails content digest check
+            tampered = work / "tampered.apk"
+            raw = bytearray(signed.read_bytes())
+            raw[10] ^= 0xFF
+            tampered.write_bytes(bytes(raw))
+            with self.assertRaisesRegex(SpecError, "digest mismatch|Invalid|Corrupt|missing"):
+                verify_apk_v2_signature(tampered, expected_pin)
+
+            # Unsigned APK rejected
+            with self.assertRaisesRegex(SpecError, "missing"):
+                verify_apk_v2_signature(unsigned, expected_pin)
+
+        # If a local release APK is present, verify it against the pinned publisher certificate
+        repo_release = Path(__file__).resolve().parents[1] / "android/build/outputs/apk/release/AetherML-release.apk"
+        if repo_release.is_file():
+            self.assertEqual(
+                verify_apk_v2_signature(repo_release, PUBLISHER_CERT_SHA256),
+                PUBLISHER_CERT_SHA256,
+            )
+
     def test_cli_broken_pipe_preview_error_and_diff_median_label(self):
         from contextlib import redirect_stderr
         import io
