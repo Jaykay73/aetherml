@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import stat
 import tempfile
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 import zlib
@@ -15,6 +16,24 @@ from .native_ops import NATIVE_EXECUTION, validate_native_manifest
 from .schema import (
     Input, Output, PipelineError, check_json, check_key, check_project_id, finite_number, portable_path,
 )
+
+
+MAX_BUNDLE_ENTRIES = 1024
+
+
+def _is_zip_symlink(info):
+    return stat.S_ISLNK((info.external_attr >> 16) & 0xFFFF)
+
+
+def _read_bounded(stream, limit, error_message):
+    chunks = []
+    total = 0
+    while chunk := stream.read(min(65536, limit + 1 - total)):
+        total += len(chunk)
+        if total > limit:
+            raise PipelineError(error_message)
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _entry_name(name):
@@ -118,14 +137,25 @@ def open_bundle(bundle, max_bytes):
 
 
 def _verify(archive, *, verify_project=True, max_bytes=BUNDLE_LIMIT):
-    names = archive.namelist()
+    infos = archive.infolist()
+    if len(infos) > MAX_BUNDLE_ENTRIES:
+        raise PipelineError("The bundle exceeds the maximum allowed entry count.")
+    for info in infos:
+        if _is_zip_symlink(info):
+            raise PipelineError("Bundle archives cannot contain symbolic links.")
+    names = [info.filename for info in infos]
     if names.count("manifest.json") != 1 or len(names) != len(set(names)):
         raise PipelineError("Expected one manifest and unique file names in the bundle.")
-    if archive.getinfo("manifest.json").file_size > MANIFEST_LIMIT:
+    manifest_info = archive.getinfo("manifest.json")
+    if manifest_info.file_size > MANIFEST_LIMIT:
         raise PipelineError("The bundle manifest exceeds its size limit.")
-    if sum(entry.file_size for entry in archive.infolist() if entry.filename != "manifest.json") > max_bytes:
+    if sum(entry.file_size for entry in infos if entry.filename != "manifest.json") > max_bytes:
         raise PipelineError("The expanded bundle exceeds the inspection size limit.")
-    manifest = parse_manifest(archive.read("manifest.json").decode("utf-8"))
+    with archive.open(manifest_info) as manifest_stream:
+        manifest_bytes = _read_bounded(
+            manifest_stream, MANIFEST_LIMIT, "The bundle manifest exceeds its size limit."
+        )
+    manifest = parse_manifest(manifest_bytes.decode("utf-8"))
     if not isinstance(manifest, dict):
         raise PipelineError("Expected an Aether manifest object.")
     if verify_project and (type(manifest.get("schema_version")) is not int
@@ -147,13 +177,28 @@ def _verify(archive, *, verify_project=True, max_bytes=BUNDLE_LIMIT):
         inventory[name] = record
     if set(names) != {"manifest.json", *inventory}:
         raise PipelineError("The bundle file list differs from its manifest.")
+    total_bytes = 0
     for name, record in inventory.items():
         info = archive.getinfo(name)
-        if type(record.get("bytes")) is not int or info.file_size != record["bytes"]:
+        expected_size = record.get("bytes")
+        if type(expected_size) is not int or expected_size < 0 or info.file_size != expected_size:
             raise PipelineError(f"Bundle file '{name}' has the wrong size.")
+        if expected_size > max_bytes - total_bytes:
+            raise PipelineError("The expanded bundle exceeds the inspection size limit.")
+        digest = hashlib.sha256()
+        actual_bytes = 0
         with archive.open(info) as contents:
-            actual = hashlib.file_digest(contents, "sha256").hexdigest()
-        if actual != record.get("sha256"):
+            while chunk := contents.read(65536):
+                actual_bytes += len(chunk)
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    raise PipelineError("The expanded bundle exceeds the inspection size limit.")
+                if actual_bytes > expected_size:
+                    raise PipelineError(f"Bundle file '{name}' has the wrong size.")
+                digest.update(chunk)
+        if actual_bytes != expected_size:
+            raise PipelineError(f"Bundle file '{name}' has the wrong size.")
+        if digest.hexdigest() != record.get("sha256"):
             raise PipelineError(f"Checksum mismatch for bundle file '{name}'.")
     if verify_project:
         _verify_references(manifest, inventory)

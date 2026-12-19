@@ -182,6 +182,88 @@ class SDKTests(unittest.TestCase):
                 )
                 self.assertEqual(pipeline.run({"image": sample})["outputs"]["sizes"], expected)
 
+    def test_bundle_rejects_forged_zip_sizes_and_symlinks(self):
+        import hashlib
+        import json
+        import stat
+        import struct
+        from zipfile import ZIP_DEFLATED, ZipInfo
+        from aether.android_profile import MANIFEST_LIMIT
+        from aether.bundle import _verify
+
+        def forge_uncompressed_size(zip_bytes: bytes, target_name: str, real_size: int, fake_size: int) -> bytes:
+            data = bytearray(zip_bytes)
+            real_le = struct.pack("<I", real_size)
+            fake_le = struct.pack("<I", fake_size)
+            name_bytes = target_name.encode("utf-8")
+            # Patch LFH (sig PK\x03\x04, uncompressed size at +22) and CDH (sig PK\x01\x02, uncompressed size at +24)
+            pos = 0
+            while True:
+                idx = data.find(b"PK\x03\x04", pos)
+                if idx == -1:
+                    break
+                nlen = struct.unpack_from("<H", data, idx + 26)[0]
+                if data[idx + 30:idx + 30 + nlen] == name_bytes and data[idx + 22:idx + 26] == real_le:
+                    data[idx + 22:idx + 26] = fake_le
+                pos = idx + 4
+            pos = 0
+            while True:
+                idx = data.find(b"PK\x01\x02", pos)
+                if idx == -1:
+                    break
+                nlen = struct.unpack_from("<H", data, idx + 28)[0]
+                if data[idx + 46:idx + 46 + nlen] == name_bytes and data[idx + 24:idx + 28] == real_le:
+                    data[idx + 24:idx + 28] = fake_le
+                pos = idx + 4
+            return bytes(data)
+
+        # 1. Oversized manifest (real or forged header) is rejected by read_manifest / _verify
+        huge_manifest = b'{"pad":"' + (b"a" * (MANIFEST_LIMIT + 64)) + b'"}'
+        buf1 = BytesIO()
+        with ZipFile(buf1, "w", compression=ZIP_DEFLATED) as zf:
+            zf.writestr("manifest.json", huge_manifest)
+        with ZipFile(BytesIO(buf1.getvalue()), "r") as zf:
+            with self.assertRaisesRegex(PipelineError, "manifest exceeds"):
+                _verify(zf, verify_project=False)
+        forged_smaller = forge_uncompressed_size(buf1.getvalue(), "manifest.json", len(huge_manifest), 16)
+        with self.assertRaises(PipelineError):
+            read_manifest(BytesIO(forged_smaller))
+
+        # 2. Asset whose ZIP header & manifest bytes are forged larger than actual decompressed stream
+        small_asset = b"0" * 16
+        manifest_obj = {
+            "files": [{"path": "assets/blob.bin", "bytes": 512, "sha256": hashlib.sha256(small_asset).hexdigest()}]
+        }
+        buf2 = BytesIO()
+        with ZipFile(buf2, "w", compression=ZIP_DEFLATED) as zf:
+            zf.writestr("manifest.json", json.dumps(manifest_obj).encode("utf-8"))
+            zf.writestr("assets/blob.bin", small_asset)
+        forged_larger = forge_uncompressed_size(buf2.getvalue(), "assets/blob.bin", len(small_asset), 512)
+        with ZipFile(BytesIO(forged_larger), "r") as zf:
+            with self.assertRaisesRegex(PipelineError, "wrong size"):
+                _verify(zf, verify_project=False, max_bytes=4096)
+
+        # 3. Symlink entry rejected
+        buf3 = BytesIO()
+        with ZipFile(buf3, "w", compression=ZIP_DEFLATED) as zf:
+            zf.writestr("manifest.json", b'{"files": []}')
+            link = ZipInfo("assets/link.txt")
+            link.external_attr = (stat.S_IFLNK | 0o777) << 16
+            zf.writestr(link, "/etc/passwd")
+        with ZipFile(BytesIO(buf3.getvalue()), "r") as zf:
+            with self.assertRaisesRegex(PipelineError, "symbolic links"):
+                _verify(zf, verify_project=False)
+
+        # 4. Excessive entry count rejected
+        buf4 = BytesIO()
+        with ZipFile(buf4, "w", compression=ZIP_DEFLATED) as zf:
+            zf.writestr("manifest.json", b'{"files": []}')
+            for idx in range(1025):
+                zf.writestr(f"assets/f{idx}.txt", b"x")
+        with ZipFile(BytesIO(buf4.getvalue()), "r") as zf:
+            with self.assertRaisesRegex(PipelineError, "maximum allowed entry count"):
+                _verify(zf, verify_project=False)
+
 
 if __name__ == "__main__":
     unittest.main()
