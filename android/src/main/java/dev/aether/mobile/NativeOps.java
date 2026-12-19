@@ -755,7 +755,8 @@ final class NativeOps {
         float[] out = new float[maxSamples];
         if (srcRate != targetSampleRate) {
             double ratio = srcRate / (double) targetSampleRate;
-            int outLen = Math.min(maxSamples, Math.max(1, (int) Math.round(nFrames * targetSampleRate / (double) srcRate)));
+            long estimated = Math.round(((long) nFrames * (long) targetSampleRate) / (double) srcRate);
+            int outLen = (int) Math.min(maxSamples, Math.max(1L, estimated));
             for (int i = 0; i < outLen; i++) {
                 double pos = i * ratio;
                 int i0 = Math.min((int) Math.floor(pos), nFrames - 1);
