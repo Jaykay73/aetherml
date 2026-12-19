@@ -142,5 +142,5 @@ jobs:
       - name: Audit site layout, links, and accessibility
         env:
           NODE_PATH: /tmp/site-check/node_modules
-          STRICT_SITE_AUDIT: "0"
+          STRICT_SITE_AUDIT: "1"
         run: node tests/site_check.mjs
