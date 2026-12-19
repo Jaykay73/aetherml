@@ -717,6 +717,37 @@ class NativeModelAndPackagingTests(unittest.TestCase):
             with self.assertRaises(SpecError):
                 _load_spec(missing_var)
 
+            # Repeated reloads (aether serve --watch), stdlib names, and hyphenated filenames
+            watch_spec = root / "watch_reload.py"
+            watch_spec.write_text(
+                "from aether import AppSpec, Input, Output, TabularFeatures\n"
+                "app = AppSpec(TabularFeatures(('x',)), inputs=[Input('x', float)], outputs=[Output('features', 'json')], name='V1')\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(_load_spec(watch_spec).name, "V1")
+            watch_spec.write_text(
+                "from aether import AppSpec, Input, Output, TabularFeatures\n"
+                "app = AppSpec(TabularFeatures(('x',)), inputs=[Input('x', float)], outputs=[Output('features', 'json')], name='V2')\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(_load_spec(watch_spec).name, "V2")
+
+            stdlib_name = root / "json.py"
+            stdlib_name.write_text(
+                "from aether import AppSpec, Input, Output, TabularFeatures\n"
+                "app = AppSpec(TabularFeatures(('x',)), inputs=[Input('x', float)], outputs=[Output('features', 'json')], name='JsonSpec')\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(_load_spec(stdlib_name).name, "JsonSpec")
+
+            hyphen_name = root / "my-model.py"
+            hyphen_name.write_text(
+                "from aether import AppSpec, Input, Output, TabularFeatures\n"
+                "app = AppSpec(TabularFeatures(('x',)), inputs=[Input('x', float)], outputs=[Output('features', 'json')], name='HyphenSpec')\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(_load_spec(hyphen_name).name, "HyphenSpec")
+
     def test_input_string_kind_aliases(self):
         self.assertEqual(Input("a", "float").kind, "number")
         self.assertEqual(Input("a", "float").manifest()["type"], "number")
