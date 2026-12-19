@@ -217,7 +217,8 @@ code, pre, .mono {
   overflow-x: clip;
 }
 
-.hero.wave-fallback {
+.hero.wave-fallback,
+.handoff-hero.wave-fallback {
   background:
     radial-gradient(95% 70% at 78% 34%, rgba(244, 131, 50, 0.34) 0%, rgba(28, 139, 176, 0.42) 42%, transparent 74%),
     radial-gradient(80% 60% at 30% 80%, rgba(11, 78, 111, 0.48) 0%, transparent 65%),
@@ -225,7 +226,8 @@ code, pre, .mono {
 }
 
 #hero-wave,
-#handoff-wave {
+#handoff-wave,
+#notfound-wave {
   position: absolute;
   inset: 0;
   width: 100%;

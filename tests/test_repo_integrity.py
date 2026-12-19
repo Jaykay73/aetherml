@@ -59,13 +59,15 @@ class RepoIntegrityTests(unittest.TestCase):
 
     def test_site_local_asset_links_exist(self):
         site_dir = ROOT / "site"
-        for page in ("index.html", "docs.html", "open.html"):
+        for page in ("index.html", "docs.html", "open.html", "404.html"):
             parser = _AssetRefParser()
             parser.feed((site_dir / page).read_text(encoding="utf-8"))
             for ref in parser.refs:
                 if ref.startswith(("#", "http://", "https://", "mailto:", "javascript:", "data:")):
                     continue
                 rel = urlsplit(ref).path
+                if rel.startswith("/aetherml/"):
+                    rel = rel[len("/aetherml/"):]
                 if not rel:
                     continue
                 target = (site_dir / rel).resolve()
