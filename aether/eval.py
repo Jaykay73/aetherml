@@ -650,16 +650,25 @@ def load_bundle_spec(bundle_path, workdir):
         manifest = _verify(archive, verify_project=True, max_bytes=BUNDLE_LIMIT)
         if manifest.get("execution") != "native-pipeline-v1":
             raise SpecError("aether eval on .aether bundles requires a native ONNX or LiteRT bundle.")
+        total_written = 0
         for record in manifest["files"]:
             rel = record["path"]
+            expected_size = record["bytes"]
             parts = rel.split("/")
             target = (work / Path(*parts)).resolve()
             if not target.is_relative_to(work):
                 raise SpecError(f"Unsafe asset path '{rel}' in bundle.")
             target.parent.mkdir(parents=True, exist_ok=True)
+            written = 0
             with archive.open(rel, "r") as src, target.open("wb") as dst:
                 while chunk := src.read(65536):
+                    written += len(chunk)
+                    total_written += len(chunk)
+                    if total_written > BUNDLE_LIMIT or written > expected_size:
+                        raise SpecError("The expanded bundle exceeds the inspection size limit.")
                     dst.write(chunk)
+            if written != expected_size:
+                raise SpecError(f"Bundle file '{rel}' has the wrong size.")
 
     proj = manifest["project"]
     eval_meta = manifest.get("eval_set")
