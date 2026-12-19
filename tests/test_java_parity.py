@@ -258,6 +258,15 @@ class JavaParityTests(unittest.TestCase):
                 + b"fmt " + struct.pack("<IHHIIHH", 16, 1, 2, 8000, 32000, 4, 16)
                 + b"data" + struct.pack("<I", len(pcm_stereo)) + pcm_stereo
             )
+            # >3.1s at 44.1kHz resampled to 16kHz (140000 * 16000 > INT32_MAX, guards against Java int overflow).
+            n_44k = 140_000
+            t_44k = (12000.0 * np.sin(2.0 * math.pi * 440.0 * np.arange(n_44k, dtype=np.float64) / 44100.0)).astype("<i2")
+            pcm_44k = t_44k.tobytes()
+            wav_44k_long = (
+                b"RIFF" + struct.pack("<I", 36 + len(pcm_44k)) + b"WAVE"
+                + b"fmt " + struct.pack("<IHHIIHH", 16, 1, 1, 44100, 88200, 2, 16)
+                + b"data" + struct.pack("<I", len(pcm_44k)) + pcm_44k
+            )
 
             audio_mel = AudioPreprocess(
                 sample_rate=16000, max_samples=1024, frame_length=256, frame_step=128, n_mels=16, layout="NTC",
@@ -345,6 +354,14 @@ class JavaParityTests(unittest.TestCase):
                         "wav_b64": base64.b64encode(wav_8k_stereo).decode("ascii"),
                         "expected_flat": preprocess_audio_bytes(
                             wav_8k_stereo, sample_rate=16000, max_samples=1024, frame_length=256, frame_step=256, n_mels=None, log_offset=None, layout="NHWC"
+                        ).reshape(-1).tolist(),
+                    },
+                    {
+                        "name": "long_44k_resampled_16k_no_int32_overflow",
+                        "step": audio_mel.manifest(),
+                        "wav_b64": base64.b64encode(wav_44k_long).decode("ascii"),
+                        "expected_flat": preprocess_audio_bytes(
+                            wav_44k_long, sample_rate=16000, max_samples=1024, frame_length=256, frame_step=128, n_mels=16, layout="NTC"
                         ).reshape(-1).tolist(),
                     },
                 ],
