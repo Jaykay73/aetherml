@@ -77,12 +77,14 @@ final class StandaloneTheme {
     }
 
     static int readableAccentTextOnLight(int accentArgb) {
-        if (contrastRatio(accentArgb, WHITE) >= 4.5) {
-            return 0xFF000000 | (accentArgb & 0xFFFFFF);
+        int opaque = 0xFF000000 | (accentArgb & 0xFFFFFF);
+        int softBg = softTint(opaque);
+        if (contrastRatio(opaque, WHITE) >= 4.5 && contrastRatio(opaque, softBg) >= 4.5) {
+            return opaque;
         }
-        int r = (accentArgb >>> 16) & 0xFF;
-        int g = (accentArgb >>> 8) & 0xFF;
-        int b = accentArgb & 0xFF;
+        int r = (opaque >>> 16) & 0xFF;
+        int g = (opaque >>> 8) & 0xFF;
+        int b = opaque & 0xFF;
         double lo = 0.0;
         double hi = 1.0;
         int best = DARK_INK;
@@ -92,7 +94,7 @@ final class StandaloneTheme {
                     | (clampByte((int) Math.round(r * mid)) << 16)
                     | (clampByte((int) Math.round(g * mid)) << 8)
                     | clampByte((int) Math.round(b * mid));
-            if (contrastRatio(candidate, WHITE) >= 4.5) {
+            if (contrastRatio(candidate, WHITE) >= 4.5 && contrastRatio(candidate, softBg) >= 4.5) {
                 best = candidate;
                 lo = mid;
             } else {

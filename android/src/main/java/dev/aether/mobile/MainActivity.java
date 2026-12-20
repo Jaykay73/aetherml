@@ -488,7 +488,7 @@ public final class MainActivity extends Activity {
             test.addView(resultBoxContainer);
 
             previousInputs = text("Inputs changed since this result. Run again to test these values.",
-                    13, AppTheme.VERMILION, true);
+                    13, AppTheme.VERMILION_TEXT, true);
             previousInputs.setBackground(AppTheme.bordered(this, AppTheme.VERMILION_SOFT, AppTheme.VERMILION, 1, 10));
             previousInputs.setPadding(dp(12), dp(8), dp(12), dp(8));
             LinearLayout.LayoutParams prevLp = new LinearLayout.LayoutParams(-1, -2);

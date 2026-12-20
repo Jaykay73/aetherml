@@ -221,7 +221,7 @@ final class ResultViewBuilder {
             badgeRow.addView(AppTheme.pill(context, "FAILED", AppTheme.DANGER, 0xFFFFFFFF));
         } else if (!consumerMode) {
             if ("cold".equals(modelState)) {
-                badgeRow.addView(AppTheme.pill(context, "COLD RUN", AppTheme.VERMILION_SOFT, AppTheme.VERMILION));
+                badgeRow.addView(AppTheme.pill(context, "COLD RUN", AppTheme.VERMILION_SOFT, AppTheme.VERMILION_TEXT));
             } else if ("warm".equals(modelState)) {
                 badgeRow.addView(AppTheme.pill(context, "WARM RUN", AppTheme.activeAccentSoft, AppTheme.activeAccentText));
             }
@@ -480,7 +480,7 @@ final class ResultViewBuilder {
 
             addMiniTile(context, kpiGrid, firstWarm ? "1ST RUN" : "COLD",
                     RunTimingBreakdown.formatMs(bench.optDouble("cold_ms")),
-                    firstWarm ? AppTheme.activeAccentText : AppTheme.VERMILION, false, true);
+                    firstWarm ? AppTheme.activeAccentText : AppTheme.VERMILION_TEXT, false, true);
             addMiniTile(context, kpiGrid, "MEDIAN",
                     RunTimingBreakdown.formatMs(bench.optDouble("median_ms")), AppTheme.INK, true, true);
             addMiniTile(context, kpiGrid, "P95",
@@ -523,7 +523,7 @@ final class ResultViewBuilder {
 
             if (bd.modelLoadMs > 0.05) {
                 addMetricRow(context, perf, "Model load (one-time cold)",
-                        RunTimingBreakdown.formatMs(bd.modelLoadMs), AppTheme.VERMILION, false);
+                        RunTimingBreakdown.formatMs(bd.modelLoadMs), AppTheme.VERMILION_TEXT, false);
             } else if ("warm".equals(bd.modelState)) {
                 addMetricRow(context, perf, "Model load (cached warm)", "0.0 ms", AppTheme.MUTED, false);
             }
@@ -568,7 +568,7 @@ final class ResultViewBuilder {
 
         addMiniTile(context, memGrid, "RSS", rss, AppTheme.INK, false, false);
         addMiniTile(context, memGrid, "PEAK", peak, AppTheme.INK, true, false);
-        addMiniTile(context, memGrid, "DELTA", delta, d > 0 ? AppTheme.VERMILION : AppTheme.MUTED, true, false);
+        addMiniTile(context, memGrid, "DELTA", delta, d > 0 ? AppTheme.VERMILION_TEXT : AppTheme.MUTED, true, false);
         parent.addView(memGrid, memLp);
     }
 
@@ -606,7 +606,7 @@ final class ResultViewBuilder {
         if (!ok) {
             badgeRow.addView(AppTheme.pill(context, "FAILED", AppTheme.DANGER, 0xFFFFFFFF));
         } else if (rowsFailed > 0) {
-            badgeRow.addView(AppTheme.pill(context, rowsFailed + " ERRORS", AppTheme.VERMILION_SOFT, AppTheme.VERMILION));
+            badgeRow.addView(AppTheme.pill(context, rowsFailed + " ERRORS", AppTheme.VERMILION_SOFT, AppTheme.VERMILION_TEXT));
         } else {
             badgeRow.addView(AppTheme.pill(context, "PASS", AppTheme.activeAccentSoft, AppTheme.activeAccentText));
         }
@@ -662,7 +662,7 @@ final class ResultViewBuilder {
                         addMiniTile(context, kpiGrid, "RMSE", formatEvalCompact(metric.optDouble("rmse")), AppTheme.INK, true, true);
                         String r2Str = metric.isNull("r2") ? "\u2014" : String.format(Locale.ROOT, "%.3f", metric.optDouble("r2"));
                         addMiniTile(context, kpiGrid, "R\u00b2", r2Str, AppTheme.activeAccentText, true, true);
-                        addMiniTile(context, kpiGrid, "MAX ERR", formatEvalCompact(metric.optDouble("max_error")), AppTheme.VERMILION, true, true);
+                        addMiniTile(context, kpiGrid, "MAX ERR", formatEvalCompact(metric.optDouble("max_error")), AppTheme.VERMILION_TEXT, true, true);
                         hero.addView(kpiGrid, kpiLp);
                     } else if ("classification".equals(task)) {
                         int count = metric.optInt("count");
@@ -675,7 +675,7 @@ final class ResultViewBuilder {
                                 AppTheme.INK, true, true);
                         addMiniTile(context, kpiGrid, "CORRECT", correct + "/" + count, AppTheme.INK, true, true);
                         addMiniTile(context, kpiGrid, "MISSES", String.valueOf(count - correct),
-                                (count - correct) > 0 ? AppTheme.VERMILION : AppTheme.MUTED, true, true);
+                                (count - correct) > 0 ? AppTheme.VERMILION_TEXT : AppTheme.MUTED, true, true);
                         hero.addView(kpiGrid, kpiLp);
 
                         JSONArray classes = metric.optJSONArray("classes");
@@ -704,7 +704,7 @@ final class ResultViewBuilder {
                         ? errors.optJSONObject(0).optString("message") : "";
                 String note = rowsFailed + " row" + (rowsFailed == 1 ? "" : "s") + " failed"
                         + (firstErr.isEmpty() ? "." : ": " + firstErr);
-                TextView errNote = AppTheme.text(context, note, 12, AppTheme.VERMILION, true);
+                TextView errNote = AppTheme.text(context, note, 12, AppTheme.VERMILION_TEXT, true);
                 errNote.setPadding(0, AppTheme.dp(context, 6), 0, 0);
                 hero.addView(errNote);
             }

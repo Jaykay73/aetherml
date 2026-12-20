@@ -19,6 +19,7 @@ final class AppTheme {
     static final int COBALT = 0xFF0D5EA8;
     static final int COBALT_SOFT = 0xFFE8F1FA;
     static final int VERMILION = 0xFFE0531F;
+    static final int VERMILION_TEXT = 0xFFB83C12;
     static final int VERMILION_SOFT = 0xFFFCEEE8;
     static final int DANGER = 0xFFB8321A;
     static final int DANGER_SOFT = 0xFFFDECE9;

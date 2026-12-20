@@ -42,8 +42,28 @@ public final class ApkExportTest {
         // Bright pastel yellow/cyan should be darkened on light backgrounds to >= 4.5:1 contrast.
         int readableYellow = StandaloneTheme.readableAccentTextOnLight(0xFFFEF08A);
         assert StandaloneTheme.contrastRatio(readableYellow, StandaloneTheme.WHITE) >= 4.5;
+        assert StandaloneTheme.contrastRatio(readableYellow, StandaloneTheme.softTint(0xFFFEF08A)) >= 4.5;
         int readableDark = StandaloneTheme.readableAccentTextOnLight(0xFF0D5EA8);
         assert readableDark == 0xFF0D5EA8;
+
+        // Every standalone preset must satisfy WCAG AA (>= 4.5:1) against both WHITE and its own softTint.
+        for (String hex : StandaloneTheme.PRESET_HEX) {
+            int color = StandaloneTheme.parseColor(hex, StandaloneTheme.DEFAULT_ACCENT);
+            int readable = StandaloneTheme.readableAccentTextOnLight(color);
+            int softBg = StandaloneTheme.softTint(color);
+            assert StandaloneTheme.contrastRatio(readable, StandaloneTheme.WHITE) >= 4.5
+                    : "Preset " + hex + " failed WHITE contrast";
+            assert StandaloneTheme.contrastRatio(readable, softBg) >= 4.5
+                    : "Preset " + hex + " failed softTint contrast";
+        }
+        // Forest (#15803D) previously dropped below 4.5:1 on its own softTint and must be darkened.
+        int forest = StandaloneTheme.parseColor("#15803D", StandaloneTheme.DEFAULT_ACCENT);
+        assert StandaloneTheme.readableAccentTextOnLight(forest) != forest;
+
+        // AppTheme.VERMILION_TEXT (#B83C12) must satisfy >= 4.5:1 on white, surface, and VERMILION_SOFT.
+        assert StandaloneTheme.contrastRatio(0xFFB83C12, StandaloneTheme.WHITE) >= 4.5;
+        assert StandaloneTheme.contrastRatio(0xFFB83C12, 0xFFF2F5FA) >= 4.5;
+        assert StandaloneTheme.contrastRatio(0xFFB83C12, 0xFFFCEEE8) >= 4.5;
     }
 
     private static void testSanitizePackageId() {
