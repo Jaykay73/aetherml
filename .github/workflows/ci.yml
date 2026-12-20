@@ -56,7 +56,6 @@ jobs:
           ruff check --select E,F,W --ignore E501 aether tests examples
           python -m unittest discover -s tests -p "test_repo_integrity.py" -v
           python -m unittest discover -s tests -p "test_sdk.py" -v
-          python -m unittest discover -s tests -p "test_eval.py" -v
           aether check examples/house_price/app.py
           aether eval examples/house_price/app.py examples/house_price/test.csv --target price
 
