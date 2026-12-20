@@ -75,19 +75,35 @@ final class LiteRtRunner extends PipelineRunner {
     @SuppressWarnings({"unchecked", "deprecation"})
     private Interpreter createInterpreterWithFallback(MappedByteBuffer mapped, RuntimeConfig config) {
         if ("nnapi".equals(config.accelerator)) {
+            Interpreter nnapiCandidate = null;
             try {
                 Interpreter.Options nnapiOpts = new Interpreter.Options().setNumThreads(activeThreads);
                 nnapiOpts.setUseNNAPI(true);
-                Interpreter candidate = new Interpreter(mapped, nnapiOpts);
-                candidate.allocateTensors();
+                nnapiCandidate = new Interpreter(mapped, nnapiOpts);
+                nnapiCandidate.allocateTensors();
                 acceleratorUsed = "nnapi";
-                return candidate;
+                return nnapiCandidate;
             } catch (RuntimeException ignored) {
-                // Fall back to CPU when NNAPI delegation fails for this model or SoC.
+                if (nnapiCandidate != null) {
+                    try {
+                        nnapiCandidate.close();
+                    } catch (RuntimeException closeErr) {
+                        // Ignore cleanup error before CPU fallback.
+                    }
+                }
             }
         }
         Interpreter candidate = new Interpreter(mapped, new Interpreter.Options().setNumThreads(activeThreads));
-        candidate.allocateTensors();
+        try {
+            candidate.allocateTensors();
+        } catch (RuntimeException error) {
+            try {
+                candidate.close();
+            } catch (RuntimeException closeErr) {
+                error.addSuppressed(closeErr);
+            }
+            throw error;
+        }
         acceleratorUsed = "nnapi".equals(config.accelerator) ? "cpu (nnapi fallback)" : "cpu";
         return candidate;
     }
@@ -118,7 +134,13 @@ final class LiteRtRunner extends PipelineRunner {
                     modelOutputs.put(candidate.getOutputTensor(i).name(), i);
                 }
 
+                int modelInputCount = candidate.getInputTensorCount();
+                if (inSpecs.size() != modelInputCount) {
+                    throw new IOException("LiteRT model expects " + modelInputCount
+                            + " input tensor(s), but manifest declared " + inSpecs.size() + ".");
+                }
                 int[] inputIndices = new int[inSpecs.size()];
+                boolean[] seenInputIdx = new boolean[modelInputCount];
                 TensorValue.DType[] inputDtypes = new TensorValue.DType[inSpecs.size()];
                 int[][] inputShapes = new int[inSpecs.size()][];
                 ByteBuffer[] inputBuffers = new ByteBuffer[inSpecs.size()];
@@ -129,13 +151,21 @@ final class LiteRtRunner extends PipelineRunner {
                     if (idx == null) {
                         throw new IOException("LiteRT model is missing input tensor: " + name);
                     }
+                    if (seenInputIdx[idx]) {
+                        throw new IOException("Duplicate LiteRT input tensor binding: " + name);
+                    }
+                    seenInputIdx[idx] = true;
                     Tensor tensor = candidate.getInputTensor(idx);
                     TensorValue.DType expectedDtype = TensorValue.DType.fromWire((String) spec.get("dtype"));
                     validateTensor(tensor, expectedDtype, (List<Object>) spec.get("shape"));
+                    int numBytes = tensor.numBytes();
+                    if (numBytes <= 0) {
+                        throw new IOException("LiteRT input tensor '" + name + "' has invalid byte size: " + numBytes);
+                    }
                     inputIndices[i] = idx;
                     inputDtypes[i] = expectedDtype;
                     inputShapes[i] = tensor.shape();
-                    inputBuffers[i] = ByteBuffer.allocateDirect(tensor.numBytes()).order(ByteOrder.nativeOrder());
+                    inputBuffers[i] = ByteBuffer.allocateDirect(numBytes).order(ByteOrder.nativeOrder());
                 }
 
                 int[] outputIndices = new int[outSpecs.size()];
@@ -158,8 +188,11 @@ final class LiteRtRunner extends PipelineRunner {
 
                 Map<Integer, ByteBuffer> allOutputBuffers = new HashMap<>();
                 for (int i = 0; i < candidate.getOutputTensorCount(); i++) {
-                    allOutputBuffers.put(i, ByteBuffer.allocateDirect(candidate.getOutputTensor(i).numBytes())
-                            .order(ByteOrder.nativeOrder()));
+                    int outBytes = candidate.getOutputTensor(i).numBytes();
+                    if (outBytes <= 0) {
+                        throw new IOException("LiteRT output tensor #" + i + " has invalid byte size: " + outBytes);
+                    }
+                    allOutputBuffers.put(i, ByteBuffer.allocateDirect(outBytes).order(ByteOrder.nativeOrder()));
                 }
                 models.put(stepName, new LoadedModel(
                         candidate, inputIndices, inputDtypes, inputShapes, inputBuffers,
@@ -170,7 +203,7 @@ final class LiteRtRunner extends PipelineRunner {
                     candidate.close();
                 }
             }
-        } catch (IllegalArgumentException error) {
+        } catch (IllegalArgumentException | IllegalStateException error) {
             throw new IOException("The bundle could not load its LiteRT model.", error);
         }
     }
@@ -185,6 +218,9 @@ final class LiteRtRunner extends PipelineRunner {
             throw new IOException("LiteRT tensor '" + tensor.name() + "' rank differs from manifest.");
         }
         for (int i = 0; i < actualShape.length; i++) {
+            if (actualShape[i] <= 0) {
+                throw new IOException("LiteRT tensor '" + tensor.name() + "' has non-positive dynamic dimension at axis " + i + ".");
+            }
             Object dim = expectedShape.get(i);
             if (dim != null && ((Number) dim).intValue() != actualShape[i]) {
                 throw new IOException("LiteRT tensor '" + tensor.name() + "' shape differs from manifest.");
@@ -228,14 +264,40 @@ final class LiteRtRunner extends PipelineRunner {
         model.interpreter.runForMultipleInputsOutputs(runInputs, runOutputs);
         Object[] results = new Object[model.outputIndices.length];
         for (int i = 0; i < model.outputIndices.length; i++) {
-            ByteBuffer buf = model.allOutputBuffers.get(model.outputIndices[i]);
+            int outIdx = model.outputIndices[i];
+            ByteBuffer buf = model.allOutputBuffers.get(outIdx);
             buf.rewind();
-            results[i] = readBuffer(model.outputDtypes[i], model.outputShapes[i], buf);
+            int[] liveShape = model.interpreter.getOutputTensor(outIdx).shape();
+            results[i] = readBuffer(model.outputDtypes[i], liveShape, buf);
         }
         return results;
     }
 
-    private static void writeBuffer(TensorValue tv, ByteBuffer buf) {
+    private static int elementBytes(TensorValue.DType dtype) {
+        switch (dtype) {
+            case FLOAT32:
+            case INT32: return 4;
+            case INT64: return 8;
+            case UINT8:
+            case INT8: return 1;
+            default: throw new IllegalArgumentException("LiteRT does not support string tensors.");
+        }
+    }
+
+    private static void writeBuffer(TensorValue tv, ByteBuffer buf) throws IOException {
+        int count;
+        switch (tv.dtype) {
+            case FLOAT32: count = tv.floats.length; break;
+            case INT32: count = tv.ints.length; break;
+            case INT64: count = tv.longs.length; break;
+            case UINT8:
+            case INT8: count = tv.bytes.length; break;
+            default: throw new IllegalArgumentException("LiteRT does not support string tensors.");
+        }
+        int needed = Math.multiplyExact(count, elementBytes(tv.dtype));
+        if (needed > buf.remaining()) {
+            throw new IOException("LiteRT input buffer overflow: needed " + needed + " bytes, capacity " + buf.remaining() + ".");
+        }
         switch (tv.dtype) {
             case FLOAT32: buf.asFloatBuffer().put(tv.floats); break;
             case INT32: buf.asIntBuffer().put(tv.ints); break;
@@ -246,9 +308,18 @@ final class LiteRtRunner extends PipelineRunner {
         }
     }
 
-    private static TensorValue readBuffer(TensorValue.DType dtype, int[] shape, ByteBuffer buf) {
+    private static TensorValue readBuffer(TensorValue.DType dtype, int[] shape, ByteBuffer buf) throws IOException {
         int n = 1;
-        for (int d : shape) n *= d;
+        for (int d : shape) {
+            if (d < 0) {
+                throw new IOException("LiteRT output tensor has negative dimension: " + d);
+            }
+            n = Math.multiplyExact(n, d);
+        }
+        int needed = Math.multiplyExact(n, elementBytes(dtype));
+        if (needed > buf.remaining()) {
+            throw new IOException("LiteRT output buffer underflow: needed " + needed + " bytes, available " + buf.remaining() + ".");
+        }
         switch (dtype) {
             case FLOAT32: {
                 float[] out = new float[n];
