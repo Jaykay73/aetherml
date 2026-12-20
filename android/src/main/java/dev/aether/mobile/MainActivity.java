@@ -485,6 +485,10 @@ public final class MainActivity extends Activity {
         previousInputs.setVisibility(changed ? View.VISIBLE : View.GONE);
     }
 
+    boolean isConsumerMode() {
+        return standaloneConfig != null && standaloneConfig.standalone && !standaloneConfig.showDevTools;
+    }
+
     void displayResult() {
         RunStore.Record record = session.record;
         if (record == null) return;
@@ -498,7 +502,7 @@ public final class MainActivity extends Activity {
                 detectionPreview.setVisibility(View.GONE);
             }
         }
-        boolean consumerMode = standaloneConfig != null && standaloneConfig.standalone && !standaloneConfig.showDevTools;
+        boolean consumerMode = isConsumerMode();
         ResultViewBuilder.renderResultAndPerformance(this, resultBoxContainer, record, consumerMode);
         if (consumerMode && !record.json.has("evaluation")) {
             ResultViewBuilder.renderConsumerTechnicalDrawer(this, timelineContainer, record);
