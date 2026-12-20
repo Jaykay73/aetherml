@@ -127,6 +127,59 @@ async function run() {
           await page.click('[data-tab="shapes"]');
           assert.equal(await page.textContent("#code-filename"), "examples/shapes_litert.py  (+ shapes_onnx.py)");
         }
+
+        if (pagePath === "docs.html") {
+          const toggle = page.locator("#docs-theme-toggle");
+          assert.equal(await toggle.isVisible(), true, "docs.html should show #docs-theme-toggle");
+          assert.equal(
+            await page.evaluate(() => document.documentElement.getAttribute("data-docs-theme")),
+            "light",
+            "docs.html should default to light theme when prefers-color-scheme is light"
+          );
+
+          await toggle.click();
+          await page.waitForTimeout(100);
+          assert.equal(
+            await page.evaluate(() => document.documentElement.getAttribute("data-docs-theme")),
+            "dark",
+            "Clicking #docs-theme-toggle should switch docs.html to dark theme"
+          );
+          assert.equal(
+            await page.evaluate(() => localStorage.getItem("aether-docs-theme")),
+            "dark",
+            "docs.html should persist dark theme in localStorage"
+          );
+
+          const darkAxe = await new AxeBuilder({ page })
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+            .analyze();
+          const darkCritical = darkAxe.violations.filter((v) => v.impact === "critical");
+          assert.deepEqual(
+            darkCritical.map((v) => `${v.id}: ${v.help}`),
+            [],
+            "Critical accessibility violations on docs.html (dark mode)"
+          );
+          const darkSerious = darkAxe.violations.filter((v) => v.impact === "serious");
+          for (const v of darkSerious) {
+            warnOrFail(`docs.html (dark mode) [a11y serious] ${v.id}: ${v.help} (${v.nodes.length} nodes)`);
+          }
+
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await page.waitForTimeout(150);
+          assert.equal(
+            await page.evaluate(() => document.documentElement.getAttribute("data-docs-theme")),
+            "dark",
+            "docs.html should keep dark theme after reload"
+          );
+
+          await page.click("#docs-theme-toggle");
+          await page.waitForTimeout(100);
+          assert.equal(
+            await page.evaluate(() => document.documentElement.getAttribute("data-docs-theme")),
+            "light",
+            "Clicking #docs-theme-toggle again should switch docs.html back to light theme"
+          );
+        }
       } finally {
         await context.close();
       }
@@ -152,6 +205,18 @@ async function run() {
             }
           };
           await checkOverflow("closed");
+          if (pagePath === "docs.html") {
+            const themeToggle = page.locator("#docs-theme-toggle");
+            assert.equal(await themeToggle.isVisible(), true, `Theme toggle should be visible on ${vp.width}px viewport`);
+            await themeToggle.click();
+            await page.waitForTimeout(100);
+            assert.equal(
+              await page.evaluate(() => document.documentElement.getAttribute("data-docs-theme")),
+              "dark",
+              `Theme toggle did not switch to dark mode on ${vp.width}px viewport`
+            );
+            await checkOverflow("dark-mode");
+          }
           if (pagePath === "index.html" || pagePath === "docs.html") {
             const toggle = page.locator(".nav-toggle");
             if (await toggle.isVisible()) {

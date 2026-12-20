@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="docs-html">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -21,6 +21,19 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    (function () {
+      var theme = null;
+      try {
+        var saved = localStorage.getItem("aether-docs-theme");
+        if (saved === "dark" || saved === "light") theme = saved;
+      } catch (_) {}
+      if (!theme) {
+        theme = (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+      }
+      document.documentElement.setAttribute("data-docs-theme", theme);
+    })();
+  </script>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -44,7 +57,26 @@
           <a href="https://github.com/Jaykay73/aetherml">GitHub &#8599;</a>
           <a class="nav-cta" href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk">Download APK</a>
         </div>
-        <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="primary-nav-links" aria-label="Toggle navigation menu">Menu</button>
+        <div class="nav-utils">
+          <button type="button" id="docs-theme-toggle" class="theme-toggle" aria-label="Switch to dark mode" title="Toggle light and dark mode">
+            <svg class="theme-icon theme-icon--moon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+            <svg class="theme-icon theme-icon--sun" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="5" />
+              <line x1="12" y1="1" x2="12" y2="3" />
+              <line x1="12" y1="21" x2="12" y2="23" />
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+              <line x1="1" y1="12" x2="3" y2="12" />
+              <line x1="21" y1="12" x2="23" y2="12" />
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+            </svg>
+            <span class="theme-toggle-label">Dark</span>
+          </button>
+          <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="primary-nav-links" aria-label="Toggle navigation menu">Menu</button>
+        </div>
       </div>
     </nav>
 
@@ -561,6 +593,61 @@ gradle -p android assembleRelease</code></pre>
   <script>
     (function () {
       "use strict";
+
+      var themeBtn = document.getElementById("docs-theme-toggle");
+      var themeLabel = themeBtn ? themeBtn.querySelector(".theme-toggle-label") : null;
+      var THEME_KEY = "aether-docs-theme";
+      var colorSchemeQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+
+      function readStoredTheme() {
+        try {
+          var saved = localStorage.getItem(THEME_KEY);
+          if (saved === "dark" || saved === "light") return saved;
+        } catch (_) {}
+        return null;
+      }
+
+      function applyTheme(theme, persist) {
+        var next = theme === "dark" ? "dark" : "light";
+        document.documentElement.setAttribute("data-docs-theme", next);
+        if (themeLabel) {
+          themeLabel.textContent = next === "dark" ? "Light" : "Dark";
+        }
+        if (themeBtn) {
+          themeBtn.setAttribute("aria-label", next === "dark" ? "Switch to light mode" : "Switch to dark mode");
+        }
+        if (persist) {
+          try {
+            localStorage.setItem(THEME_KEY, next);
+          } catch (_) {}
+        }
+      }
+
+      var initialTheme = document.documentElement.getAttribute("data-docs-theme");
+      if (initialTheme !== "dark" && initialTheme !== "light") {
+        initialTheme = readStoredTheme() || ((colorSchemeQuery && colorSchemeQuery.matches) ? "dark" : "light");
+      }
+      applyTheme(initialTheme, false);
+
+      if (themeBtn) {
+        themeBtn.addEventListener("click", function () {
+          var current = document.documentElement.getAttribute("data-docs-theme") === "dark" ? "dark" : "light";
+          applyTheme(current === "dark" ? "light" : "dark", true);
+        });
+      }
+
+      if (colorSchemeQuery) {
+        function handleSchemeChange(event) {
+          if (!readStoredTheme()) {
+            applyTheme(event.matches ? "dark" : "light", false);
+          }
+        }
+        if (typeof colorSchemeQuery.addEventListener === "function") {
+          colorSchemeQuery.addEventListener("change", handleSchemeChange);
+        } else if (typeof colorSchemeQuery.addListener === "function") {
+          colorSchemeQuery.addListener(handleSchemeChange);
+        }
+      }
 
       var tocDetails = document.getElementById("docs-toc-details");
       if (tocDetails && window.innerWidth <= 960) {
