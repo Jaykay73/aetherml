@@ -25,8 +25,13 @@ import java.security.Signature;
 import java.security.cert.CertificateFactory;
 import java.security.spec.ECGenParameterSpec;
 import java.security.spec.PKCS8EncodedKeySpec;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
@@ -77,7 +82,8 @@ final class ApkV2Signer {
         }
     }
 
-    static SigningIdentity loadOrCreateIdentity(File keyFile, File certFile) throws GeneralSecurityException, IOException {
+    static synchronized SigningIdentity loadOrCreateIdentity(File keyFile, File certFile)
+            throws GeneralSecurityException, IOException {
         if (keyFile.isFile() && certFile.isFile()) {
             try {
                 byte[] pkcs8 = readAll(keyFile);
@@ -87,9 +93,12 @@ final class ApkV2Signer {
                 java.security.cert.Certificate cert = CertificateFactory.getInstance("X.509")
                         .generateCertificate(new ByteArrayInputStream(certDer));
                 PublicKey pub = cert.getPublicKey();
-                return new SigningIdentity(privateKey, certDer, pub.getEncoded());
+                if (verifyKeyMatchesPublicKey(privateKey, pub)) {
+                    restrictOwnerOnly(keyFile);
+                    return new SigningIdentity(privateKey, certDer, pub.getEncoded());
+                }
             } catch (GeneralSecurityException | IOException ignored) {
-                // Regenerate cleanly if persisted identity was corrupted
+                // Regenerate cleanly if persisted identity was corrupted or mismatched.
             }
         }
         KeyPairGenerator kpg = KeyPairGenerator.getInstance("EC");
@@ -97,12 +106,45 @@ final class ApkV2Signer {
         KeyPair pair = kpg.generateKeyPair();
         byte[] certDer = generateSelfSignedCert(pair, "AetherML Standalone");
         File parent = keyFile.getParentFile();
-        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
-            throw new IOException("Could not create signing key directory.");
+        if (parent != null) {
+            if (!parent.isDirectory() && !parent.mkdirs()) {
+                throw new IOException("Could not create signing key directory.");
+            }
+            restrictOwnerOnly(parent);
         }
-        writeBytes(keyFile, pair.getPrivate().getEncoded());
-        writeBytes(certFile, certDer);
+        writeBytesAtomic(keyFile, pair.getPrivate().getEncoded(), true);
+        writeBytesAtomic(certFile, certDer, false);
         return new SigningIdentity(pair.getPrivate(), certDer, pair.getPublic().getEncoded());
+    }
+
+    private static boolean verifyKeyMatchesPublicKey(PrivateKey privateKey, PublicKey publicKey) {
+        try {
+            byte[] probe = "aetherml-key-probe".getBytes(StandardCharsets.UTF_8);
+            Signature signer = Signature.getInstance("SHA256withECDSA");
+            signer.initSign(privateKey);
+            signer.update(probe);
+            byte[] sig = signer.sign();
+            Signature verifier = Signature.getInstance("SHA256withECDSA");
+            verifier.initVerify(publicKey);
+            verifier.update(probe);
+            return verifier.verify(sig);
+        } catch (GeneralSecurityException error) {
+            return false;
+        }
+    }
+
+    private static byte[] encodeAsn1Time(Date date) throws IOException {
+        Calendar utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"), Locale.US);
+        utc.setTime(date);
+        int year = utc.get(Calendar.YEAR);
+        if (year >= 1950 && year <= 2049) {
+            SimpleDateFormat fmt = new SimpleDateFormat("yyMMddHHmmss'Z'", Locale.US);
+            fmt.setTimeZone(TimeZone.getTimeZone("UTC"));
+            return derTlv(0x17, fmt.format(date).getBytes(StandardCharsets.US_ASCII));
+        }
+        SimpleDateFormat fmt = new SimpleDateFormat("yyyyMMddHHmmss'Z'", Locale.US);
+        fmt.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return derTlv(0x18, fmt.format(date).getBytes(StandardCharsets.US_ASCII));
     }
 
     static byte[] generateSelfSignedCert(KeyPair pair, String commonName) throws GeneralSecurityException, IOException {
@@ -118,9 +160,12 @@ final class ApkV2Signer {
         byte[] serial = derTlv(0x02, new BigInteger(1, serialBytes).toByteArray());
 
         byte[] version = derTlv(0xA0, derTlv(0x02, new byte[] {0x02})); // v3
-        byte[] validity = derSequence(concat(
-                derTlv(0x17, "240101000000Z".getBytes(StandardCharsets.US_ASCII)),
-                derTlv(0x17, "491231235959Z".getBytes(StandardCharsets.US_ASCII))));
+        long nowMs = System.currentTimeMillis();
+        Date notBefore = new Date(nowMs - 86_400_000L);
+        Calendar afterCal = Calendar.getInstance(TimeZone.getTimeZone("UTC"), Locale.US);
+        afterCal.setTimeInMillis(nowMs);
+        afterCal.add(Calendar.YEAR, 25);
+        byte[] validity = derSequence(concat(encodeAsn1Time(notBefore), encodeAsn1Time(afterCal.getTime())));
         byte[] spki = pair.getPublic().getEncoded();
 
         byte[] tbs = derSequence(concat(version, serial, sigAlg, name, validity, name, spki));
@@ -489,9 +534,55 @@ final class ApkV2Signer {
         }
     }
 
-    private static void writeBytes(File file, byte[] data) throws IOException {
-        try (FileOutputStream out = new FileOutputStream(file)) {
-            out.write(data);
+    private static void restrictOwnerOnly(File file) {
+        if (file == null) return;
+        file.setReadable(false, false);
+        file.setWritable(false, false);
+        file.setReadable(true, true);
+        file.setWritable(true, true);
+        if (file.isDirectory()) {
+            file.setExecutable(false, false);
+            file.setExecutable(true, true);
+        }
+    }
+
+    private static void writeBytesAtomic(File file, byte[] data, boolean ownerOnly) throws IOException {
+        File parent = file.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            throw new IOException("Could not create parent directory for " + file.getName());
+        }
+        File tmp = File.createTempFile("." + file.getName() + ".", ".tmp", parent);
+        boolean moved = false;
+        try {
+            if (ownerOnly) {
+                restrictOwnerOnly(tmp);
+            }
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(data);
+                out.getFD().sync();
+            }
+            if (ownerOnly) {
+                restrictOwnerOnly(tmp);
+            }
+            if (tmp.renameTo(file)) {
+                moved = true;
+            } else {
+                // Windows cannot renameTo over an existing destination.
+                if (file.exists() && !file.delete()) {
+                    throw new IOException("Could not replace existing file: " + file.getName());
+                }
+                if (!tmp.renameTo(file)) {
+                    throw new IOException("Could not move temporary file into place: " + file.getName());
+                }
+                moved = true;
+            }
+            if (ownerOnly) {
+                restrictOwnerOnly(file);
+            }
+        } finally {
+            if (!moved) {
+                tmp.delete();
+            }
         }
     }
 
