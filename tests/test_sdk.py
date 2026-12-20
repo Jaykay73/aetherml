@@ -264,6 +264,76 @@ class SDKTests(unittest.TestCase):
             with self.assertRaisesRegex(PipelineError, "maximum allowed entry count"):
                 _verify(zf, verify_project=False)
 
+    def test_signing_identity_validation_and_posix_permissions(self):
+        import os
+        import stat
+        from unittest.mock import patch
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec, rsa
+        from aether.apk_export import load_or_create_signing_identity
+        from aether.schema import SpecError
+
+        with TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with patch("pathlib.Path.home", return_value=work):
+                priv, cert_der, spki_der = load_or_create_signing_identity()
+                key_file = work / ".aetherml" / "standalone-signing-key.pem"
+                cert_file = work / ".aetherml" / "standalone-signing-cert.pem"
+                self.assertTrue(key_file.is_file())
+                self.assertTrue(cert_file.is_file())
+                if os.name == "posix":
+                    self.assertEqual(stat.S_IMODE((work / ".aetherml").stat().st_mode), 0o700)
+                    self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600)
+
+                # Reloading valid cached pair succeeds
+                priv2, cert_der2, spki_der2 = load_or_create_signing_identity(key_file, cert_file)
+                self.assertEqual(cert_der, cert_der2)
+                self.assertEqual(spki_der, spki_der2)
+
+                # Encrypted key raises SpecError instead of raw TypeError
+                enc_key = work / "enc.pem"
+                enc_key.write_bytes(
+                    priv.private_bytes(
+                        serialization.Encoding.PEM,
+                        serialization.PrivateFormat.PKCS8,
+                        serialization.BestAvailableEncryption(b"secret"),
+                    )
+                )
+                with self.assertRaisesRegex(SpecError, "password-encrypted"):
+                    load_or_create_signing_identity(enc_key, cert_file)
+
+                # Non-EC-P256 (RSA) key rejected
+                rsa_key = work / "rsa.pem"
+                rsa_priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+                rsa_key.write_bytes(
+                    rsa_priv.private_bytes(
+                        serialization.Encoding.PEM,
+                        serialization.PrivateFormat.PKCS8,
+                        serialization.NoEncryption(),
+                    )
+                )
+                with self.assertRaisesRegex(SpecError, "EC P-256"):
+                    load_or_create_signing_identity(rsa_key, cert_file)
+
+                # Mismatched EC P-256 key/cert rejected
+                other_key = work / "other.pem"
+                other_priv = ec.generate_private_key(ec.SECP256R1())
+                other_key.write_bytes(
+                    other_priv.private_bytes(
+                        serialization.Encoding.PEM,
+                        serialization.PrivateFormat.PKCS8,
+                        serialization.NoEncryption(),
+                    )
+                )
+                with self.assertRaisesRegex(SpecError, "does not match"):
+                    load_or_create_signing_identity(other_key, cert_file)
+
+                # Corrupt PEM certificate rejected with SpecError
+                bad_cert = work / "bad.pem"
+                bad_cert.write_text("not a pem cert", encoding="utf-8")
+                with self.assertRaisesRegex(SpecError, "Could not load signing certificate"):
+                    load_or_create_signing_identity(key_file, bad_cert)
+
 
 if __name__ == "__main__":
     unittest.main()

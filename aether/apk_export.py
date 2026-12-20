@@ -388,6 +388,20 @@ def patch_axml(data: bytes, replacements: dict[str, str]) -> bytes:
     return bytes(out)
 
 
+def _write_file_atomic(path: Path, data: bytes, mode: int | None = None) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False) as tf:
+        tmp_path = Path(tf.name)
+        tf.write(data)
+    try:
+        if mode is not None and os.name == "posix":
+            os.chmod(tmp_path, mode)
+        os.replace(tmp_path, path)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+
+
 def load_or_create_signing_identity(
     key_path: Path | None = None,
     cert_path: Path | None = None,
@@ -405,15 +419,36 @@ def load_or_create_signing_identity(
         raise SpecError(f"Signing certificate not found: {c_path}")
 
     if k_path.is_file() and c_path.is_file():
-        private_key = serialization.load_pem_private_key(k_path.read_bytes(), password=None)
-        cert = x509.load_pem_x509_certificate(c_path.read_bytes())
+        try:
+            private_key = serialization.load_pem_private_key(k_path.read_bytes(), password=None)
+        except TypeError as err:
+            raise SpecError(
+                f"Signing private key {k_path} appears to be password-encrypted; supply an unencrypted PEM key."
+            ) from err
+        except (ValueError, OSError) as err:
+            raise SpecError(f"Could not load signing private key {k_path}: {err}") from err
+        try:
+            cert = x509.load_pem_x509_certificate(c_path.read_bytes())
+        except (ValueError, OSError) as err:
+            raise SpecError(f"Could not load signing certificate {c_path}: {err}") from err
+        if not isinstance(private_key, ec.EllipticCurvePrivateKey) or not isinstance(
+            private_key.curve, ec.SECP256R1
+        ):
+            raise SpecError("Standalone APK signing requires an EC P-256 (SECP256R1) private key.")
+        key_spki = private_key.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        cert_spki = cert.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        if key_spki != cert_spki:
+            raise SpecError("Signing private key does not match the provided certificate.")
         return (
             private_key,
             cert.public_bytes(serialization.Encoding.DER),
-            cert.public_key().public_bytes(
-                serialization.Encoding.DER,
-                serialization.PublicFormat.SubjectPublicKeyInfo,
-            ),
+            cert_spki,
         )
 
     private_key = ec.generate_private_key(ec.SECP256R1())
@@ -426,18 +461,22 @@ def load_or_create_signing_identity(
         .public_key(private_key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - timedelta(days=1))
-        .not_valid_after(datetime(2049, 12, 31, 23, 59, 59, tzinfo=timezone.utc))
+        .not_valid_after(now + timedelta(days=365 * 25))
         .sign(private_key, hashes.SHA256())
     )
     k_path.parent.mkdir(parents=True, exist_ok=True)
-    k_path.write_bytes(
+    if os.name == "posix":
+        os.chmod(k_path.parent, 0o700)
+    _write_file_atomic(
+        k_path,
         private_key.private_bytes(
             serialization.Encoding.PEM,
             serialization.PrivateFormat.PKCS8,
             serialization.NoEncryption(),
-        )
+        ),
+        mode=0o600,
     )
-    c_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    _write_file_atomic(c_path, cert.public_bytes(serialization.Encoding.PEM), mode=0o644)
     return (
         private_key,
         cert.public_bytes(serialization.Encoding.DER),
