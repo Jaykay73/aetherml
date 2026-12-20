@@ -67,10 +67,18 @@ final class DeviceSpecs {
         return device;
     }
 
+    private static volatile String cachedHomeSummary;
+    private static volatile String cachedCpuHardware;
+
     static String homeSummary(Context context) {
+        String cached = cachedHomeSummary;
+        if (cached != null) {
+            return cached;
+        }
+        String computed;
         try {
             JSONObject device = collect(context);
-            return DeviceSpecFormat.summaryLine(
+            computed = DeviceSpecFormat.summaryLine(
                     device.optString("chip"),
                     device.optInt("cpu_cores", -1),
                     device.optLong("ram_total_mb", -1L),
@@ -79,8 +87,10 @@ final class DeviceSpecs {
                     ""
             );
         } catch (JSONException | RuntimeException ignored) {
-            return Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "";
+            computed = Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "";
         }
+        cachedHomeSummary = computed;
+        return computed;
     }
 
     static String formatFromJson(JSONObject device) {
@@ -104,6 +114,11 @@ final class DeviceSpecs {
     }
 
     private static String readCpuInfoHardware() {
+        String cached = cachedCpuHardware;
+        if (cached != null) {
+            return cached;
+        }
+        String found = "";
         try (BufferedReader reader = new BufferedReader(new FileReader("/proc/cpuinfo"))) {
             String line;
             while ((line = reader.readLine()) != null) {
@@ -112,7 +127,8 @@ final class DeviceSpecs {
                     if (colon >= 0 && colon + 1 < line.length()) {
                         String value = DeviceSpecFormat.cleanToken(line.substring(colon + 1));
                         if (!value.isEmpty()) {
-                            return value;
+                            found = value;
+                            break;
                         }
                     }
                 }
@@ -120,7 +136,8 @@ final class DeviceSpecs {
         } catch (IOException ignored) {
             // /proc/cpuinfo may be restricted on some kernels; Build.SOC_MODEL covers API 31+.
         }
-        return "";
+        cachedCpuHardware = found;
+        return found;
     }
 
     static final class MemorySample {
