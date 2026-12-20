@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.8.8] - 2026-12-20
+
+### Added
+- **AGP 9-Ready Standalone Icon Resolution (`A-CORE-4`):** Both Python (`aether/apk_export.py`) and Android (`ApkExporter.java`) now resolve launcher icon entry paths directly from `resources.arsc`, allowing resource path shortening (`android.enableResourceOptimizations` enabled) without breaking `--icon` replacement (#54).
+- **Custom Hex Accent Picker & 48dp Swatch Grid (`A-UI-6`):** Export Standalone APK now displays a 2×4 grid of 48dp ripple targets with TalkBack selected state and a live-synced `#RRGGBB` custom hex input (#60).
+- **Release Integrity & CI Matrix (`CI-2`, `CI-3`):** Release workflows now check out the exact requested tag ref, enforce tag/version parity and repo integrity tests, publish `AetherML.apk.sha256`, verify `--min-sdk-version 24`, and run CI across Python 3.11 + 3.13 with `house_price`, `--icon`, `--accent-color`, and LiteRT `.so` stripping coverage (#45, #46).
+
+### Security
+- **Standalone Signing Key Hardening (`PY-3`, `A-CORE-5`):** Atomic owner-only (`0o700`/`0o600`) key persistence, synchronized Android identity loading, EC P-256 key/certificate consistency checks with auto-healing, dynamic 25-year certificate validity, and clean `SpecError` wrapping for invalid or encrypted PEM files (#48, #55).
+- **`AxmlPatcher` Hardening (`A-CORE-6`):** Added Modified UTF-8 (CESU-8) support for emoji app names, unsigned `long` bounds validation, length overflow guards, and control-character sanitization for `customAppName` (#56).
+
+### Fixed
+- **Peak Memory OOM Prevention (`A-CORE-2`):** Eliminated intermediate float/double buffers in image and WAV preprocessing, made `EvalMetrics` `O(C)` for high-cardinality datasets, and enforced streaming `maxRows` caps in `CsvTable` (#52).
+- **`LiteRtRunner` Native Leaks & Tensor Validation (`A-CORE-3`):** Closed leaked interpreters on NNAPI/CPU init failures, caught `IllegalStateException`, enforced exact input counts/duplicate checks, and validated buffer bounds and dynamic output shapes (#53).
+- **Android UI/UX, Lifecycle & Accessibility (`A-UI-3`–`A-UI-10`):**
+  - Serialized `ScanActivity` Camera2 lifecycle and fixed torch state/resource leaks (#57).
+  - Handled all 8 EXIF orientations and axis swaps in `DetectionOverlay` (#58).
+  - Fixed `TabularForm` TalkBack readout (`setContentDescription` removal on `EditText`), added a visible `Spinner` dropdown chevron, synchronous inline `setError` validation before `RunStore`, and `IME_ACTION_DONE` handling (#59, #63).
+  - Offloaded icon copy/decode, eval media cleanup, and memoized `/proc/cpuinfo` reads off the main thread (#61).
+  - Persisted form drafts, screen, and history offset in `onSaveInstanceState`, retained `EvaluationController` across configuration changes, tracked/dismissed active dialogs in `onDestroy()`, migrated API 33+ back handling to `OnBackInvokedDispatcher`, and guarded busy library card taps (#62).
+  - Raised interactive controls to `>= 48dp` with `WRAP_CONTENT` and fixed WCAG AA contrast ratios across `TabularForm` hints, `AppTheme.VERMILION_TEXT`, and `StandaloneTheme.readableAccentTextOnLight()` (against both white and `softTint`) (#63, #64).
+- **Python SDK & Compatibility Parity (`PY-6`, `PY-7`, `PY-8`):** Required `default` values on `required=False` native inputs in Python and Java, aligned version-specifier and hyphenated capability grammars across Python and Android, and added context-manager cleanup on `_AlignedZipWriter` (#49, #50, #51).
+- **Landing Page Accuracy (`WEB-4`):** Updated `site/index.html` to showcase all 10 native ops, `audio`/`boxes`/`json`, `aether eval` & `diff`, standalone APK export, and a hero `Read Docs` CTA (#47).
+
 ## [0.8.7] - 2026-12-20
 
 ### Added
