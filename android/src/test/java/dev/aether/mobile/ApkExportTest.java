@@ -79,6 +79,32 @@ public final class ApkExportTest {
         String asUtf8 = new String(patched8, StandardCharsets.UTF_8);
         assert asUtf8.contains("House Value App");
         assert asUtf8.contains("dev.aether.app.house");
+
+        // Emoji round-trip through Modified UTF-8 (CESU-8) and app name sanitization.
+        assert "Clean Name".equals(AxmlPatcher.sanitizeAppName("  Clean\u0000\n Name\u007F  ", "Fallback"));
+        assert "Fallback".equals(AxmlPatcher.sanitizeAppName("\u0000\r\n   ", "Fallback"));
+        String emojiName = "House \uD83C\uDFE0 App";
+        Map<String, String> emojiRep = new LinkedHashMap<>();
+        emojiRep.put("AetherML", emojiName);
+        byte[] patchedEmoji8 = AxmlPatcher.patch(sample8, emojiRep);
+        Map<String, String> backRep = new LinkedHashMap<>();
+        backRep.put(emojiName, "Recovered");
+        byte[] recovered8 = AxmlPatcher.patch(patchedEmoji8, backRep);
+        assert new String(recovered8, StandardCharsets.UTF_8).contains("Recovered");
+
+        // Corrupt out-of-bounds string count throws IOException cleanly.
+        byte[] corrupt = sample8.clone();
+        corrupt[8 + 8] = (byte) 0xFF;
+        corrupt[8 + 9] = (byte) 0xFF;
+        corrupt[8 + 10] = (byte) 0xFF;
+        corrupt[8 + 11] = (byte) 0x7F;
+        boolean threw = false;
+        try {
+            AxmlPatcher.patch(corrupt, rep);
+        } catch (java.io.IOException expected) {
+            threw = true;
+        }
+        assert threw;
     }
 
     private static void testAlignedZipAndV2Sign(File work) throws Exception {

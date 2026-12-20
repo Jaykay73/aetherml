@@ -23,6 +23,36 @@ final class AxmlPatcher {
 
     private AxmlPatcher() {}
 
+    static String sanitizeAppName(String raw, String fallback) {
+        String cleaned = cleanAppName(raw);
+        if (!cleaned.isEmpty()) {
+            return cleaned;
+        }
+        String fb = cleanAppName(fallback);
+        return fb.isEmpty() ? "AetherML App" : fb;
+    }
+
+    private static String cleanAppName(String raw) {
+        if (raw == null) return "";
+        StringBuilder sb = new StringBuilder(Math.min(raw.length(), 80));
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c < 0x20 || c == 0x7F) {
+                continue;
+            }
+            sb.append(c);
+        }
+        String trimmed = sb.toString().trim();
+        if (trimmed.length() > 80) {
+            int cut = 80;
+            if (Character.isHighSurrogate(trimmed.charAt(cut - 1))) {
+                cut--;
+            }
+            trimmed = trimmed.substring(0, cut).trim();
+        }
+        return trimmed;
+    }
+
     static String sanitizePackageId(String projectId) {
         String raw = projectId == null ? "" : projectId;
         String lower = raw.toLowerCase(Locale.ROOT);
@@ -72,26 +102,50 @@ final class AxmlPatcher {
             throw new IOException("AXML string pool chunk missing.");
         }
         int spHdrSize = u16(axml, spStart + 2);
-        int spChunkSize = u32(axml, spStart + 4);
-        if (spStart + spChunkSize > axml.length || spHdrSize < 28) {
+        long spChunkSizeL = u32Long(axml, spStart + 4);
+        if (spHdrSize < 28 || spChunkSizeL < spHdrSize || spStart + spChunkSizeL > axml.length) {
             throw new IOException("Corrupt AXML string pool bounds.");
         }
+        int spChunkSize = (int) spChunkSizeL;
+        int spEnd = spStart + spChunkSize;
 
-        int stringCount = u32(axml, spStart + 8);
-        int styleCount = u32(axml, spStart + 12);
+        long stringCountL = u32Long(axml, spStart + 8);
+        long styleCountL = u32Long(axml, spStart + 12);
         int flags = u32(axml, spStart + 16);
-        int stringsStartRel = u32(axml, spStart + 20);
-        int stylesStartRel = u32(axml, spStart + 24);
+        long stringsStartRelL = u32Long(axml, spStart + 20);
+        long stylesStartRelL = u32Long(axml, spStart + 24);
         boolean utf8 = (flags & UTF8_FLAG) != 0;
 
+        if (stringCountL > 1_000_000L || styleCountL > 1_000_000L) {
+            throw new IOException("AXML string pool count exceeds safe limits.");
+        }
+        int stringCount = (int) stringCountL;
+        int styleCount = (int) styleCountL;
+        long offsetsEndL = (long) spStart + spHdrSize + (stringCountL + styleCountL) * 4L;
+        if (offsetsEndL > spEnd) {
+            throw new IOException("Corrupt AXML string/style offset table bounds.");
+        }
+        long stringsAbsL = spStart + stringsStartRelL;
+        if (stringCount > 0 && (stringsAbsL < offsetsEndL || stringsAbsL > spEnd)) {
+            throw new IOException("Corrupt AXML string data offset.");
+        }
+        long stylesAbsL = styleCount > 0 && stylesStartRelL > 0 ? spStart + stylesStartRelL : spEnd;
+        if (stylesAbsL < stringsAbsL || stylesAbsL > spEnd) {
+            throw new IOException("Corrupt AXML style data offset.");
+        }
         int offsetsBase = spStart + spHdrSize;
-        int stringsAbs = spStart + stringsStartRel;
-        int stylesAbs = styleCount > 0 && stylesStartRel > 0 ? spStart + stylesStartRel : spStart + spChunkSize;
+        int stringsAbs = (int) stringsAbsL;
+        int stylesAbs = (int) stylesAbsL;
 
         List<String> strings = new ArrayList<>(stringCount);
         for (int i = 0; i < stringCount; i++) {
-            int entryRel = u32(axml, offsetsBase + i * 4);
-            String value = utf8 ? decodeUtf8(axml, stringsAbs + entryRel) : decodeUtf16(axml, stringsAbs + entryRel);
+            long entryRelL = u32Long(axml, offsetsBase + i * 4);
+            long entryAbsL = stringsAbsL + entryRelL;
+            if (entryAbsL < stringsAbsL || entryAbsL >= stylesAbs) {
+                throw new IOException("Corrupt AXML string entry offset at index " + i + ".");
+            }
+            int entryAbs = (int) entryAbsL;
+            String value = utf8 ? decodeUtf8(axml, entryAbs, stylesAbs) : decodeUtf16(axml, entryAbs, stylesAbs);
             String replacement = replacements.get(value);
             strings.add(replacement != null ? replacement : value);
         }
@@ -151,16 +205,25 @@ final class AxmlPatcher {
         return out;
     }
 
-    private static String decodeUtf16(byte[] buf, int pos) {
+    private static String decodeUtf16(byte[] buf, int pos, int limit) throws IOException {
+        if (pos + 2 > limit) {
+            throw new IOException("Truncated UTF-16 string in AXML string pool.");
+        }
         int hi = u16(buf, pos);
         int offset = pos + 2;
         int charLen;
         if ((hi & 0x8000) != 0) {
+            if (offset + 2 > limit) {
+                throw new IOException("Truncated UTF-16 length in AXML string pool.");
+            }
             int lo = u16(buf, offset);
             offset += 2;
             charLen = ((hi & 0x7FFF) << 16) | lo;
         } else {
             charLen = hi;
+        }
+        if ((long) offset + (long) charLen * 2L > limit) {
+            throw new IOException("UTF-16 string exceeds AXML string pool bounds.");
         }
         return new String(buf, offset, charLen * 2, StandardCharsets.UTF_16LE);
     }
@@ -181,20 +244,90 @@ final class AxmlPatcher {
         return out.toByteArray();
     }
 
-    private static String decodeUtf8(byte[] buf, int pos) {
+    private static String decodeUtf8(byte[] buf, int pos, int limit) throws IOException {
         int p = pos;
+        if (p >= limit) {
+            throw new IOException("Truncated UTF-8 char length in AXML string pool.");
+        }
         int b0 = buf[p++] & 0xFF;
         if ((b0 & 0x80) != 0) {
+            if (p >= limit) {
+                throw new IOException("Truncated UTF-8 char length in AXML string pool.");
+            }
             p++;
         }
+        if (p >= limit) {
+            throw new IOException("Truncated UTF-8 byte length in AXML string pool.");
+        }
         int len0 = buf[p++] & 0xFF;
-        int byteLen = (len0 & 0x80) != 0 ? (((len0 & 0x7F) << 8) | (buf[p++] & 0xFF)) : len0;
-        return new String(buf, p, byteLen, StandardCharsets.UTF_8);
+        int byteLen;
+        if ((len0 & 0x80) != 0) {
+            if (p >= limit) {
+                throw new IOException("Truncated UTF-8 byte length in AXML string pool.");
+            }
+            byteLen = ((len0 & 0x7F) << 8) | (buf[p++] & 0xFF);
+        } else {
+            byteLen = len0;
+        }
+        if (p + byteLen > limit) {
+            throw new IOException("UTF-8 string exceeds AXML string pool bounds.");
+        }
+        return decodeModifiedUtf8(buf, p, byteLen);
     }
 
-    private static byte[] encodeUtf8(String value) {
+    private static String decodeModifiedUtf8(byte[] buf, int start, int byteLen) throws IOException {
+        StringBuilder sb = new StringBuilder(byteLen);
+        int end = start + byteLen;
+        int p = start;
+        while (p < end) {
+            int b0 = buf[p++] & 0xFF;
+            if ((b0 & 0x80) == 0) {
+                sb.append((char) b0);
+            } else if ((b0 & 0xE0) == 0xC0) {
+                if (p >= end) throw new IOException("Truncated 2-byte UTF-8 sequence in AXML.");
+                int b1 = buf[p++] & 0xFF;
+                sb.append((char) (((b0 & 0x1F) << 6) | (b1 & 0x3F)));
+            } else if ((b0 & 0xF0) == 0xE0) {
+                if (p + 1 >= end) throw new IOException("Truncated 3-byte UTF-8 sequence in AXML.");
+                int b1 = buf[p++] & 0xFF;
+                int b2 = buf[p++] & 0xFF;
+                sb.append((char) (((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)));
+            } else if ((b0 & 0xF8) == 0xF0) {
+                // Accept standard 4-byte UTF-8 defensively if encountered in source AXML.
+                if (p + 2 >= end) throw new IOException("Truncated 4-byte UTF-8 sequence in AXML.");
+                int b1 = buf[p++] & 0xFF;
+                int b2 = buf[p++] & 0xFF;
+                int b3 = buf[p++] & 0xFF;
+                int cp = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
+                sb.appendCodePoint(cp);
+            } else {
+                throw new IOException("Invalid UTF-8 lead byte in AXML string pool.");
+            }
+        }
+        return sb.toString();
+    }
+
+    private static byte[] encodeModifiedUtf8(String value) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(value.length() * 2);
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c >= 0x0001 && c <= 0x007F) {
+                out.write(c);
+            } else if (c <= 0x07FF) {
+                out.write(0xC0 | ((c >> 6) & 0x1F));
+                out.write(0x80 | (c & 0x3F));
+            } else {
+                out.write(0xE0 | ((c >> 12) & 0x0F));
+                out.write(0x80 | ((c >> 6) & 0x3F));
+                out.write(0x80 | (c & 0x3F));
+            }
+        }
+        return out.toByteArray();
+    }
+
+    private static byte[] encodeUtf8(String value) throws IOException {
         int charLen = value.length();
-        byte[] text = value.getBytes(StandardCharsets.UTF_8);
+        byte[] text = encodeModifiedUtf8(value);
         int byteLen = text.length;
         ByteArrayOutputStream out = new ByteArrayOutputStream(text.length + 5);
         writeVarLen8(out, charLen);
@@ -204,7 +337,10 @@ final class AxmlPatcher {
         return out.toByteArray();
     }
 
-    private static void writeVarLen8(ByteArrayOutputStream out, int len) {
+    private static void writeVarLen8(ByteArrayOutputStream out, int len) throws IOException {
+        if (len < 0 || len > 0x7FFF) {
+            throw new IOException("AXML UTF-8 string length out of range (max 32767): " + len);
+        }
         if (len > 0x7F) {
             out.write(0x80 | ((len >>> 8) & 0x7F));
         }
@@ -237,6 +373,10 @@ final class AxmlPatcher {
                 | ((buf[off + 1] & 0xFF) << 8)
                 | ((buf[off + 2] & 0xFF) << 16)
                 | ((buf[off + 3] & 0xFF) << 24);
+    }
+
+    private static long u32Long(byte[] buf, int off) {
+        return Integer.toUnsignedLong(u32(buf, off));
     }
 
     private static void putU32(byte[] buf, int off, int value) {
