@@ -145,7 +145,9 @@ final class TabularForm {
             control.setId(View.generateViewId());
             control.setSaveEnabled(false);
             title.setLabelFor(control.getId());
-            control.setContentDescription(label);
+            if (!(control instanceof EditText)) {
+                control.setContentDescription(label);
+            }
             control.setMinimumHeight(AppTheme.dp(context, 46));
             controls.put(field.getString("name"), control);
             card.addView(control, new LinearLayout.LayoutParams(-1, -2));
