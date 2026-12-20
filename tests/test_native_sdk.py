@@ -992,7 +992,7 @@ class NativeModelAndPackagingTests(unittest.TestCase):
                 OnnxModel("nan_reg.onnx", inputs={"features": "features"}, outputs={"pred": "raw"}),
                 ExtractScalar("raw", "y"),
                 name="Multiline Eval", project_id="ml-eval", version="1", root=root,
-                inputs=[Input("x", "float"), Input("note", "str", required=False)],
+                inputs=[Input("x", "float"), Input("note", "str", required=False, default="")],
                 outputs=[Output("y", "score")],
                 eval_set="multiline.csv",
             )

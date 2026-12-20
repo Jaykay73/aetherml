@@ -1115,6 +1115,10 @@ def _check_fields(items, output=False):
         else:
             if type(field.get("required")) is not bool or kind not in ("image", "audio", "integer", "number", "choice", "toggle", "text"):
                 raise ValueError("Unsupported input control type.")
+            if field.get("required") is False and "default" not in field:
+                raise ValueError(
+                    f"Optional input '{field['name']}' must declare a default value for native Android pipelines."
+                )
             if kind == "image":
                 formats = field.get("formats", [])
                 if (field.get("required") is not True or not isinstance(formats, list)
