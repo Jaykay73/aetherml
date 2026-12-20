@@ -61,14 +61,14 @@ final class EvaluationController {
             String assetName = new File(project.evalSetAsset).getName();
             String pickerOption = project.hasMediaInput() ? "Choose ZIP test set..." : "Choose CSV file...";
             String[] choices = new String[] {"Run bundled test set (" + assetName + ")", pickerOption};
-            new AlertDialog.Builder(activity).setTitle("Evaluate test set")
+            activity.showTrackedDialog(new AlertDialog.Builder(activity).setTitle("Evaluate test set")
                     .setItems(choices, (dialog, which) -> {
                         if (which == 0) {
                             runEvaluation(activity, project.assetFile(project.evalSetAsset), null, "Bundled " + assetName);
                         } else {
                             openDocumentPicker(activity, project);
                         }
-                    }).show();
+                    }).create());
         } else {
             openDocumentPicker(activity, project);
         }
@@ -270,7 +270,7 @@ final class EvaluationController {
                         scroll.addView(group);
                         box.addView(scroll);
 
-                        new AlertDialog.Builder(view)
+                        view.showTrackedDialog(new AlertDialog.Builder(view)
                                 .setTitle("Select expected column")
                                 .setView(box)
                                 .setNegativeButton("Cancel", (dialog, which) -> {
@@ -310,7 +310,7 @@ final class EvaluationController {
                                     }
                                     view.setStatusText("Evaluation canceled.");
                                 })
-                                .show();
+                                .create());
                     });
                     return;
                 }
