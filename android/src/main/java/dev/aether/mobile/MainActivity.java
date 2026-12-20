@@ -13,8 +13,11 @@ import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.provider.MediaStore;
 import android.text.Editable;
 import android.text.TextUtils;
@@ -75,8 +78,10 @@ public final class MainActivity extends Activity {
     private static final int INK = AppTheme.INK;
     private static final int MUTED = AppTheme.MUTED;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private final EvaluationController evaluationController = new EvaluationController();
     private final List<Button> actions = new ArrayList<>();
+    private AlertDialog activeDialog;
+    private Object backInvokedCallback;
+    private int restoredScreen = HOME;
     private ProjectStore store;
     private RunStore runStore;
     private Project project;
@@ -106,6 +111,7 @@ public final class MainActivity extends Activity {
     static final class TestSession {
         // Attached only on the main thread, including when a run outlives a configuration change.
         MainActivity view;
+        final EvaluationController evaluationController = new EvaluationController();
         PickerResult pendingPicker;
         String pendingDeepLink;
         String projectFolder;
@@ -147,12 +153,27 @@ public final class MainActivity extends Activity {
         pendingApkDevTools = state != null && state.getBoolean("pending_apk_devtools", false);
         pendingApkAccentHex = state == null ? null : state.getString("pending_apk_accent");
         pendingApkIconPath = state == null ? null : state.getString("pending_apk_icon_path");
+        historyOffset = state == null ? 0 : Math.max(0, state.getInt("history_offset", 0));
+        restoredScreen = state == null ? HOME : state.getInt("screen", HOME);
         standaloneConfig = StandaloneConfig.load(this);
         AppTheme.applyAccent(standaloneConfig.accentColor);
         standaloneIconBitmap = loadStandaloneIcon(standaloneConfig);
         TestSession retained = (TestSession) getLastNonConfigurationInstance();
-        if (retained != null) session = retained;
+        if (retained != null) {
+            session = retained;
+        } else if (state != null) {
+            session.projectFolder = state.getString("session_project_folder");
+            String savedDraft = state.getString("session_draft");
+            if (savedDraft != null && !savedDraft.isEmpty()) {
+                try {
+                    session.draft = new JSONObject(savedDraft);
+                } catch (JSONException ignored) {
+                    session.draft = null;
+                }
+            }
+        }
         session.view = this;
+        registerBackNavigation();
         runStore = new RunStore(this);
         File[] incomplete = getFilesDir().listFiles((directory, name) ->
                 name.startsWith("test-image-") && name.endsWith(".input"));
@@ -181,10 +202,16 @@ public final class MainActivity extends Activity {
                     session.pendingDeepLink = null;
                     showProject(selected, "");
                     openingLibrary = false;
+                    int targetScreen = restoredScreen;
+                    restoredScreen = HOME;
                     if (pending != null) {
                         acceptPicker(pending.request, pending.result, pending.data);
                     } else if (deepLink != null && !busy) {
                         confirm(deepLink);
+                    } else if (!busy && targetScreen == PROJECTS && !standaloneConfig.standalone) {
+                        LibraryScreens.showProjects(this, store, project);
+                    } else if (!busy && (targetScreen == HISTORY || targetScreen == RUN_DETAIL)) {
+                        LibraryScreens.showHistory(this, runStore, historyOffset, "");
                     }
                 });
             } catch (Exception error) {
@@ -219,6 +246,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onSaveInstanceState(Bundle state) {
+        saveDraft();
         state.putString("export_id", exportId);
         state.putString("picker_project", pickerProject);
         state.putString("pending_camera_path", pendingCameraPath);
@@ -226,6 +254,12 @@ public final class MainActivity extends Activity {
         state.putBoolean("pending_apk_devtools", pendingApkDevTools);
         state.putString("pending_apk_accent", pendingApkAccentHex);
         state.putString("pending_apk_icon_path", pendingApkIconPath);
+        state.putString("session_project_folder", session.projectFolder);
+        if (session.draft != null) {
+            state.putString("session_draft", session.draft.toString());
+        }
+        state.putInt("screen", screen);
+        state.putInt("history_offset", historyOffset);
         super.onSaveInstanceState(state);
     }
 
@@ -410,7 +444,7 @@ public final class MainActivity extends Activity {
                 test.addView(benchRow);
             }
             if (showDevTools) {
-                button(test, "Evaluate test set", false, () -> evaluationController.start(this, project));
+                button(test, "Evaluate test set", false, () -> session.evaluationController.start(this, project));
             }
             if (!isStandalone) {
                 button(test, "Export standalone APK", false, () -> showExportApkDialog(project));
@@ -427,12 +461,12 @@ public final class MainActivity extends Activity {
             cancelEvalButton.setPadding(dp(12), dp(6), dp(12), dp(6));
             LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(-1, -2);
             cancelLp.setMargins(0, dp(8), 0, 0);
-            cancelEvalButton.setVisibility(evaluationController.isRunning() ? View.VISIBLE : View.GONE);
+            cancelEvalButton.setVisibility(session.evaluationController.isRunning() ? View.VISIBLE : View.GONE);
             cancelEvalButton.setOnClickListener(v -> {
                 if (cancelEvalAction != null) {
                     cancelEvalAction.run();
                 } else {
-                    evaluationController.cancelActive(this);
+                    session.evaluationController.cancelActive(this);
                 }
             });
             test.addView(cancelEvalButton, cancelLp);
@@ -578,11 +612,53 @@ public final class MainActivity extends Activity {
         project = selected;
         busy = false;
         render(message);
-        if (session.state == TestState.RUNNING) setBusy(true, "Running on this phone");
+        if (session.evaluationController.isRunning()) {
+            setBusy(true, "Evaluating test set");
+            setEvaluationUiRunning(true, () -> session.evaluationController.cancelActive(this));
+        } else if (session.state == TestState.RUNNING) {
+            setBusy(true, "Running on this phone");
+        }
+    }
+
+    void showTrackedDialog(AlertDialog dialog) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        dismissActiveDialog();
+        activeDialog = dialog;
+        dialog.show();
+    }
+
+    private void dismissActiveDialog() {
+        if (activeDialog != null) {
+            try {
+                if (activeDialog.isShowing()) {
+                    activeDialog.dismiss();
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Window may already be detached during activity teardown.
+            }
+            activeDialog = null;
+        }
+    }
+
+    private void registerBackNavigation() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            OnBackInvokedCallback cb = () -> handleBackNavigation(false);
+            backInvokedCallback = cb;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+        }
     }
 
     @Override
     protected void onDestroy() {
+        dismissActiveDialog();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backInvokedCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                    (OnBackInvokedCallback) backInvokedCallback);
+            backInvokedCallback = null;
+        }
         if (session.view == this) session.view = null;
         executor.submit(() -> {
             if (runner != null) {
@@ -821,7 +897,7 @@ public final class MainActivity extends Activity {
                 Uri csvUri = data.getData();
                 String fallbackName = project.hasMediaInput() ? "test.zip" : "test.csv";
                 String label = EvaluationController.resolveDisplayName(this, csvUri, fallbackName);
-                evaluationController.runEvaluation(this, null, csvUri, label);
+                session.evaluationController.runEvaluation(this, null, csvUri, label);
             } else {
                 status.setText("The project changed. Choose a dataset file for the current project.");
             }
@@ -873,7 +949,7 @@ public final class MainActivity extends Activity {
     private void confirm(String code) {
         try {
             Pairing pairing = Pairing.parse(code);
-            new AlertDialog.Builder(this)
+            showTrackedDialog(new AlertDialog.Builder(this)
                     .setTitle(pairing.projectName)
                     .setMessage("Download version " + pairing.projectVersion + " from " + pairing.computer() + "?\n\n"
                             + (pairing.requiredRuntime == null ? "Runtime will be checked after download."
@@ -881,7 +957,7 @@ public final class MainActivity extends Activity {
                             + "\n\nOnly continue if this is your computer.")
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Download", (dialog, which) -> download(pairing))
-                    .show();
+                    .create());
         } catch (IOException error) {
             status.setText(error.getMessage());
         }
@@ -928,8 +1004,8 @@ public final class MainActivity extends Activity {
             for (int index = 0; index < labels.length; index++) {
                 labels[index] = project.examples.getJSONObject(index).getString("name");
             }
-            new AlertDialog.Builder(this).setTitle("Examples")
-                    .setItems(labels, (dialog, index) -> run(null, null, index)).show();
+            showTrackedDialog(new AlertDialog.Builder(this).setTitle("Examples")
+                    .setItems(labels, (dialog, index) -> run(null, null, index)).create());
         } catch (Exception error) {
             status.setText("The saved examples could not be opened.");
         }
@@ -1030,8 +1106,8 @@ public final class MainActivity extends Activity {
             for (int index = 0; index < labels.length; index++) {
                 labels[index] = project.examples.getJSONObject(index).getString("name");
             }
-            new AlertDialog.Builder(this).setTitle("Benchmark example")
-                    .setItems(labels, (dialog, index) -> runBenchmark(index)).show();
+            showTrackedDialog(new AlertDialog.Builder(this).setTitle("Benchmark example")
+                    .setItems(labels, (dialog, index) -> runBenchmark(index)).create());
         } catch (Exception error) {
             status.setText("The saved examples could not be opened.");
         }
@@ -1339,6 +1415,7 @@ public final class MainActivity extends Activity {
     }
 
     void selectProjectFromLibrary(String id) {
+        if (busy) return;
         if (project != null && project.id.equals(id)) {
             render();
             return;
@@ -1356,6 +1433,7 @@ public final class MainActivity extends Activity {
     }
 
     void deleteProjectFromLibrary(String id) {
+        if (busy) return;
         setBusy(true, "Deleting project");
         executor.submit(() -> {
             try {
@@ -1369,6 +1447,7 @@ public final class MainActivity extends Activity {
     }
 
     void deleteRunFromLibrary(String id) {
+        if (busy) return;
         setBusy(true, "Deleting run");
         executor.submit(() -> {
             try {
@@ -1782,7 +1861,7 @@ public final class MainActivity extends Activity {
             bindExportIconPreview(iconPreview, resetIconBtn);
         });
 
-        dialog.show();
+        showTrackedDialog(dialog);
     }
 
     private void launchApkSavePicker(Project target, String appName, boolean showDevTools, String accentHex) {
@@ -1944,13 +2023,20 @@ public final class MainActivity extends Activity {
         });
     }
 
+    @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
-        if (evaluationController.isRunning()) {
-            evaluationController.cancelActive(this);
+        handleBackNavigation(true);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void handleBackNavigation(boolean fromLegacyBack) {
+        if (session.evaluationController.isRunning()) {
+            session.evaluationController.cancelActive(this);
             return;
         }
         if (busy) {
+            Toast.makeText(this, "Wait for the current task to finish.", Toast.LENGTH_SHORT).show();
             return;
         }
         if (screen == RUN_DETAIL) {
@@ -1959,8 +2045,10 @@ public final class MainActivity extends Activity {
             render();
         } else if (session.state == TestState.RESULT || session.state == TestState.FAILED) {
             editTest(false);
-        } else {
+        } else if (fromLegacyBack) {
             super.onBackPressed();
+        } else {
+            finish();
         }
     }
 

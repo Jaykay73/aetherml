@@ -62,7 +62,7 @@ final class LibraryScreens {
         }
         box.addView(accGroup);
 
-        new AlertDialog.Builder(activity)
+        activity.showTrackedDialog(new AlertDialog.Builder(activity)
                 .setTitle("Runtime settings")
                 .setView(box)
                 .setNegativeButton("Cancel", null)
@@ -79,7 +79,7 @@ final class LibraryScreens {
                     updated.save(activity);
                     activity.applyRuntimeConfig(updated);
                 })
-                .show();
+                .create());
     }
 
     static void showProjects(MainActivity activity, ProjectStore store, Project activeProject) {
@@ -121,7 +121,11 @@ final class LibraryScreens {
                                         AppTheme.activeAccent, AppTheme.activeAccentOnPrimary));
                             }
                             item.addView(row);
-                            item.setOnClickListener(v -> activity.selectProjectFromLibrary(id));
+                            item.setOnClickListener(v -> {
+                                if (!activity.isBusy()) {
+                                    activity.selectProjectFromLibrary(id);
+                                }
+                            });
                             page.addView(item, lp);
                         }
                     }
@@ -143,11 +147,12 @@ final class LibraryScreens {
     }
 
     private static void confirmDeleteProject(MainActivity activity, ProjectStore store, Project selected) {
-        new AlertDialog.Builder(activity).setTitle("Delete " + selected.name + "?")
+        if (activity.isBusy()) return;
+        activity.showTrackedDialog(new AlertDialog.Builder(activity).setTitle("Delete " + selected.name + "?")
                 .setMessage("This removes the installed project from this phone. You can manage its saved runs in Run history.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Delete", (dialog, which) -> activity.deleteProjectFromLibrary(selected.id))
-                .show();
+                .create());
     }
 
     static void showHistory(MainActivity activity, RunStore runStore, int offset, String notice) {
@@ -190,7 +195,11 @@ final class LibraryScreens {
                     12, AppTheme.MUTED, false);
             dateView.setPadding(0, activity.dp(4), 0, 0);
             entry.addView(dateView);
-            entry.setOnClickListener(v -> openRun(activity, runStore, record.id));
+            entry.setOnClickListener(v -> {
+                if (!activity.isBusy()) {
+                    openRun(activity, runStore, record.id);
+                }
+            });
         }
         if (records.size() > RunStore.PAGE_SIZE) {
             activity.button(page, "Older runs", false, () -> showHistory(activity, runStore, offset + RunStore.PAGE_SIZE, ""));
@@ -278,10 +287,11 @@ final class LibraryScreens {
     }
 
     private static void confirmDeleteRun(MainActivity activity, RunStore runStore, RunStore.Record record) {
-        new AlertDialog.Builder(activity).setTitle("Delete this run?")
+        if (activity.isBusy()) return;
+        activity.showTrackedDialog(new AlertDialog.Builder(activity).setTitle("Delete this run?")
                 .setMessage("This removes the result and its log from this phone.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Delete", (dialog, which) -> activity.deleteRunFromLibrary(record.id()))
-                .show();
+                .create());
     }
 }
