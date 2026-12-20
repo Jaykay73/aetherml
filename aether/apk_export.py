@@ -515,6 +515,16 @@ class _AlignedZipWriter:
         self._offset = 0
         self._records: list[tuple[bytes, int, int, int, int, int]] = []
 
+    def close(self) -> None:
+        if not self._fp.closed:
+            self._fp.close()
+
+    def __enter__(self) -> "_AlignedZipWriter":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
     def _write(self, chunk: bytes) -> None:
         self._fp.write(chunk)
         self._offset += len(chunk)
@@ -629,7 +639,7 @@ class _AlignedZipWriter:
         )
         self._write(eocd)
         total = self._offset
-        self._fp.close()
+        self.close()
         return cd_offset, eocd_offset, total
 
 
@@ -1084,32 +1094,32 @@ def export_standalone_apk(
     launcher_icons_replaced = 0
     with TemporaryDirectory() as tmp:
         unsigned_path = Path(tmp) / "unsigned.apk"
-        writer = _AlignedZipWriter(unsigned_path)
-        with zipfile.ZipFile(template, "r") as tpl_zip:
-            for info in tpl_zip.infolist():
-                if info.is_dir() or _should_skip_entry(info.filename, keep_runtime):
-                    continue
-                if info.filename == "AndroidManifest.xml":
-                    patched = patch_axml(tpl_zip.read(info.filename), replacements)
-                    writer.add_deflated_bytes("AndroidManifest.xml", patched)
-                elif info.filename in icon_overrides:
-                    replacement = icon_overrides[info.filename]
-                    launcher_icons_replaced += 1
-                    if info.compress_type == zipfile.ZIP_STORED:
-                        writer.add_stored_bytes(info.filename, replacement, ALIGN_STORED)
+        with _AlignedZipWriter(unsigned_path) as writer:
+            with zipfile.ZipFile(template, "r") as tpl_zip:
+                for info in tpl_zip.infolist():
+                    if info.is_dir() or _should_skip_entry(info.filename, keep_runtime):
+                        continue
+                    if info.filename == "AndroidManifest.xml":
+                        patched = patch_axml(tpl_zip.read(info.filename), replacements)
+                        writer.add_deflated_bytes("AndroidManifest.xml", patched)
+                    elif info.filename in icon_overrides:
+                        replacement = icon_overrides[info.filename]
+                        launcher_icons_replaced += 1
+                        if info.compress_type == zipfile.ZIP_STORED:
+                            writer.add_stored_bytes(info.filename, replacement, ALIGN_STORED)
+                        else:
+                            writer.add_deflated_bytes(info.filename, replacement)
+                    elif info.compress_type == zipfile.ZIP_STORED:
+                        align = ALIGN_NATIVE_LIB if (info.filename.startswith("lib/") and info.filename.endswith(".so")) else ALIGN_STORED
+                        with tpl_zip.open(info, "r") as member_fp:
+                            writer.add_stored_stream(info.filename, member_fp, info.file_size, info.CRC, align)
                     else:
-                        writer.add_deflated_bytes(info.filename, replacement)
-                elif info.compress_type == zipfile.ZIP_STORED:
-                    align = ALIGN_NATIVE_LIB if (info.filename.startswith("lib/") and info.filename.endswith(".so")) else ALIGN_STORED
-                    with tpl_zip.open(info, "r") as member_fp:
-                        writer.add_stored_stream(info.filename, member_fp, info.file_size, info.CRC, align)
-                else:
-                    writer.add_deflated_bytes(info.filename, tpl_zip.read(info.filename))
-        if in_app_icon_png is not None:
-            writer.add_stored_bytes("assets/standalone/icon.png", in_app_icon_png, ALIGN_STORED)
-        writer.add_stored_file("assets/standalone/project.aether", bundle, ALIGN_STORED)
-        writer.add_deflated_bytes("assets/standalone/config.json", config_bytes)
-        cd_offset, eocd_offset, total_len = writer.finish()
+                        writer.add_deflated_bytes(info.filename, tpl_zip.read(info.filename))
+            if in_app_icon_png is not None:
+                writer.add_stored_bytes("assets/standalone/icon.png", in_app_icon_png, ALIGN_STORED)
+            writer.add_stored_file("assets/standalone/project.aether", bundle, ALIGN_STORED)
+            writer.add_deflated_bytes("assets/standalone/config.json", config_bytes)
+            cd_offset, eocd_offset, total_len = writer.finish()
 
         sign_apk_v2(unsigned_path, cd_offset, eocd_offset, total_len, out, private_key, cert_der, spki_der)
 

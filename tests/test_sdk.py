@@ -334,6 +334,17 @@ class SDKTests(unittest.TestCase):
                 with self.assertRaisesRegex(SpecError, "Could not load signing certificate"):
                     load_or_create_signing_identity(key_file, bad_cert)
 
+    def test_aligned_zip_writer_closes_handle_on_exception(self):
+        from aether.apk_export import _AlignedZipWriter
+
+        with self.assertRaisesRegex(RuntimeError, "simulated export failure"):
+            with TemporaryDirectory() as tmp:
+                out_zip = Path(tmp) / "unsigned.apk"
+                with _AlignedZipWriter(out_zip) as writer:
+                    writer.add_deflated_bytes("hello.txt", b"hello")
+                    raise RuntimeError("simulated export failure")
+        self.assertTrue(writer._fp.closed)
+
 
 if __name__ == "__main__":
     unittest.main()
