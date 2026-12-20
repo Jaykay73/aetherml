@@ -148,7 +148,7 @@ final class TabularForm {
                 entry.setSingleLine(true);
                 if (!rangeHint.isEmpty()) {
                     entry.setHint(rangeHint);
-                    entry.setHintTextColor(0xFF93A1B5);
+                    entry.setHintTextColor(AppTheme.MUTED);
                 }
                 entry.setText(field.has("default") ? NumericText.display(field.get("default")) : "");
                 entry.addTextChangedListener(watcher(entry, changed));
