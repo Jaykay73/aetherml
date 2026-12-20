@@ -109,7 +109,20 @@ public final class ApkExportTest {
         File keyFile = new File(work, "test_key.pkcs8");
         File certFile = new File(work, "test_cert.der");
         ApkV2Signer.SigningIdentity identity = ApkV2Signer.loadOrCreateIdentity(keyFile, certFile);
-        ApkV2Signer.signV2(unsignedApk, layout, signedApk, identity);
+        ApkV2Signer.SigningIdentity reloaded = ApkV2Signer.loadOrCreateIdentity(keyFile, certFile);
+        assert java.util.Arrays.equals(identity.certDer, reloaded.certDer);
+
+        // Overwrite keyFile with a different EC key to simulate a partial/mismatched write:
+        // loadOrCreateIdentity must detect the mismatch and regenerate a consistent pair.
+        File otherKey = new File(work, "other_key.pkcs8");
+        File otherCert = new File(work, "other_cert.der");
+        ApkV2Signer.SigningIdentity other = ApkV2Signer.loadOrCreateIdentity(otherKey, otherCert);
+        try (FileOutputStream out = new FileOutputStream(keyFile)) {
+            out.write(other.privateKey.getEncoded());
+        }
+        ApkV2Signer.SigningIdentity healed = ApkV2Signer.loadOrCreateIdentity(keyFile, certFile);
+        assert !java.util.Arrays.equals(identity.certDer, healed.certDer);
+        ApkV2Signer.signV2(unsignedApk, layout, signedApk, healed);
 
         // Verify stored data offsets and APK Sig Block 42 magic
         byte[] signedBytes = new byte[(int) signedApk.length()];
