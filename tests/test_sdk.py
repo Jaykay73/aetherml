@@ -345,6 +345,79 @@ class SDKTests(unittest.TestCase):
                     raise RuntimeError("simulated export failure")
         self.assertTrue(writer._fp.closed)
 
+    def test_resolve_arsc_icon_overrides_handles_shortened_paths(self):
+        import struct
+        from aether.apk_export import _resolve_arsc_icon_overrides
+
+        def make_string_pool(items: list[str]) -> bytes:
+            enc = bytearray()
+            offsets = []
+            for s in items:
+                offsets.append(len(enc))
+                raw = s.encode("utf-8")
+                enc.extend([len(s), len(raw)])
+                enc.extend(raw)
+                enc.append(0)
+            while len(enc) % 4:
+                enc.append(0)
+            hdr_size = 28
+            sstart = hdr_size + len(items) * 4
+            chunk_size = sstart + len(enc)
+            out = bytearray(
+                struct.pack(
+                    "<HHIIIIII",
+                    0x0001, hdr_size, chunk_size,
+                    len(items), 0, 1 << 8, sstart, 0,
+                )
+            )
+            for off in offsets:
+                out.extend(struct.pack("<I", off))
+            out.extend(enc)
+            return bytes(out)
+
+        global_pool = make_string_pool(["res/8c.png", "res/FS.png", "res/a1.xml"])
+        type_pool = make_string_pool(["drawable", "mipmap"])
+        key_pool = make_string_pool(["ic_launcher_foreground", "ic_launcher"])
+
+        # Build two RES_TABLE_TYPE_TYPE chunks: drawable (nodpi=65535 -> res/8c.png) and mipmap (xxhdpi=480 -> res/FS.png)
+        def make_type_chunk(tid: int, density: int, key_idx: int, str_idx: int) -> bytes:
+            config = bytearray(48)
+            struct.pack_into("<I", config, 0, 48)
+            struct.pack_into("<H", config, 14, density)
+            thdr = 20 + len(config)
+            estart = thdr + 4
+            entry = struct.pack("<HHI", 8, 0, key_idx) + struct.pack("<HBBI", 8, 0, 0x03, str_idx)
+            csize = estart + len(entry)
+            return (
+                struct.pack("<HHIBBHII", 0x0201, thdr, csize, tid, 0, 0, 1, estart)
+                + bytes(config)
+                + struct.pack("<I", 0)
+                + entry
+            )
+
+        pkg_hdr = bytearray(288)
+        t1 = make_type_chunk(1, 65535, 0, 0)
+        t2 = make_type_chunk(2, 480, 1, 1)
+        t3_xml = make_type_chunk(2, 65534, 1, 2)
+        type_off = 288
+        key_off = type_off + len(type_pool)
+        pkg_body = type_pool + key_pool + t1 + t2 + t3_xml
+        pkg_size = 288 + len(pkg_body)
+        struct.pack_into("<HHI", pkg_hdr, 0, 0x0200, 288, pkg_size)
+        struct.pack_into("<I", pkg_hdr, 8, 0x7F)
+        struct.pack_into("<III", pkg_hdr, 268, type_off, len(type_pool), key_off)
+        pkg = bytes(pkg_hdr) + pkg_body
+
+        arsc = struct.pack("<HHII", 0x0002, 12, 12 + len(global_pool) + len(pkg), 1) + global_pool + pkg
+        overrides = {
+            "res/drawable-nodpi-v4/ic_launcher_foreground.png": b"FG_PNG",
+            "res/mipmap-xxhdpi-v4/ic_launcher.png": b"XXHDPI_PNG",
+        }
+        resolved = _resolve_arsc_icon_overrides(overrides, arsc)
+        self.assertEqual(resolved.get("res/8c.png"), b"FG_PNG")
+        self.assertEqual(resolved.get("res/FS.png"), b"XXHDPI_PNG")
+        self.assertNotIn("res/a1.xml", resolved)
+
 
 if __name__ == "__main__":
     unittest.main()
