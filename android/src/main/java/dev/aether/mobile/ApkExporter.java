@@ -82,9 +82,7 @@ final class ApkExporter {
         if (project == null) {
             throw new IOException("Open a project before exporting a standalone APK.");
         }
-        String appName = (customAppName == null || customAppName.trim().isEmpty())
-                ? project.name
-                : customAppName.trim();
+        String appName = AxmlPatcher.sanitizeAppName(customAppName, project.name);
         String appId = AxmlPatcher.sanitizePackageId(project.id);
         Map<String, String> replacements = AxmlPatcher.standaloneReplacements(appName, appId);
         String normAccent = StandaloneTheme.normalizeHex(accentColorHex);
