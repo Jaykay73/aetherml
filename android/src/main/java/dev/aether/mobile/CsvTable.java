@@ -95,19 +95,17 @@ final class CsvTable {
             text = text.substring(1);
         }
 
-        List<List<String>> parsedRecords = parseRecords(text);
-        List<String> headers = null;
+        List<String> headers = new ArrayList<>();
         Map<String, Integer> headerIndex = new LinkedHashMap<>();
         Map<String, String> lowerToHeader = new LinkedHashMap<>();
         List<Row> rows = new ArrayList<>();
-        int dataRowNum = 0;
+        int[] dataRowNum = new int[1];
 
-        for (List<String> record : parsedRecords) {
+        streamRecords(text, record -> {
             if (isBlankRecord(record)) {
-                continue;
+                return;
             }
-            if (headers == null) {
-                headers = new ArrayList<>(record.size());
+            if (headers.isEmpty()) {
                 for (int i = 0; i < record.size(); i++) {
                     String col = record.get(i).trim();
                     if (col.isEmpty()) {
@@ -120,30 +118,34 @@ final class CsvTable {
                     headerIndex.put(col, i);
                     lowerToHeader.putIfAbsent(col.toLowerCase(Locale.ROOT), col);
                 }
-                continue;
+                return;
             }
             if (record.size() > headers.size()) {
-                throw new IOException("Row " + (dataRowNum + 1) + " has " + record.size()
+                throw new IOException("Row " + (dataRowNum[0] + 1) + " has " + record.size()
                         + " columns, expected " + headers.size() + ".");
             }
-            dataRowNum++;
-            if (dataRowNum > maxRows) {
+            dataRowNum[0]++;
+            if (dataRowNum[0] > maxRows) {
                 throw new IOException("Evaluation CSV exceeds the " + maxRows + " row limit.");
             }
             String[] cells = new String[headers.size()];
             for (int i = 0; i < headers.size(); i++) {
                 cells[i] = i < record.size() ? record.get(i) : "";
             }
-            rows.add(new Row(dataRowNum, cells, headerIndex));
-        }
+            rows.add(new Row(dataRowNum[0], cells, headerIndex));
+        });
 
-        if (headers == null) {
+        if (headers.isEmpty()) {
             throw new IOException("Evaluation CSV is empty.");
         }
         if (rows.isEmpty()) {
             throw new IOException("Evaluation CSV has headers but no data rows.");
         }
         return new CsvTable(headers, headerIndex, lowerToHeader, rows);
+    }
+
+    private interface RecordConsumer {
+        void accept(List<String> record) throws IOException;
     }
 
     private static boolean isBlankRecord(List<String> record) {
@@ -158,8 +160,7 @@ final class CsvTable {
         return true;
     }
 
-    private static List<List<String>> parseRecords(String text) throws IOException {
-        List<List<String>> records = new ArrayList<>();
+    private static void streamRecords(String text, RecordConsumer consumer) throws IOException {
         List<String> currentRow = new ArrayList<>();
         StringBuilder field = new StringBuilder();
         boolean inQuotes = false;
@@ -192,14 +193,14 @@ final class CsvTable {
                         i++;
                     }
                     currentRow.add(field.toString());
-                    records.add(currentRow);
+                    consumer.accept(currentRow);
                     currentRow = new ArrayList<>();
                     field.setLength(0);
                     justClosedQuote = false;
                     atFieldStart = true;
                 } else if (ch == '\n') {
                     currentRow.add(field.toString());
-                    records.add(currentRow);
+                    consumer.accept(currentRow);
                     currentRow = new ArrayList<>();
                     field.setLength(0);
                     justClosedQuote = false;
@@ -220,13 +221,13 @@ final class CsvTable {
                         i++;
                     }
                     currentRow.add(field.toString());
-                    records.add(currentRow);
+                    consumer.accept(currentRow);
                     currentRow = new ArrayList<>();
                     field.setLength(0);
                     atFieldStart = true;
                 } else if (ch == '\n') {
                     currentRow.add(field.toString());
-                    records.add(currentRow);
+                    consumer.accept(currentRow);
                     currentRow = new ArrayList<>();
                     field.setLength(0);
                     atFieldStart = true;
@@ -241,8 +242,7 @@ final class CsvTable {
         }
         if (field.length() > 0 || !currentRow.isEmpty() || justClosedQuote) {
             currentRow.add(field.toString());
-            records.add(currentRow);
+            consumer.accept(currentRow);
         }
-        return records;
     }
 }

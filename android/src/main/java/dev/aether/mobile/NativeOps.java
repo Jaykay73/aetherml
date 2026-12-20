@@ -52,22 +52,6 @@ final class NativeOps {
             }
         }
 
-        float[] src = new float[srcH * srcW * channels];
-        if (grayscale) {
-            for (int i = 0; i < srcH * srcW; i++) {
-                int p = argb[i];
-                src[i] = ((p >> 16) & 0xff) * 0.299f + ((p >> 8) & 0xff) * 0.587f + (p & 0xff) * 0.114f;
-            }
-        } else {
-            for (int i = 0; i < srcH * srcW; i++) {
-                int p = argb[i];
-                int base = i * 3;
-                src[base] = (p >> 16) & 0xff;
-                src[base + 1] = (p >> 8) & 0xff;
-                src[base + 2] = p & 0xff;
-            }
-        }
-
         int total = dstH * dstW * channels;
         float[] resized = new float[total];
         if (nearest) {
@@ -83,10 +67,14 @@ final class NativeOps {
                 int rowSrc = iy * srcW;
                 int rowDst = y * dstW;
                 for (int x = 0; x < dstW; x++) {
-                    int sBase = (rowSrc + xs[x]) * channels;
+                    int p = argb[rowSrc + xs[x]];
                     int dBase = (rowDst + x) * channels;
-                    for (int c = 0; c < channels; c++) {
-                        resized[dBase + c] = src[sBase + c];
+                    if (grayscale) {
+                        resized[dBase] = pixelLuma(p);
+                    } else {
+                        resized[dBase] = (p >> 16) & 0xff;
+                        resized[dBase + 1] = (p >> 8) & 0xff;
+                        resized[dBase + 2] = p & 0xff;
                     }
                 }
             }
@@ -115,15 +103,26 @@ final class NativeOps {
                 for (int x = 0; x < dstW; x++) {
                     float fx = fxs[x];
                     float oneMinusFx = 1.0f - fx;
-                    int s00 = (row0 + x0s[x]) * channels;
-                    int s01 = (row0 + x1s[x]) * channels;
-                    int s10 = (row1 + x0s[x]) * channels;
-                    int s11 = (row1 + x1s[x]) * channels;
+                    int p00 = argb[row0 + x0s[x]];
+                    int p01 = argb[row0 + x1s[x]];
+                    int p10 = argb[row1 + x0s[x]];
+                    int p11 = argb[row1 + x1s[x]];
                     int dBase = (rowDst + x) * channels;
-                    for (int c = 0; c < channels; c++) {
-                        float top = src[s00 + c] * oneMinusFx + src[s01 + c] * fx;
-                        float bot = src[s10 + c] * oneMinusFx + src[s11 + c] * fx;
-                        resized[dBase + c] = top * oneMinusFy + bot * fy;
+                    if (grayscale) {
+                        float top = pixelLuma(p00) * oneMinusFx + pixelLuma(p01) * fx;
+                        float bot = pixelLuma(p10) * oneMinusFx + pixelLuma(p11) * fx;
+                        resized[dBase] = top * oneMinusFy + bot * fy;
+                    } else {
+                        for (int c = 0; c < 3; c++) {
+                            int shift = (2 - c) * 8;
+                            float v00 = (p00 >> shift) & 0xff;
+                            float v01 = (p01 >> shift) & 0xff;
+                            float v10 = (p10 >> shift) & 0xff;
+                            float v11 = (p11 >> shift) & 0xff;
+                            float top = v00 * oneMinusFx + v01 * fx;
+                            float bot = v10 * oneMinusFx + v11 * fx;
+                            resized[dBase + c] = top * oneMinusFy + bot * fy;
+                        }
                     }
                 }
             }
@@ -743,15 +742,6 @@ final class NativeOps {
         if (nFrames <= 0) {
             throw new IllegalArgumentException("WAV file contains no audio samples.");
         }
-        double[] mono = new double[nFrames];
-        for (int i = 0; i < nFrames; i++) {
-            double sum = 0.0;
-            int pos = dataStart + i * frameBytes;
-            for (int c = 0; c < channels; c++) {
-                sum += buf.getShort(pos + c * 2);
-            }
-            mono[i] = (sum / channels) / 32768.0;
-        }
         float[] out = new float[maxSamples];
         if (srcRate != targetSampleRate) {
             double ratio = srcRate / (double) targetSampleRate;
@@ -762,15 +752,30 @@ final class NativeOps {
                 int i0 = Math.min((int) Math.floor(pos), nFrames - 1);
                 int i1 = Math.min(i0 + 1, nFrames - 1);
                 double frac = pos - i0;
-                out[i] = (float) (mono[i0] * (1.0 - frac) + mono[i1] * frac);
+                double m0 = monoSample(buf, dataStart, frameBytes, channels, i0);
+                double m1 = i1 == i0 ? m0 : monoSample(buf, dataStart, frameBytes, channels, i1);
+                out[i] = (float) (m0 * (1.0 - frac) + m1 * frac);
             }
         } else {
             int take = Math.min(nFrames, maxSamples);
             for (int i = 0; i < take; i++) {
-                out[i] = (float) mono[i];
+                out[i] = (float) monoSample(buf, dataStart, frameBytes, channels, i);
             }
         }
         return out;
+    }
+
+    private static float pixelLuma(int p) {
+        return ((p >> 16) & 0xff) * 0.299f + ((p >> 8) & 0xff) * 0.587f + (p & 0xff) * 0.114f;
+    }
+
+    private static double monoSample(ByteBuffer buf, int dataStart, int frameBytes, int channels, int frameIndex) {
+        double sum = 0.0;
+        int pos = dataStart + frameIndex * frameBytes;
+        for (int c = 0; c < channels; c++) {
+            sum += buf.getShort(pos + c * 2);
+        }
+        return (sum / channels) / 32768.0;
     }
 
     private static double[][] melFilterbank(int sampleRate, int frameLength, int nMels) {
