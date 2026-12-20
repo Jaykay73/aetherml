@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.8.7] - 2026-12-20
+
+### Added
+- **Consumer Standalone Result UX & Branding (`--icon`, `--accent-color`):** Standalone APKs without `--show-dev-tools` now present a clean consumer result card with a collapsed **Technical details** drawer, optional custom launcher icon (replaces all 12 density/adaptive icon PNGs), and custom accent theme color in both CLI (`aether export-apk`) and Android on-phone export (#31).
+- **Washington House Price Predictor Example:** Added `examples/house_price/` ONNX regression pipeline, test set (`test.csv`), and documentation (#30).
+- **Explicit `Example` Tolerances:** Added `abs_tol` and `rel_tol` parameters on `Example` in Python and Android `PipelineRunner.java` so regression checks can specify absolute error bounds cleanly (#38).
+- **PR CI Guardrails:** Added automated GitHub Actions PR verification (`python-and-jvm`, `android`, `packaging-and-export`, and strict Playwright/axe `site-check`) (#27, #36).
+
+### Security
+- **Template APK Signature & Certificate Pinning (`PY-1`):** `aether export-apk` now verifies APK Signature Scheme v2 content digests, cryptographic signatures, and the pinned official AetherML publisher certificate SHA-256 fingerprint on downloaded and cached template APKs, enforces a 128 MiB download cap, and removes the mutable `/releases/latest/` fallback (#40).
+- **ZIP Bomb & Symlink Protection (`PY-2`):** Bundle verification and evaluation now enforce actual decompressed byte caps (`_read_bounded`), a 1,024-entry archive cap, and reject ZIP symlinks in `aether/bundle.py` and `aether/eval.py` (#39).
+
+### Fixed
+- **Android 15 Edge-to-Edge Insets & System Bars (`A-UI-1`):** Migrated `MainActivity` and `ScanActivity` to `WindowInsetsCompat` (`systemBars | displayCutout | ime`) across all 4 edges and `WindowInsetsControllerCompat` for both status and navigation bar contrast (#43).
+- **Consumer Standalone `Run details` Parity (`A-UI-2`):** `LibraryScreens.showRun()` now respects consumer standalone mode, hiding dev hardware telemetry, Bundle SHA-256 chip, and JSON export while collapsing technical details (#42).
+- **Audio Resampling 32-Bit Overflow (`A-CORE-1`):** Widened `nFrames * targetSampleRate` to 64-bit `long` in `NativeOps.decodeWavPcm16` so >3.1s 44.1 kHz clips resample accurately instead of truncating to silence (#41).
+- **`aether serve --watch` Reload Crash (`PY-4`):** Isolated spec module loading and compiled fresh from source bytes so hot-reloading never collides with `sys.modules` or stale `.pyc` caches (#37).
+- **`house_price` Example Tolerance (`PY-5`):** Switched `examples/house_price/app.py` from `tolerance=5.0` to `abs_tol=5.0` (#38).
+- **Website, Docs & Accessibility:** Restored canonical Apache 2.0 license (#14), fixed `ImagePreprocess.size` `(height, width)` order (#35), fixed duplicate `.bench-note` blocks (#32), fixed `404.html` layout & root-relative paths (#33), eliminated mobile navbar overflow (#34), and shipped WCAG AA contrast, focus indicators, ARIA tabs, and mobile responsive cards (#16–#26).
+- **Dependencies:** Updated `com.google.zxing:core` to `3.5.4` (#28).
+
 ## [0.8.6] - 2026-12-12
 
 ### Added
