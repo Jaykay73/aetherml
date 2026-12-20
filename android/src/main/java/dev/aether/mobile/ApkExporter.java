@@ -125,6 +125,12 @@ final class ApkExporter {
             ApkV2Signer.ZipLayout layout;
             try (ZipFile template = new ZipFile(sourceApk);
                     ApkV2Signer.AlignedZipWriter writer = new ApkV2Signer.AlignedZipWriter(tempUnsigned)) {
+                if (icons != null) {
+                    ZipEntry arscEntry = template.getEntry("resources.arsc");
+                    if (arscEntry != null) {
+                        applyArscIconPaths(icons.entries, ApkV2Signer.readStream(template.getInputStream(arscEntry)));
+                    }
+                }
                 for (Enumeration<? extends ZipEntry> it = template.entries(); it.hasMoreElements();) {
                     ZipEntry entry = it.nextElement();
                     String name = entry.getName();
@@ -400,5 +406,221 @@ final class ApkExporter {
             }
         }
         return Pairing.hex(digest.digest());
+    }
+
+    private static final int RES_TABLE_TYPE = 0x0002;
+    private static final int RES_STRING_POOL_TYPE = 0x0001;
+    private static final int RES_TABLE_PACKAGE_TYPE = 0x0200;
+    private static final int RES_TABLE_TYPE_TYPE = 0x0201;
+
+    static void applyArscIconPaths(Map<String, byte[]> entries, byte[] arsc) {
+        if (entries == null || arsc == null || arsc.length < 12) return;
+        int rootType = u16(arsc, 0);
+        int rootHdr = u16(arsc, 2);
+        long rootSize = u32(arsc, 4);
+        if (rootType != RES_TABLE_TYPE || rootHdr < 12 || rootSize > arsc.length) return;
+
+        int pos = rootHdr;
+        String[] globalStrings = new String[0];
+        while (pos + 8 <= rootSize) {
+            int ctype = u16(arsc, pos);
+            int chdr = u16(arsc, pos + 2);
+            long csize = u32(arsc, pos + 4);
+            if (csize < 8 || pos + csize > rootSize) break;
+            if (ctype == RES_STRING_POOL_TYPE) {
+                globalStrings = readArscStringPool(arsc, pos);
+            } else if (ctype == RES_TABLE_PACKAGE_TYPE && chdr >= 284 && pos + 284 <= pos + csize) {
+                long typeOff = u32(arsc, pos + 268);
+                long keyOff = u32(arsc, pos + 276);
+                String[] typeStrings = (typeOff < csize) ? readArscStringPool(arsc, pos + (int) typeOff) : new String[0];
+                String[] keyStrings = (keyOff < csize) ? readArscStringPool(arsc, pos + (int) keyOff) : new String[0];
+                int sub = pos + chdr;
+                long pkgEnd = pos + csize;
+                while (sub + 8 <= pkgEnd) {
+                    int st = u16(arsc, sub);
+                    int shdr = u16(arsc, sub + 2);
+                    long ssize = u32(arsc, sub + 4);
+                    if (ssize < 8 || sub + ssize > pkgEnd) break;
+                    if (st == RES_TABLE_TYPE_TYPE && shdr >= 36 && sub + 36 <= sub + ssize) {
+                        int tid = arsc[sub + 8] & 0xFF;
+                        int tflags = arsc[sub + 9] & 0xFF;
+                        long ecount = u32(arsc, sub + 12);
+                        long estart = u32(arsc, sub + 16);
+                        int density = u16(arsc, sub + 34);
+                        String tname = (tid >= 1 && tid <= typeStrings.length) ? typeStrings[tid - 1] : "";
+                        if ("drawable".equals(tname) || "mipmap".equals(tname)) {
+                            int offBase = sub + shdr;
+                            long subEnd = sub + ssize;
+                            for (long idx = 0; idx < ecount; idx++) {
+                                long eoff;
+                                if ((tflags & 0x01) != 0) {
+                                    long p = offBase + idx * 4L;
+                                    if (p + 4 > subEnd) break;
+                                    eoff = (long) u16(arsc, (int) p + 2) * 4L;
+                                } else if ((tflags & 0x02) != 0) {
+                                    long p = offBase + idx * 2L;
+                                    if (p + 2 > subEnd) break;
+                                    int off16 = u16(arsc, (int) p);
+                                    if (off16 == 0xFFFF) continue;
+                                    eoff = (long) off16 * 4L;
+                                } else {
+                                    long p = offBase + idx * 4L;
+                                    if (p + 4 > subEnd) break;
+                                    long off32 = u32(arsc, (int) p);
+                                    if (off32 == 0xFFFFFFFFL) continue;
+                                    eoff = off32;
+                                }
+                                long eposL = sub + estart + eoff;
+                                if (eposL < 0 || eposL + 8 > subEnd) continue;
+                                int epos = (int) eposL;
+                                int esize = u16(arsc, epos);
+                                int eflags = u16(arsc, epos + 2);
+                                int keyIdx;
+                                int dtype;
+                                long data;
+                                if ((eflags & 0x0008) != 0) {
+                                    keyIdx = esize;
+                                    dtype = (eflags >>> 8) & 0xFF;
+                                    data = u32(arsc, epos + 4);
+                                } else if ((eflags & 0x0001) != 0) {
+                                    continue;
+                                } else {
+                                    if (eposL + esize + 8 > subEnd) continue;
+                                    keyIdx = (int) u32(arsc, epos + 4);
+                                    dtype = arsc[epos + esize + 3] & 0xFF;
+                                    data = u32(arsc, epos + esize + 4);
+                                }
+                                if (dtype != 0x03 || keyIdx < 0 || keyIdx >= keyStrings.length
+                                        || data < 0 || data >= globalStrings.length) {
+                                    continue;
+                                }
+                                String kname = keyStrings[keyIdx];
+                                String resPath = globalStrings[(int) data];
+                                if (resPath == null || !resPath.toLowerCase(Locale.ROOT).endsWith(".png")) {
+                                    continue;
+                                }
+                                String canonical = null;
+                                if ("drawable".equals(tname)
+                                        && ("ic_launcher_foreground".equals(kname) || "ic_launcher_background".equals(kname))) {
+                                    canonical = "res/drawable-nodpi-v4/" + kname + ".png";
+                                } else if ("mipmap".equals(tname)
+                                        && ("ic_launcher".equals(kname) || "ic_launcher_round".equals(kname))) {
+                                    String dname = densityNameForDpi(density);
+                                    if (dname != null) {
+                                        canonical = "res/mipmap-" + dname + "-v4/" + kname + ".png";
+                                    }
+                                }
+                                if (canonical != null && entries.containsKey(canonical)) {
+                                    entries.put(resPath, entries.get(canonical));
+                                }
+                            }
+                        }
+                    }
+                    sub += (int) ssize;
+                }
+            }
+            pos += (int) csize;
+        }
+    }
+
+    private static String densityNameForDpi(int dpi) {
+        switch (dpi) {
+            case 160: return "mdpi";
+            case 240: return "hdpi";
+            case 320: return "xhdpi";
+            case 480: return "xxhdpi";
+            case 640: return "xxxhdpi";
+            default: return null;
+        }
+    }
+
+    private static String[] readArscStringPool(byte[] buf, int start) {
+        if (start < 0 || start + 28 > buf.length) return new String[0];
+        int ctype = u16(buf, start);
+        int hdrSize = u16(buf, start + 2);
+        long chunkSize = u32(buf, start + 4);
+        if (ctype != RES_STRING_POOL_TYPE || hdrSize < 28 || start + chunkSize > buf.length) {
+            return new String[0];
+        }
+        long scountL = u32(buf, start + 8);
+        long flags = u32(buf, start + 16);
+        long sstart = u32(buf, start + 20);
+        if (scountL > 1_000_000L || start + hdrSize + scountL * 4L > start + chunkSize) {
+            return new String[0];
+        }
+        int scount = (int) scountL;
+        boolean utf8 = (flags & (1L << 8)) != 0;
+        long chunkEnd = start + chunkSize;
+        long stringsAbs = start + sstart;
+        String[] out = new String[scount];
+        for (int i = 0; i < scount; i++) {
+            long rel = u32(buf, start + hdrSize + i * 4);
+            long pL = stringsAbs + rel;
+            if (pL < 0 || pL >= chunkEnd) {
+                out[i] = "";
+                continue;
+            }
+            int p = (int) pL;
+            if (utf8) {
+                int b0 = buf[p] & 0xFF;
+                p += ((b0 & 0x80) != 0) ? 2 : 1;
+                if (p >= chunkEnd) {
+                    out[i] = "";
+                    continue;
+                }
+                int l0 = buf[p++] & 0xFF;
+                int blen;
+                if ((l0 & 0x80) != 0) {
+                    if (p >= chunkEnd) {
+                        out[i] = "";
+                        continue;
+                    }
+                    blen = ((l0 & 0x7F) << 8) | (buf[p++] & 0xFF);
+                } else {
+                    blen = l0;
+                }
+                if (p + blen > chunkEnd) {
+                    out[i] = "";
+                    continue;
+                }
+                out[i] = new String(buf, p, blen, StandardCharsets.UTF_8);
+            } else {
+                if (p + 2 > chunkEnd) {
+                    out[i] = "";
+                    continue;
+                }
+                int hi = u16(buf, p);
+                p += 2;
+                int clen;
+                if ((hi & 0x8000) != 0) {
+                    if (p + 2 > chunkEnd) {
+                        out[i] = "";
+                        continue;
+                    }
+                    int lo = u16(buf, p);
+                    p += 2;
+                    clen = ((hi & 0x7FFF) << 16) | lo;
+                } else {
+                    clen = hi;
+                }
+                if ((long) p + (long) clen * 2L > chunkEnd) {
+                    out[i] = "";
+                    continue;
+                }
+                out[i] = new String(buf, p, clen * 2, StandardCharsets.UTF_16LE);
+            }
+        }
+        return out;
+    }
+
+    private static int u16(byte[] buf, int off) {
+        return (buf[off] & 0xFF) | ((buf[off + 1] & 0xFF) << 8);
+    }
+
+    private static long u32(byte[] buf, int off) {
+        return (buf[off] & 0xFFL)
+                | ((buf[off + 1] & 0xFFL) << 8)
+                | ((buf[off + 2] & 0xFFL) << 16)
+                | ((buf[off + 3] & 0xFFL) << 24);
     }
 }

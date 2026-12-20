@@ -48,6 +48,163 @@ _LAUNCHER_DENSITIES = (
 )
 
 
+_DENSITY_DPI = {
+    "mdpi": 160,
+    "hdpi": 240,
+    "xhdpi": 320,
+    "xxhdpi": 480,
+    "xxxhdpi": 640,
+}
+_DPI_TO_DENSITY = {dpi: name for name, dpi in _DENSITY_DPI.items()}
+_RES_TABLE_TYPE = 0x0002
+_RES_STRING_POOL_TYPE = 0x0001
+_RES_TABLE_PACKAGE_TYPE = 0x0200
+_RES_TABLE_TYPE_TYPE = 0x0201
+
+
+def _read_arsc_string_pool(buf: bytes, start: int) -> list[str]:
+    if start + 28 > len(buf):
+        return []
+    ctype, hdr_size, chunk_size = struct.unpack_from("<HHI", buf, start)
+    if ctype != _RES_STRING_POOL_TYPE or hdr_size < 28 or start + chunk_size > len(buf):
+        return []
+    scount, _, flags, sstart, _ = struct.unpack_from("<IIIII", buf, start + 8)
+    utf8 = bool(flags & (1 << 8))
+    strings_abs = start + sstart
+    offsets_base = start + hdr_size
+    if offsets_base + scount * 4 > start + chunk_size:
+        return []
+    out: list[str] = []
+    for i in range(scount):
+        rel = struct.unpack_from("<I", buf, offsets_base + i * 4)[0]
+        p = strings_abs + rel
+        if p >= start + chunk_size:
+            out.append("")
+            continue
+        if utf8:
+            b0 = buf[p]
+            p += 2 if (b0 & 0x80) else 1
+            if p >= start + chunk_size:
+                out.append("")
+                continue
+            l0 = buf[p]
+            p += 1
+            if l0 & 0x80:
+                if p >= start + chunk_size:
+                    out.append("")
+                    continue
+                blen = ((l0 & 0x7F) << 8) | buf[p]
+                p += 1
+            else:
+                blen = l0
+            out.append(buf[p:p + blen].decode("utf-8", errors="replace"))
+        else:
+            if p + 2 > start + chunk_size:
+                out.append("")
+                continue
+            hi = struct.unpack_from("<H", buf, p)[0]
+            p += 2
+            if hi & 0x8000:
+                if p + 2 > start + chunk_size:
+                    out.append("")
+                    continue
+                lo = struct.unpack_from("<H", buf, p)[0]
+                p += 2
+                clen = ((hi & 0x7FFF) << 16) | lo
+            else:
+                clen = hi
+            out.append(buf[p:p + clen * 2].decode("utf-16le", errors="replace"))
+    return out
+
+
+def _resolve_arsc_icon_overrides(icon_overrides: dict[str, bytes], arsc_bytes: bytes) -> dict[str, bytes]:
+    """Map logical launcher icon PNGs onto the actual ZIP paths recorded in resources.arsc."""
+    merged = dict(icon_overrides)
+    if len(arsc_bytes) < 12:
+        return merged
+    root_type, root_hdr, root_size = struct.unpack_from("<HHI", arsc_bytes, 0)
+    if root_type != _RES_TABLE_TYPE or root_hdr < 12 or root_size > len(arsc_bytes):
+        return merged
+
+    pos = root_hdr
+    global_strings: list[str] = []
+    while pos + 8 <= root_size:
+        ctype, chdr, csize = struct.unpack_from("<HHI", arsc_bytes, pos)
+        if csize < 8 or pos + csize > root_size:
+            break
+        if ctype == _RES_STRING_POOL_TYPE:
+            global_strings = _read_arsc_string_pool(arsc_bytes, pos)
+        elif ctype == _RES_TABLE_PACKAGE_TYPE and chdr >= 284 and pos + 284 <= pos + csize:
+            type_off, _, key_off = struct.unpack_from("<III", arsc_bytes, pos + 268)
+            type_strings = _read_arsc_string_pool(arsc_bytes, pos + type_off)
+            key_strings = _read_arsc_string_pool(arsc_bytes, pos + key_off)
+            sub = pos + chdr
+            pkg_end = pos + csize
+            while sub + 8 <= pkg_end:
+                st, shdr, ssize = struct.unpack_from("<HHI", arsc_bytes, sub)
+                if ssize < 8 or sub + ssize > pkg_end:
+                    break
+                if st == _RES_TABLE_TYPE_TYPE and shdr >= 36 and sub + 36 <= sub + ssize:
+                    tid, tflags, _, ecount, estart = struct.unpack_from("<BBHII", arsc_bytes, sub + 8)
+                    density = struct.unpack_from("<H", arsc_bytes, sub + 34)[0]
+                    tname = type_strings[tid - 1] if 1 <= tid <= len(type_strings) else ""
+                    if tname in ("drawable", "mipmap"):
+                        off_base = sub + shdr
+                        for idx in range(ecount):
+                            if tflags & 0x01:
+                                if off_base + (idx + 1) * 4 > sub + ssize:
+                                    break
+                                _, off16 = struct.unpack_from("<HH", arsc_bytes, off_base + idx * 4)
+                                eoff = off16 * 4
+                            elif tflags & 0x02:
+                                if off_base + (idx + 1) * 2 > sub + ssize:
+                                    break
+                                off16 = struct.unpack_from("<H", arsc_bytes, off_base + idx * 2)[0]
+                                if off16 == 0xFFFF:
+                                    continue
+                                eoff = off16 * 4
+                            else:
+                                if off_base + (idx + 1) * 4 > sub + ssize:
+                                    break
+                                off32 = struct.unpack_from("<I", arsc_bytes, off_base + idx * 4)[0]
+                                if off32 == 0xFFFFFFFF:
+                                    continue
+                                eoff = off32
+                            epos = sub + estart + eoff
+                            if epos + 8 > sub + ssize:
+                                continue
+                            esize, eflags = struct.unpack_from("<HH", arsc_bytes, epos)
+                            if eflags & 0x0008:
+                                key_idx = esize
+                                dtype = (eflags >> 8) & 0xFF
+                                data = struct.unpack_from("<I", arsc_bytes, epos + 4)[0]
+                            elif eflags & 0x0001:
+                                continue
+                            else:
+                                if epos + esize + 8 > sub + ssize:
+                                    continue
+                                key_idx = struct.unpack_from("<I", arsc_bytes, epos + 4)[0]
+                                _, _, dtype, data = struct.unpack_from("<HBBI", arsc_bytes, epos + esize)
+                            if dtype != 0x03 or not (0 <= key_idx < len(key_strings)) or not (0 <= data < len(global_strings)):
+                                continue
+                            kname = key_strings[key_idx]
+                            res_path = global_strings[data]
+                            if not res_path.lower().endswith(".png"):
+                                continue
+                            canonical = None
+                            if tname == "drawable" and kname in ("ic_launcher_foreground", "ic_launcher_background"):
+                                canonical = f"res/drawable-nodpi-v4/{kname}.png"
+                            elif tname == "mipmap" and kname in ("ic_launcher", "ic_launcher_round"):
+                                dname = _DPI_TO_DENSITY.get(density)
+                                if dname is not None:
+                                    canonical = f"res/mipmap-{dname}-v4/{kname}.png"
+                            if canonical is not None and canonical in icon_overrides:
+                                merged[res_path] = icon_overrides[canonical]
+                sub += ssize
+        pos += csize
+    return merged
+
+
 def normalize_hex_color(value: str) -> str:
     """Validate and canonicalize a 6-digit hex RGB color string to #RRGGBB."""
     raw = (value or "").strip()
@@ -1096,14 +1253,19 @@ def export_standalone_apk(
         unsigned_path = Path(tmp) / "unsigned.apk"
         with _AlignedZipWriter(unsigned_path) as writer:
             with zipfile.ZipFile(template, "r") as tpl_zip:
+                effective_icon_overrides = icon_overrides
+                if icon_overrides and "resources.arsc" in tpl_zip.namelist():
+                    effective_icon_overrides = _resolve_arsc_icon_overrides(
+                        icon_overrides, tpl_zip.read("resources.arsc")
+                    )
                 for info in tpl_zip.infolist():
                     if info.is_dir() or _should_skip_entry(info.filename, keep_runtime):
                         continue
                     if info.filename == "AndroidManifest.xml":
                         patched = patch_axml(tpl_zip.read(info.filename), replacements)
                         writer.add_deflated_bytes("AndroidManifest.xml", patched)
-                    elif info.filename in icon_overrides:
-                        replacement = icon_overrides[info.filename]
+                    elif info.filename in effective_icon_overrides:
+                        replacement = effective_icon_overrides[info.filename]
                         launcher_icons_replaced += 1
                         if info.compress_type == zipfile.ZIP_STORED:
                             writer.add_stored_bytes(info.filename, replacement, ALIGN_STORED)
