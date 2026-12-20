@@ -18,6 +18,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Verify repo integrity and release tag parity
+        env:
+          TARGET_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+        run: |
+          python -m unittest discover -s tests -p "test_repo_integrity.py" -v
+          if [ -n "$TARGET_TAG" ]; then
+            python -c 'import os, tomllib; from pathlib import Path; ver = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]; tag = os.environ["TARGET_TAG"]; assert tag == f"v{ver}", f"Release tag {tag!r} != v{ver}"; print(f"Verified {tag}")'
+          fi
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -52,14 +65,17 @@ jobs:
           gradle -p android assembleRelease
           if [ "${{ steps.keystore.outputs.configured }}" = "true" ]; then
             cp android/build/outputs/apk/release/AetherML-release.apk android/build/outputs/apk/release/AetherML.apk
-            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify android/build/outputs/apk/release/AetherML.apk
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 24 android/build/outputs/apk/release/AetherML.apk
           else
             cp android/build/outputs/apk/release/AetherML-release-unsigned.apk android/build/outputs/apk/release/AetherML.apk
           fi
+          (cd android/build/outputs/apk/release && sha256sum AetherML.apk > AetherML.apk.sha256)
       - uses: actions/upload-artifact@v7
         with:
           name: AetherML-release-apk
-          path: android/build/outputs/apk/release/AetherML.apk
+          path: |
+            android/build/outputs/apk/release/AetherML.apk
+            android/build/outputs/apk/release/AetherML.apk.sha256
       - name: Upload AetherML.apk to GitHub Release
         if: github.event_name == 'release' || inputs.tag != ''
         env:
@@ -70,4 +86,7 @@ jobs:
             exit 1
           fi
           TAG="${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}"
-          gh release upload "$TAG" android/build/outputs/apk/release/AetherML.apk --clobber
+          gh release upload "$TAG" \
+            android/build/outputs/apk/release/AetherML.apk \
+            android/build/outputs/apk/release/AetherML.apk.sha256 \
+            --clobber
