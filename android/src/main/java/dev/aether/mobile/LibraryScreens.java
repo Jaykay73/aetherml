@@ -217,6 +217,7 @@ final class LibraryScreens {
     }
 
     static void showRun(MainActivity activity, RunStore runStore, RunStore.Record record) {
+        boolean consumerMode = activity.isConsumerMode();
         LinearLayout page = activity.secondaryPage(MainActivity.RUN_DETAIL, "Run details",
                 () -> showHistory(activity, runStore, activity.historyOffset(), ""));
         LinearLayout metaCard = activity.card(page);
@@ -225,46 +226,54 @@ final class LibraryScreens {
         dateView.setPadding(0, activity.dp(4), 0, 0);
         metaCard.addView(dateView);
 
-        String deviceLine = record.deviceLine();
-        if (!deviceLine.isEmpty()) {
-            TextView devView = activity.text(deviceLine, 13, AppTheme.MUTED, false);
-            devView.setPadding(0, activity.dp(4), 0, 0);
-            metaCard.addView(devView);
-        }
+        if (!consumerMode) {
+            String deviceLine = record.deviceLine();
+            if (!deviceLine.isEmpty()) {
+                TextView devView = activity.text(deviceLine, 13, AppTheme.MUTED, false);
+                devView.setPadding(0, activity.dp(4), 0, 0);
+                metaCard.addView(devView);
+            }
 
-        JSONObject identity = record.json.optJSONObject("project");
-        String fingerprint = identity == null ? "" : identity.optString("content_sha256");
-        if (!fingerprint.isEmpty()) {
-            String shortSha = fingerprint.length() > 12
-                    ? fingerprint.substring(0, 6) + "\u2026" + fingerprint.substring(fingerprint.length() - 4)
-                    : fingerprint;
-            TextView shaChip = AppTheme.mono(activity, "Bundle SHA-256  " + shortSha + " \u00b7 Copy",
-                    11, AppTheme.MUTED, false);
-            shaChip.setSingleLine(true);
-            shaChip.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-            shaChip.setBackground(AppTheme.bordered(activity, AppTheme.SURFACE, AppTheme.BORDER, 1, 8));
-            shaChip.setPadding(activity.dp(10), activity.dp(6), activity.dp(10), activity.dp(6));
-            LinearLayout.LayoutParams shaLp = new LinearLayout.LayoutParams(-1, -2);
-            shaLp.setMargins(0, activity.dp(8), 0, 0);
-            shaChip.setOnClickListener(v -> {
-                ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
-                if (cm != null) {
-                    cm.setPrimaryClip(ClipData.newPlainText("Bundle SHA-256", fingerprint));
-                    Toast.makeText(activity, "Copied Bundle SHA-256", Toast.LENGTH_SHORT).show();
-                }
-            });
-            metaCard.addView(shaChip, shaLp);
+            JSONObject identity = record.json.optJSONObject("project");
+            String fingerprint = identity == null ? "" : identity.optString("content_sha256");
+            if (!fingerprint.isEmpty()) {
+                String shortSha = fingerprint.length() > 12
+                        ? fingerprint.substring(0, 6) + "\u2026" + fingerprint.substring(fingerprint.length() - 4)
+                        : fingerprint;
+                TextView shaChip = AppTheme.mono(activity, "Bundle SHA-256  " + shortSha + " \u00b7 Copy",
+                        11, AppTheme.MUTED, false);
+                shaChip.setSingleLine(true);
+                shaChip.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                shaChip.setBackground(AppTheme.bordered(activity, AppTheme.SURFACE, AppTheme.BORDER, 1, 8));
+                shaChip.setPadding(activity.dp(10), activity.dp(6), activity.dp(10), activity.dp(6));
+                LinearLayout.LayoutParams shaLp = new LinearLayout.LayoutParams(-1, -2);
+                shaLp.setMargins(0, activity.dp(8), 0, 0);
+                shaChip.setOnClickListener(v -> {
+                    ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("Bundle SHA-256", fingerprint));
+                        Toast.makeText(activity, "Copied Bundle SHA-256", Toast.LENGTH_SHORT).show();
+                    }
+                });
+                metaCard.addView(shaChip, shaLp);
+            }
         }
 
         LinearLayout boxes = activity.column();
-        ResultViewBuilder.renderResultAndPerformance(activity, boxes, record);
+        ResultViewBuilder.renderResultAndPerformance(activity, boxes, record, consumerMode);
         page.addView(boxes);
 
-        activity.button(page, "Save result as JSON", true, () -> activity.chooseExportLocation(record));
+        if (!consumerMode) {
+            activity.button(page, "Save result as JSON", true, () -> activity.chooseExportLocation(record));
+        }
         activity.destructiveButton(page, "Delete run", () -> confirmDeleteRun(activity, runStore, record));
 
         LinearLayout timeline = activity.column();
-        ResultViewBuilder.renderTimelineBox(activity, timeline, record, true);
+        if (consumerMode && !record.json.has("evaluation")) {
+            ResultViewBuilder.renderConsumerTechnicalDrawer(activity, timeline, record);
+        } else {
+            ResultViewBuilder.renderTimelineBox(activity, timeline, record, true);
+        }
         page.addView(timeline);
     }
 
