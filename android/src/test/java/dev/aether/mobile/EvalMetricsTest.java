@@ -112,9 +112,9 @@ public final class EvalMetricsTest {
         assert r.worst.get(3).row == 3;
         assert r.worst.get(4).row == 2;
 
-        // >20 classes produces null confusion matrix.
+        // >20 classes produces null confusion matrix and stays O(C) without allocating C x C matrix.
         EvalMetrics.ClassificationAccumulator many = new EvalMetrics.ClassificationAccumulator();
-        for (int i = 0; i < 21; i++) {
+        for (int i = 0; i < 5000; i++) {
             many.add(i + 1, "c" + i, "c" + i, 1.0);
         }
         EvalMetrics.ClassificationSummary manySum = many.finish();

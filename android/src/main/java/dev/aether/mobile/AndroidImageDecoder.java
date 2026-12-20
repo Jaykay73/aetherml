@@ -61,9 +61,13 @@ final class AndroidImageDecoder {
             }
             int[] argb = new int[w * h];
             prepared.getPixels(argb, 0, w, 0, 0, w, h);
+            prepared.recycle();
+            prepared = null;
             return NativeOps.preprocessPixels(argb, w, h, step);
         } finally {
-            prepared.recycle();
+            if (prepared != null) {
+                prepared.recycle();
+            }
         }
     }
 

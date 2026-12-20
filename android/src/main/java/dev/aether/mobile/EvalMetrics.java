@@ -271,7 +271,10 @@ final class EvalMetrics {
             for (int i = 0; i < c; i++) {
                 idxMap.put(classes.get(i), i);
             }
-            int[][] matrix = new int[c][c];
+            int[] tp = new int[c];
+            int[] support = new int[c];
+            int[] predTotal = new int[c];
+            int[][] matrix = c <= 20 ? new int[c][c] : null;
             int correct = 0;
             List<ClassificationMiss> misses = new ArrayList<>();
             boolean hasConfidence = false;
@@ -279,8 +282,13 @@ final class EvalMetrics {
             for (Sample s : samples) {
                 int r = idxMap.get(s.expected);
                 int col = idxMap.get(s.predicted);
-                matrix[r][col]++;
-                if (s.expected.equals(s.predicted)) {
+                support[r]++;
+                predTotal[col]++;
+                if (matrix != null) {
+                    matrix[r][col]++;
+                }
+                if (r == col) {
+                    tp[r]++;
                     correct++;
                 } else {
                     if (s.confidence != null) {
@@ -293,17 +301,10 @@ final class EvalMetrics {
             Map<String, ClassStats> perClass = new LinkedHashMap<>();
             double f1Sum = 0.0;
             for (int i = 0; i < c; i++) {
-                int tp = matrix[i][i];
-                int support = 0;
-                int predTotal = 0;
-                for (int j = 0; j < c; j++) {
-                    support += matrix[i][j];
-                    predTotal += matrix[j][i];
-                }
-                double precision = predTotal > 0 ? ((double) tp / predTotal) : 0.0;
-                double recall = support > 0 ? ((double) tp / support) : 0.0;
+                double precision = predTotal[i] > 0 ? ((double) tp[i] / predTotal[i]) : 0.0;
+                double recall = support[i] > 0 ? ((double) tp[i] / support[i]) : 0.0;
                 double f1 = (precision + recall) > 0.0 ? (2.0 * precision * recall / (precision + recall)) : 0.0;
-                perClass.put(classes.get(i), new ClassStats(support, precision, recall, f1));
+                perClass.put(classes.get(i), new ClassStats(support[i], precision, recall, f1));
                 f1Sum += f1;
             }
 
@@ -325,7 +326,7 @@ final class EvalMetrics {
                     f1Sum / c,
                     classes,
                     perClass,
-                    c <= 20 ? matrix : null,
+                    matrix,
                     new ArrayList<>(worst)
             );
         }
