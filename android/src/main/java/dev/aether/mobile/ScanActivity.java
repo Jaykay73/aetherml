@@ -22,7 +22,6 @@ import android.hardware.camera2.CaptureRequest;
 import android.hardware.camera2.params.StreamConfigurationMap;
 import android.media.Image;
 import android.media.ImageReader;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -33,11 +32,15 @@ import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
-import android.view.WindowInsetsController;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
@@ -85,12 +88,14 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
 
         LinearLayout overlay = new LinearLayout(this);
         overlay.setOrientation(LinearLayout.VERTICAL);
-        overlay.setOnApplyWindowInsetsListener((view, insets) -> {
+        ViewCompat.setOnApplyWindowInsetsListener(overlay, (view, insets) -> {
+            Insets bars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             view.setPadding(
-                    AppTheme.dp(this, 16),
-                    AppTheme.dp(this, 12) + insets.getSystemWindowInsetTop(),
-                    AppTheme.dp(this, 16),
-                    AppTheme.dp(this, 20) + insets.getSystemWindowInsetBottom());
+                    AppTheme.dp(this, 16) + bars.left,
+                    AppTheme.dp(this, 12) + bars.top,
+                    AppTheme.dp(this, 16) + bars.right,
+                    AppTheme.dp(this, 20) + bars.bottom);
             return insets;
         });
 
@@ -122,7 +127,7 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
         configureDarkBars();
-        overlay.requestApplyInsets();
+        ViewCompat.requestApplyInsets(overlay);
 
         previewStage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updatePreviewBounds());
 
@@ -145,19 +150,12 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
         return b;
     }
 
-    @SuppressWarnings("deprecation")
     private void configureDarkBars() {
         View decor = getWindow().getDecorView();
         if (decor == null) return;
-        if (Build.VERSION.SDK_INT >= 30) {
-            WindowInsetsController controller = getWindow().getInsetsController();
-            if (controller != null) {
-                controller.setSystemBarsAppearance(0,
-                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
-            }
-        } else {
-            decor.setSystemUiVisibility(decor.getSystemUiVisibility() & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-        }
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), decor);
+        controller.setAppearanceLightStatusBars(false);
+        controller.setAppearanceLightNavigationBars(false);
     }
 
     private void updatePreviewBounds() {
