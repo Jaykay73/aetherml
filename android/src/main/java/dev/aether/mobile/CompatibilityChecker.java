@@ -492,6 +492,9 @@ final class CompatibilityChecker {
         if (!(field.get("required") instanceof Boolean)) {
             throw fail("bundle.invalid_metadata", "Input required flag must be boolean.");
         }
+        if (Boolean.FALSE.equals(field.get("required")) && (!field.containsKey("default") || field.get("default") == null)) {
+            throw fail("adapter.validation_failed", "Optional input '" + str(field.get("name")) + "' must declare a default value.");
+        }
         if ("image".equals(kind)) {
             List<Object> formats = list(field, "formats");
             if (!Boolean.TRUE.equals(field.get("required")) || formats == null || formats.isEmpty() || formats.size() > 2

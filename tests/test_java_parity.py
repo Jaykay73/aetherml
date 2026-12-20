@@ -157,6 +157,13 @@ class JavaParityTests(unittest.TestCase):
             rejected_cap["compatibility"]["declarations"]["capabilities"] = ["unknown-cap>=1"]
             rejected_mismatch = copy.deepcopy(onnx_manifest)
             rejected_mismatch["compatibility"]["capabilities"].pop()
+            rejected_opt_no_default = copy.deepcopy(onnx_manifest)
+            rejected_opt_no_default["inputs"][0]["required"] = False
+            rejected_opt_no_default["inputs"][0].pop("default", None)
+            from aether.compatibility import assess
+            py_opt_report, _ = assess(rejected_opt_no_default, load_contract())
+            self.assertFalse(py_opt_report["compatible"])
+            self.assertTrue(any(f["code"] == "adapter.validation_failed" for f in py_opt_report["findings"]))
 
             manifests_payload = {
                 "tricky_json": json.dumps(tricky),
@@ -170,6 +177,7 @@ class JavaParityTests(unittest.TestCase):
                     {"manifest_json": json.dumps(rejected_schema), "code": "bundle.schema_unsupported", "api": 35, "abis": ["arm64-v8a"]},
                     {"manifest_json": json.dumps(rejected_cap), "code": "capability.missing", "api": 35, "abis": ["arm64-v8a"]},
                     {"manifest_json": json.dumps(rejected_mismatch), "code": "contract.requirements_mismatch", "api": 35, "abis": ["arm64-v8a"]},
+                    {"manifest_json": json.dumps(rejected_opt_no_default), "code": "adapter.validation_failed", "api": 35, "abis": ["arm64-v8a"]},
                     {"manifest_json": json.dumps(litert_manifest), "code": "android.api_conflict", "api": 27, "abis": ["arm64-v8a"]},
                     {"manifest_json": json.dumps(litert_manifest), "code": "android.abi_conflict", "api": 35, "abis": ["x86_64"]},
                 ],
