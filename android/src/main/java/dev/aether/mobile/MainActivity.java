@@ -11,17 +11,21 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.MediaStore;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -1536,13 +1540,25 @@ public final class MainActivity extends Activity {
         accentHdr.addView(accentHexView);
         box.addView(accentHdr, ahLp);
 
-        LinearLayout swatchRow = new LinearLayout(this);
-        swatchRow.setOrientation(LinearLayout.HORIZONTAL);
-        swatchRow.setGravity(Gravity.CENTER_VERTICAL);
-        final View[] swatchViews = new View[StandaloneTheme.PRESET_HEX.length];
+        LinearLayout swatchGrid = column();
+        final FrameLayout[] swatchCells = new FrameLayout[StandaloneTheme.PRESET_HEX.length];
+        final View[] swatchDots = new View[StandaloneTheme.PRESET_HEX.length];
+        final boolean[] syncingHex = new boolean[] {false};
+
+        EditText customHexInput = new EditText(this);
+        customHexInput.setSingleLine(true);
+        customHexInput.setTextSize(14);
+        customHexInput.setTextColor(INK);
+        customHexInput.setHint("Custom hex (e.g. #0F766E)");
+        customHexInput.setHintTextColor(MUTED);
+        customHexInput.setBackground(AppTheme.bordered(this, AppTheme.PAPER, AppTheme.BORDER, 1, 10));
+        customHexInput.setPadding(dp(12), dp(10), dp(12), dp(10));
+        customHexInput.setMinimumHeight(dp(48));
+        customHexInput.setText(selectedAccent[0]);
+
         Runnable refreshSwatches = () -> {
             accentHexView.setText(selectedAccent[0]);
-            for (int i = 0; i < swatchViews.length; i++) {
+            for (int i = 0; i < swatchDots.length; i++) {
                 String hex = StandaloneTheme.PRESET_HEX[i];
                 int fill = StandaloneTheme.parseColor(hex, AppTheme.COBALT);
                 boolean isSel = hex.equalsIgnoreCase(selectedAccent[0]);
@@ -1551,26 +1567,81 @@ public final class MainActivity extends Activity {
                 oval.setColor(fill);
                 oval.setStroke(isSel ? Math.max(3, dp(3)) : Math.max(1, dp(1)),
                         isSel ? AppTheme.INK : AppTheme.BORDER);
-                swatchViews[i].setBackground(oval);
+                swatchDots[i].setBackground(oval);
+                swatchCells[i].setSelected(isSel);
+                ViewCompat.setStateDescription(swatchCells[i], isSel ? "Selected" : "Not selected");
             }
         };
-        for (int i = 0; i < StandaloneTheme.PRESET_HEX.length; i++) {
-            final String hex = StandaloneTheme.PRESET_HEX[i];
-            View dot = new View(this);
-            dot.setContentDescription(StandaloneTheme.PRESET_NAMES[i] + " (" + hex + ")");
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(28), dp(28));
-            if (i > 0) {
-                dlp.setMarginStart(dp(8));
+
+        int cols = 4;
+        for (int rowIdx = 0; rowIdx < (StandaloneTheme.PRESET_HEX.length + cols - 1) / cols; rowIdx++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            for (int c = 0; c < cols; c++) {
+                int i = rowIdx * cols + c;
+                if (i >= StandaloneTheme.PRESET_HEX.length) {
+                    row.addView(new View(this), new LinearLayout.LayoutParams(0, dp(48), 1f));
+                    continue;
+                }
+                final String hex = StandaloneTheme.PRESET_HEX[i];
+                FrameLayout cell = new FrameLayout(this);
+                cell.setMinimumWidth(dp(48));
+                cell.setMinimumHeight(dp(48));
+                cell.setClickable(true);
+                cell.setFocusable(true);
+                cell.setContentDescription(StandaloneTheme.PRESET_NAMES[i] + " (" + hex + ")");
+                GradientDrawable mask = new GradientDrawable();
+                mask.setShape(GradientDrawable.OVAL);
+                mask.setColor(0xFFFFFFFF);
+                cell.setBackground(new RippleDrawable(
+                        ColorStateList.valueOf(0x220B1626), null, mask));
+
+                View dot = new View(this);
+                dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER);
+                cell.addView(dot, dotLp);
+
+                cell.setOnClickListener(v -> {
+                    selectedAccent[0] = hex;
+                    syncingHex[0] = true;
+                    customHexInput.setText(hex);
+                    customHexInput.setError(null);
+                    syncingHex[0] = false;
+                    refreshSwatches.run();
+                });
+                swatchCells[i] = cell;
+                swatchDots[i] = dot;
+                row.addView(cell, new LinearLayout.LayoutParams(0, dp(48), 1f));
             }
-            dot.setOnClickListener(v -> {
-                selectedAccent[0] = hex;
-                refreshSwatches.run();
-            });
-            swatchViews[i] = dot;
-            swatchRow.addView(dot, dlp);
+            swatchGrid.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
         refreshSwatches.run();
-        box.addView(swatchRow);
+        box.addView(swatchGrid);
+
+        customHexInput.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            public void afterTextChanged(Editable s) {
+                if (syncingHex[0]) return;
+                String raw = s == null ? "" : s.toString().trim();
+                if (raw.isEmpty()) {
+                    customHexInput.setError(null);
+                    return;
+                }
+                String norm = StandaloneTheme.normalizeHex(raw);
+                if (norm != null) {
+                    selectedAccent[0] = norm;
+                    customHexInput.setError(null);
+                    refreshSwatches.run();
+                } else {
+                    customHexInput.setError("Use 6-digit hex like #0F766E");
+                }
+            }
+        });
+        LinearLayout.LayoutParams hexLp = new LinearLayout.LayoutParams(-1, -2);
+        hexLp.setMargins(0, dp(8), 0, 0);
+        box.addView(customHexInput, hexLp);
 
         // App icon picker row
         TextView iconLbl = text("App icon (optional)", 14, INK, true);
