@@ -42,28 +42,70 @@ final class DetectionOverlay {
             return null;
         }
         Bitmap prepared = raw;
-        if ("exif".equals(orientation)) {
-            ExifInterface exif = new ExifInterface(imageFile);
-            int tag = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
-            Matrix matrix = new Matrix();
-            if (tag == ExifInterface.ORIENTATION_ROTATE_90) matrix.setRotate(90);
-            else if (tag == ExifInterface.ORIENTATION_ROTATE_180) matrix.setRotate(180);
-            else if (tag == ExifInterface.ORIENTATION_ROTATE_270) matrix.setRotate(-90);
-            if (!matrix.isIdentity()) {
-                Bitmap rotated = Bitmap.createBitmap(raw, 0, 0, raw.getWidth(), raw.getHeight(), matrix, true);
-                if (rotated != raw) {
-                    raw.recycle();
-                    prepared = rotated;
+        boolean swapsAxes = false;
+        try {
+            if ("exif".equals(orientation)) {
+                ExifInterface exif = new ExifInterface(imageFile);
+                int tag = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                Matrix matrix = new Matrix();
+                switch (tag) {
+                    case ExifInterface.ORIENTATION_FLIP_HORIZONTAL:
+                        matrix.setScale(-1f, 1f);
+                        break;
+                    case ExifInterface.ORIENTATION_ROTATE_180:
+                        matrix.setRotate(180f);
+                        break;
+                    case ExifInterface.ORIENTATION_FLIP_VERTICAL:
+                        matrix.setRotate(180f);
+                        matrix.postScale(-1f, 1f);
+                        break;
+                    case ExifInterface.ORIENTATION_TRANSPOSE:
+                        matrix.setRotate(90f);
+                        matrix.postScale(-1f, 1f);
+                        swapsAxes = true;
+                        break;
+                    case ExifInterface.ORIENTATION_ROTATE_90:
+                        matrix.setRotate(90f);
+                        swapsAxes = true;
+                        break;
+                    case ExifInterface.ORIENTATION_TRANSVERSE:
+                        matrix.setRotate(-90f);
+                        matrix.postScale(-1f, 1f);
+                        swapsAxes = true;
+                        break;
+                    case ExifInterface.ORIENTATION_ROTATE_270:
+                        matrix.setRotate(-90f);
+                        swapsAxes = true;
+                        break;
+                    default:
+                        break;
+                }
+                if (!matrix.isIdentity()) {
+                    Bitmap rotated = Bitmap.createBitmap(raw, 0, 0, raw.getWidth(), raw.getHeight(), matrix, true);
+                    if (rotated != raw) {
+                        raw.recycle();
+                        prepared = rotated;
+                    }
                 }
             }
+            Bitmap canvasBmp = prepared.copy(Bitmap.Config.ARGB_8888, true);
+            if (prepared != canvasBmp) {
+                prepared.recycle();
+            }
+            prepared = null;
+            if (canvasBmp == null) {
+                return null;
+            }
+            return drawBoxes(canvasBmp, boxes, swapsAxes ? bounds.outHeight : bounds.outWidth,
+                    swapsAxes ? bounds.outWidth : bounds.outHeight);
+        } finally {
+            if (prepared != null && !prepared.isRecycled()) {
+                prepared.recycle();
+            }
         }
-        Bitmap canvasBmp = prepared.copy(Bitmap.Config.ARGB_8888, true);
-        if (prepared != canvasBmp) {
-            prepared.recycle();
-        }
-        if (canvasBmp == null) {
-            return null;
-        }
+    }
+
+    private static Bitmap drawBoxes(Bitmap canvasBmp, JSONArray boxes, int origW, int origH) {
         int w = canvasBmp.getWidth();
         int h = canvasBmp.getHeight();
         boolean normalized = true;
@@ -94,8 +136,8 @@ final class DetectionOverlay {
         textPaint.setTextSize(textSize);
         textPaint.setFakeBoldText(true);
 
-        float scaleX = normalized ? w : (bounds.outWidth > 0 ? w / (float) bounds.outWidth : 1f);
-        float scaleY = normalized ? h : (bounds.outHeight > 0 ? h / (float) bounds.outHeight : 1f);
+        float scaleX = normalized ? w : (origW > 0 ? w / (float) origW : 1f);
+        float scaleY = normalized ? h : (origH > 0 ? h / (float) origH : 1f);
 
         for (int i = 0; i < boxes.length(); i++) {
             JSONObject item = boxes.optJSONObject(i);
