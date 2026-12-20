@@ -37,6 +37,29 @@ jobs:
       - name: Run SDK & JVM parity tests
         run: python -m unittest discover -s tests -v
 
+  python-313:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: pyproject.toml
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[preview,onnx,sklearn]"
+          python -m pip install ruff
+      - name: Lint and run Python 3.13 test suite
+        run: |
+          ruff check --select E,F,W --ignore E501 aether tests examples
+          python -m unittest discover -s tests -p "test_repo_integrity.py" -v
+          python -m unittest discover -s tests -p "test_sdk.py" -v
+          python -m unittest discover -s tests -p "test_eval.py" -v
+          aether check examples/house_price/app.py
+          aether eval examples/house_price/app.py examples/house_price/test.csv --target price
+
   android:
     runs-on: ubuntu-latest
     steps:
@@ -95,41 +118,65 @@ jobs:
           WHEEL=$(ls dist/*.whl | head -n 1)
           /tmp/aether-venv/bin/pip install "${WHEEL}[onnx,sklearn]"
           /tmp/aether-venv/bin/aether --version
+          /tmp/aether-venv/bin/aether check examples/house_price/app.py
+          /tmp/aether-venv/bin/aether eval examples/house_price/app.py examples/house_price/test.csv --target price
           /tmp/aether-venv/bin/python - <<'PY'
           from pathlib import Path
-          from sklearn.linear_model import Ridge
-          from skl2onnx.common.data_types import FloatTensorType
-          from aether import AppSpec, ExtractScalar, Input, OnnxModel, Output, TabularFeatures
+          from PIL import Image
+          from aether import AppSpec, ExtractScalar, Input, LiteRTModel, Output, TabularFeatures
 
           work = Path("/tmp/aether-smoke")
           work.mkdir(parents=True, exist_ok=True)
-          reg = Ridge().fit([[1.0, 2.0], [3.0, 4.0]], [10.0, 20.0])
-          step = OnnxModel.from_sklearn(
-              reg, "reg.onnx", [("features", FloatTensorType([None, 2]))],
-              root=work, inputs={"features": "features"}, outputs={"variable": "pred"},
+          Image.new("RGBA", (256, 256), (15, 118, 110, 255)).save(work / "icon.png")
+
+          # Build a minimal valid LiteRT bundle (no TF needed for manifest + TFL3 header preflight)
+          (work / "tiny.tflite").write_bytes(b"\x1c\x00\x00\x00TFL3" + b"\x00" * 64)
+          litert_step = LiteRTModel("tiny.tflite", inputs="features", outputs="pred")
+          litert_step._inspected = (
+              [{"name": "features", "shape": [1, 2], "dtype": "float32"}],
+              [{"name": "pred", "shape": [1, 1], "dtype": "float32"}],
           )
-          spec = AppSpec(
+          litert_step.inspect = lambda path: litert_step._inspected
+          litert_spec = AppSpec(
               TabularFeatures(("a", "b")),
-              step,
+              litert_step,
               ExtractScalar("pred", "y"),
-              name="Smoke Model",
-              project_id="smoke-model",
+              name="LiteRT Smoke",
+              project_id="litert-smoke",
               version="1.0",
               root=work,
               inputs=[Input("a", float, default=1.0), Input("b", float, default=2.0)],
               outputs=[Output("y", "text")],
           )
-          spec.package(work / "smoke.aether")
+          litert_spec.package(work / "litert.aether")
           PY
           TEMPLATE=$(ls ci-apk/*.apk | head -n 1)
-          /tmp/aether-venv/bin/aether export-apk /tmp/aether-smoke/smoke.aether --template "$TEMPLATE" -o /tmp/standalone.apk --json
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 24 /tmp/standalone.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging /tmp/standalone.apk | grep -q "package: name='dev.aether.app."
-          if unzip -l /tmp/standalone.apk | grep -q "libtensorflowlite_jni.so"; then
+          /tmp/aether-venv/bin/aether export-apk examples/house_price/app.py \
+            --template "$TEMPLATE" \
+            --icon /tmp/aether-smoke/icon.png \
+            --accent-color "#0F766E" \
+            -o /tmp/house-standalone.apk \
+            --json > /tmp/house-export.json
+          cat /tmp/house-export.json
+          /tmp/aether-venv/bin/python -c 'import json; d = json.load(open("/tmp/house-export.json")); assert d["custom_icon"] is True; assert d["accent_color"] == "#0F766E"; assert d["launcher_icons_replaced"] == 12, d'
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 24 /tmp/house-standalone.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging /tmp/house-standalone.apk | grep -q "package: name='dev.aether.app."
+          if unzip -l /tmp/house-standalone.apk | grep -q "libtensorflowlite_jni.so"; then
             echo "Expected LiteRT library to be stripped for ONNX standalone APK"
             exit 1
           fi
-          unzip -l /tmp/standalone.apk | grep -q "libonnxruntime.so"
+          unzip -l /tmp/house-standalone.apk | grep -q "libonnxruntime.so"
+
+          /tmp/aether-venv/bin/aether export-apk /tmp/aether-smoke/litert.aether \
+            --template "$TEMPLATE" \
+            -o /tmp/litert-standalone.apk \
+            --json
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 24 /tmp/litert-standalone.apk
+          if unzip -l /tmp/litert-standalone.apk | grep -q "libonnxruntime.so"; then
+            echo "Expected ONNX Runtime library to be stripped for LiteRT standalone APK"
+            exit 1
+          fi
+          unzip -l /tmp/litert-standalone.apk | grep -q "libtensorflowlite_jni.so"
 
   site-check:
     runs-on: ubuntu-latest
