@@ -145,7 +145,8 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
         b.setTextSize(14);
         b.setTextColor(0xFFF8FAFC);
         b.setBackground(AppTheme.bordered(this, 0xB3051120, 0x66F8FAFC, 1, 10));
-        b.setMinHeight(AppTheme.dp(this, 42));
+        b.setMinHeight(AppTheme.dp(this, 48));
+        b.setMinimumHeight(AppTheme.dp(this, 48));
         b.setMinimumWidth(AppTheme.dp(this, 76));
         b.setPadding(AppTheme.dp(this, 14), AppTheme.dp(this, 6), AppTheme.dp(this, 14), AppTheme.dp(this, 6));
         b.setOnClickListener(v -> action.run());

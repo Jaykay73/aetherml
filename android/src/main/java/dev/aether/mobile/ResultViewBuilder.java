@@ -53,7 +53,7 @@ final class ResultViewBuilder {
         LinearLayout header = new LinearLayout(context);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setMinimumHeight(AppTheme.dp(context, 32));
+        header.setMinimumHeight(AppTheme.dp(context, 48));
 
         TextView title = AppTheme.text(context, "Technical details", 13, AppTheme.MUTED, true);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -124,7 +124,7 @@ final class ResultViewBuilder {
         LinearLayout header = new LinearLayout(context);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setMinimumHeight(AppTheme.dp(context, 32));
+        header.setMinimumHeight(AppTheme.dp(context, 48));
 
         TextView title = AppTheme.text(context,
                 "Event timeline (" + bd.timeline.size() + ")", 14, AppTheme.INK, true);
@@ -830,7 +830,7 @@ final class ResultViewBuilder {
         LinearLayout header = new LinearLayout(context);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setMinimumHeight(AppTheme.dp(context, 32));
+        header.setMinimumHeight(AppTheme.dp(context, 48));
 
         TextView title = AppTheme.text(context, "Worst predictions (" + lines.size() + ")", 14, AppTheme.INK, true);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
