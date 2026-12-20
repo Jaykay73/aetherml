@@ -51,6 +51,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class ScanActivity extends Activity implements SurfaceHolder.Callback {
     private final ExecutorService decoder = Executors.newSingleThreadExecutor();
     private final AtomicBoolean decoding = new AtomicBoolean();
+    private final Object cameraLock = new Object();
     private CameraManager cameraManager;
     private CameraDevice cameraDevice;
     private CameraCaptureSession captureSession;
@@ -63,9 +64,10 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
     private TextView hint;
     private Button torchBtn;
     private long lastFrame;
-    private boolean resumed;
-    private boolean flashAvailable;
-    private boolean torchOn;
+    private volatile boolean resumed;
+    private volatile boolean flashAvailable;
+    private volatile boolean torchOn;
+    private boolean cameraOpening;
     private Size previewSize = new Size(1280, 720);
 
     @Override
@@ -188,14 +190,24 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
         }
     }
 
-    private void toggleTorch() {
-        if (!flashAvailable || captureSession == null || cameraDevice == null || surfaceHolder == null) {
-            return;
-        }
-        torchOn = !torchOn;
+    private void updateTorchButtonUi() {
+        if (torchBtn == null) return;
         torchBtn.setText(torchOn ? "Flash on" : "Flash");
         torchBtn.setTextColor(torchOn ? AppTheme.VERMILION : 0xFFF8FAFC);
-        applyRepeatingRequest();
+    }
+
+    private void toggleTorch() {
+        Handler handler;
+        synchronized (cameraLock) {
+            if (!flashAvailable || captureSession == null || cameraDevice == null
+                    || surfaceHolder == null || cameraHandler == null) {
+                return;
+            }
+            torchOn = !torchOn;
+            handler = cameraHandler;
+        }
+        updateTorchButtonUi();
+        handler.post(this::applyRepeatingRequest);
     }
 
     @Override
@@ -210,6 +222,7 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
     protected void onPause() {
         resumed = false;
         torchOn = false;
+        updateTorchButtonUi();
         closeCamera();
         stopBackgroundThread();
         super.onPause();
@@ -217,6 +230,7 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
 
     @Override
     protected void onDestroy() {
+        resumed = false;
         closeCamera();
         stopBackgroundThread();
         decoder.shutdownNow();
@@ -235,7 +249,9 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
 
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
-        surfaceHolder = holder;
+        synchronized (cameraLock) {
+            surfaceHolder = holder;
+        }
         openCameraIfReady();
     }
 
@@ -245,27 +261,37 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
         closeCamera();
-        surfaceHolder = null;
+        synchronized (cameraLock) {
+            if (surfaceHolder == holder) {
+                surfaceHolder = null;
+            }
+        }
     }
 
     private void startBackgroundThread() {
-        if (cameraThread == null) {
-            cameraThread = new HandlerThread("AetherScanCamera");
-            cameraThread.start();
-            cameraHandler = new Handler(cameraThread.getLooper());
+        synchronized (cameraLock) {
+            if (cameraThread == null) {
+                cameraThread = new HandlerThread("AetherScanCamera");
+                cameraThread.start();
+                cameraHandler = new Handler(cameraThread.getLooper());
+            }
         }
     }
 
     private void stopBackgroundThread() {
-        if (cameraThread != null) {
-            cameraThread.quitSafely();
+        HandlerThread threadToStop;
+        synchronized (cameraLock) {
+            threadToStop = cameraThread;
+            cameraThread = null;
+            cameraHandler = null;
+        }
+        if (threadToStop != null) {
+            threadToStop.quitSafely();
             try {
-                cameraThread.join(1000);
+                threadToStop.join(1000);
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             }
-            cameraThread = null;
-            cameraHandler = null;
         }
     }
 
@@ -303,14 +329,22 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private void openCameraIfReady() {
-        if (!resumed || cameraDevice != null || surfaceHolder == null || cameraHandler == null
-                || checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            return;
+        Handler handler;
+        synchronized (cameraLock) {
+            if (!resumed || cameraOpening || cameraDevice != null || surfaceHolder == null || cameraHandler == null
+                    || checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                return;
+            }
+            cameraOpening = true;
+            handler = cameraHandler;
         }
         try {
             String cameraId = chooseBackCameraId();
             if (cameraId == null) {
-                hint.setText("No camera is available on this device.");
+                synchronized (cameraLock) {
+                    cameraOpening = false;
+                }
+                runOnUiThread(() -> hint.setText("No camera is available on this device."));
                 return;
             }
             CameraCharacteristics chars = cameraManager.getCameraCharacteristics(cameraId);
@@ -321,94 +355,144 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
                 updatePreviewBounds();
                 if (torchBtn != null) {
                     torchBtn.setVisibility(flashAvailable ? View.VISIBLE : View.GONE);
+                    updateTorchButtonUi();
                 }
             });
 
-            imageReader = ImageReader.newInstance(previewSize.getWidth(), previewSize.getHeight(), ImageFormat.YUV_420_888, 2);
-            imageReader.setOnImageAvailableListener(reader -> {
-                try (Image image = reader.acquireLatestImage()) {
+            ImageReader reader = ImageReader.newInstance(
+                    previewSize.getWidth(), previewSize.getHeight(), ImageFormat.YUV_420_888, 2);
+            reader.setOnImageAvailableListener(r -> {
+                try (Image image = r.acquireLatestImage()) {
                     if (image != null) {
                         processImage(image);
                     }
                 } catch (RuntimeException ignored) {
                     // Frame dropped during teardown.
                 }
-            }, cameraHandler);
+            }, handler);
+            synchronized (cameraLock) {
+                if (!resumed) {
+                    cameraOpening = false;
+                    reader.close();
+                    return;
+                }
+                if (imageReader != null) {
+                    imageReader.close();
+                }
+                imageReader = reader;
+            }
 
             cameraManager.openCamera(cameraId, new CameraDevice.StateCallback() {
                 @Override
                 public void onOpened(CameraDevice device) {
-                    if (!resumed) {
-                        device.close();
-                        return;
+                    synchronized (cameraLock) {
+                        cameraOpening = false;
+                        if (!resumed) {
+                            device.close();
+                            closeCamera();
+                            return;
+                        }
+                        cameraDevice = device;
                     }
-                    cameraDevice = device;
                     createPreviewSession();
                 }
 
                 @Override
                 public void onDisconnected(CameraDevice device) {
-                    device.close();
-                    if (cameraDevice == device) cameraDevice = null;
+                    synchronized (cameraLock) {
+                        cameraOpening = false;
+                        if (cameraDevice == device) {
+                            closeCamera();
+                        } else {
+                            device.close();
+                        }
+                    }
                 }
 
                 @Override
                 public void onError(CameraDevice device, int error) {
-                    device.close();
-                    if (cameraDevice == device) cameraDevice = null;
+                    synchronized (cameraLock) {
+                        cameraOpening = false;
+                        if (cameraDevice == device || cameraDevice == null) {
+                            if (cameraDevice != device) {
+                                device.close();
+                            }
+                            closeCamera();
+                        } else {
+                            device.close();
+                        }
+                    }
                     runOnUiThread(() -> hint.setText("The camera is unavailable. Go back and open a saved QR image."));
                 }
-            }, cameraHandler);
+            }, handler);
         } catch (CameraAccessException | RuntimeException error) {
             closeCamera();
-            hint.setText("The camera is unavailable. Go back and open a saved QR image.");
+            runOnUiThread(() -> hint.setText("The camera is unavailable. Go back and open a saved QR image."));
         }
     }
 
     @SuppressWarnings("deprecation")
     private void createPreviewSession() {
-        if (cameraDevice == null || surfaceHolder == null || imageReader == null) return;
-        Surface previewSurface = surfaceHolder.getSurface();
-        if (previewSurface == null || !previewSurface.isValid()) return;
-        Surface readerSurface = imageReader.getSurface();
+        CameraDevice device;
+        Surface previewSurface;
+        Surface readerSurface;
+        Handler handler;
+        synchronized (cameraLock) {
+            if (cameraDevice == null || surfaceHolder == null || imageReader == null || cameraHandler == null) return;
+            previewSurface = surfaceHolder.getSurface();
+            if (previewSurface == null || !previewSurface.isValid()) return;
+            readerSurface = imageReader.getSurface();
+            device = cameraDevice;
+            handler = cameraHandler;
+        }
         try {
-            cameraDevice.createCaptureSession(Arrays.asList(previewSurface, readerSurface),
+            device.createCaptureSession(Arrays.asList(previewSurface, readerSurface),
                     new CameraCaptureSession.StateCallback() {
                         @Override
                         public void onConfigured(CameraCaptureSession session) {
-                            if (cameraDevice == null || !resumed) {
-                                session.close();
-                                return;
+                            synchronized (cameraLock) {
+                                if (cameraDevice != device || !resumed) {
+                                    session.close();
+                                    return;
+                                }
+                                captureSession = session;
                             }
-                            captureSession = session;
                             applyRepeatingRequest();
                         }
 
                         @Override
                         public void onConfigureFailed(CameraCaptureSession session) {
+                            session.close();
+                            closeCamera();
                             runOnUiThread(() -> hint.setText("The camera is unavailable. Go back and open a saved QR image."));
                         }
-                    }, cameraHandler);
+                    }, handler);
         } catch (CameraAccessException | RuntimeException error) {
+            closeCamera();
             runOnUiThread(() -> hint.setText("The camera is unavailable. Go back and open a saved QR image."));
         }
     }
 
     private void applyRepeatingRequest() {
-        if (cameraDevice == null || captureSession == null || surfaceHolder == null || imageReader == null) return;
-        Surface previewSurface = surfaceHolder.getSurface();
-        if (previewSurface == null || !previewSurface.isValid()) return;
-        Surface readerSurface = imageReader.getSurface();
-        try {
-            CaptureRequest.Builder req = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-            req.addTarget(previewSurface);
-            req.addTarget(readerSurface);
-            req.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
-            req.set(CaptureRequest.FLASH_MODE,
-                    torchOn ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
-            captureSession.setRepeatingRequest(req.build(), null, cameraHandler);
-        } catch (CameraAccessException | RuntimeException ignored) {
-            runOnUiThread(() -> hint.setText("Could not start camera preview."));
+        synchronized (cameraLock) {
+            if (cameraDevice == null || captureSession == null || surfaceHolder == null
+                    || imageReader == null || cameraHandler == null) {
+                return;
+            }
+            Surface previewSurface = surfaceHolder.getSurface();
+            if (previewSurface == null || !previewSurface.isValid()) return;
+            Surface readerSurface = imageReader.getSurface();
+            try {
+                CaptureRequest.Builder req = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+                req.addTarget(previewSurface);
+                req.addTarget(readerSurface);
+                req.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+                req.set(CaptureRequest.FLASH_MODE,
+                        torchOn ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
+                captureSession.setRepeatingRequest(req.build(), null, cameraHandler);
+            } catch (CameraAccessException | RuntimeException ignored) {
+                runOnUiThread(() -> hint.setText("Could not start camera preview."));
+            }
         }
     }
 
@@ -439,13 +523,24 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
             }
         }
 
-        CameraDevice owner = cameraDevice;
+        final CameraDevice owner;
+        synchronized (cameraLock) {
+            owner = cameraDevice;
+        }
+        if (owner == null) {
+            decoding.set(false);
+            return;
+        }
         decoder.submit(() -> {
             try {
                 String value = Pairing.decode(luminance, width, height);
                 Pairing.parse(value);
                 runOnUiThread(() -> {
-                    if (cameraDevice == owner && !isFinishing()) {
+                    boolean active;
+                    synchronized (cameraLock) {
+                        active = (cameraDevice == owner);
+                    }
+                    if (active && !isFinishing()) {
                         closeCamera();
                         setResult(RESULT_OK, new Intent().putExtra("pairing", value));
                         finish();
@@ -460,21 +555,32 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private void closeCamera() {
-        if (captureSession != null) {
-            try {
-                captureSession.close();
-            } catch (RuntimeException ignored) {
-                // Best-effort session cleanup.
+        synchronized (cameraLock) {
+            cameraOpening = false;
+            if (captureSession != null) {
+                try {
+                    captureSession.close();
+                } catch (RuntimeException ignored) {
+                    // Best-effort session cleanup.
+                }
+                captureSession = null;
             }
-            captureSession = null;
-        }
-        if (cameraDevice != null) {
-            cameraDevice.close();
-            cameraDevice = null;
-        }
-        if (imageReader != null) {
-            imageReader.close();
-            imageReader = null;
+            if (cameraDevice != null) {
+                try {
+                    cameraDevice.close();
+                } catch (RuntimeException ignored) {
+                    // Best-effort device cleanup.
+                }
+                cameraDevice = null;
+            }
+            if (imageReader != null) {
+                try {
+                    imageReader.close();
+                } catch (RuntimeException ignored) {
+                    // Best-effort reader cleanup.
+                }
+                imageReader = null;
+            }
         }
     }
 
