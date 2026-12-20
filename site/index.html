@@ -65,6 +65,7 @@
           <a id="hero-apk-btn" class="btn btn-primary" href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk">
             Download Android APK (25.0 MB)
           </a>
+          <a class="btn btn-ghost" href="docs.html">Read Docs</a>
           <a class="btn btn-ghost" href="https://github.com/Jaykay73/aetherml">Browse source &#8599;</a>
         </div>
       </div>
@@ -306,26 +307,31 @@
 
         <div class="ops-grid">
           <div class="ops-card">
-            <h3>Native Pre &amp; Post-Processing Ops</h3>
+            <h3>Native Pre &amp; Post-Processing Ops (10)</h3>
             <ul class="ops-list">
               <li><code>ImagePreprocess</code><span>RGB / gray, NHWC / NCHW, bilinear / nearest, f32 / u8 / i8</span></li>
-              <li><code>TabularFeatures</code><span>Assemble scalars into float32/64 or int32/64 tensor</span></li>
+              <li><code>AudioPreprocess</code><span>PCM16 WAV resampling, STFT &amp; log-mel spectrograms</span></li>
+              <li><code>TextTokenize</code><span>WordPiece &amp; whitespace token IDs + attention mask</span></li>
+              <li><code>TabularFeatures</code><span>Assemble scalars into float32 or int32 / int64 tensor</span></li>
               <li><code>AffineValues</code><span>Scale + offset transforms (unit &amp; bool conversion)</span></li>
               <li><code>MathTransform</code><span>log, log1p, sqrt, abs, clip</span></li>
               <li><code>OneHotEncode</code><span>Full or drop-first categorical encoding</span></li>
               <li><code>Classify</code><span>Optional softmax, argmax label + class probabilities</span></li>
+              <li><code>DetectBoxes</code><span>Per-class NMS for xyxy / cxcywh bounding boxes</span></li>
               <li><code>ExtractScalar</code><span>Slice scalar prediction out of model tensor</span></li>
             </ul>
           </div>
 
           <div class="ops-card">
-            <h3>Runtimes &amp; UI Primitives</h3>
+            <h3>Runtimes, Evaluation &amp; Standalone Export</h3>
             <ul class="ops-list">
               <li><code>OnnxModel</code><span>Multi-tensor ONNX Runtime 1.20.0 + sklearn converter</span></li>
               <li><code>LiteRTModel</code><span>Multi-tensor LiteRT 1.4.2 (.tflite) + direct ByteBuffers</span></li>
-              <li><code>Input</code><span>image (EXIF/preserve), float, int, choice, bool, text</span></li>
-              <li><code>Output</code><span>label, scores bar chart, formatted scalar with unit, text</span></li>
-              <li><code>aether serve</code><span>Check + bundle + pinned HTTPS + terminal QR</span></li>
+              <li><code>Input</code><span>image (EXIF/preserve), audio (WAV), float, int, choice, bool, text</span></li>
+              <li><code>Output</code><span>label, scores bar chart, boxes overlay, formatted scalar, text, json</span></li>
+              <li><code>aether serve</code><span>Check + bundle + pinned HTTPS + terminal QR (<code>--watch</code>)</span></li>
+              <li><code>aether eval &amp; diff</code><span>Batch CSV / ZIP test-set metrics + desktop-vs-phone drift</span></li>
+              <li><code>aether export-apk</code><span>Standalone offline APK with custom <code>--icon</code> &amp; <code>--accent-color</code></span></li>
               <li><code>Android Contract</code><span><a href="https://github.com/Jaykay73/aetherml/blob/main/COMPATIBILITY.md">COMPATIBILITY.md &#8599;</a></span></li>
               <li><code>Security Architecture</code><span><a href="https://github.com/Jaykay73/aetherml/blob/main/SECURITY.md">SECURITY.md &#8599;</a></span></li>
             </ul>
