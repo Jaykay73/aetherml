@@ -165,6 +165,25 @@ class JavaParityTests(unittest.TestCase):
             self.assertFalse(py_opt_report["compatible"])
             self.assertTrue(any(f["code"] == "adapter.validation_failed" for f in py_opt_report["findings"]))
 
+            # PY-7: Python and Java must agree on rejecting non-portable PEP 440 operators & underscore capability names.
+            rejected_tilde = copy.deepcopy(onnx_manifest)
+            rejected_tilde["compatibility"]["declarations"]["runtime_version"] = "~=1.20"
+            rejected_wild = copy.deepcopy(onnx_manifest)
+            rejected_wild["compatibility"]["declarations"]["runtime_version"] = "==1.20.*"
+            rejected_cap_underscore = copy.deepcopy(onnx_manifest)
+            rejected_cap_underscore["compatibility"]["declarations"]["capabilities"] = ["image_preprocess>=1"]
+            for bad_manifest, expected_code in (
+                (rejected_tilde, "runtime.invalid_version"),
+                (rejected_wild, "runtime.invalid_version"),
+                (rejected_cap_underscore, "capability.invalid"),
+            ):
+                py_rep, _ = assess(bad_manifest, load_contract())
+                self.assertFalse(py_rep["compatible"])
+                self.assertTrue(
+                    any(f["code"] == expected_code for f in py_rep["findings"]),
+                    f"Expected {expected_code}, got {py_rep['findings']}",
+                )
+
             manifests_payload = {
                 "tricky_json": json.dumps(tricky),
                 "tricky_canonical": json.dumps(tricky, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False),
@@ -178,6 +197,9 @@ class JavaParityTests(unittest.TestCase):
                     {"manifest_json": json.dumps(rejected_cap), "code": "capability.missing", "api": 35, "abis": ["arm64-v8a"]},
                     {"manifest_json": json.dumps(rejected_mismatch), "code": "contract.requirements_mismatch", "api": 35, "abis": ["arm64-v8a"]},
                     {"manifest_json": json.dumps(rejected_opt_no_default), "code": "adapter.validation_failed", "api": 35, "abis": ["arm64-v8a"]},
+                    {"manifest_json": json.dumps(rejected_tilde), "code": "runtime.invalid_version", "api": 35, "abis": ["arm64-v8a"]},
+                    {"manifest_json": json.dumps(rejected_wild), "code": "runtime.invalid_version", "api": 35, "abis": ["arm64-v8a"]},
+                    {"manifest_json": json.dumps(rejected_cap_underscore), "code": "capability.invalid", "api": 35, "abis": ["arm64-v8a"]},
                     {"manifest_json": json.dumps(litert_manifest), "code": "android.api_conflict", "api": 27, "abis": ["arm64-v8a"]},
                     {"manifest_json": json.dumps(litert_manifest), "code": "android.abi_conflict", "api": 35, "abis": ["x86_64"]},
                 ],

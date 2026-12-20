@@ -4,9 +4,7 @@ import json
 from pathlib import Path
 import re
 
-from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
-from packaging.utils import canonicalize_name
 
 from .native_ops import validate_native_manifest
 
@@ -48,19 +46,30 @@ def _public_token(value):
     return value if isinstance(value, str) and re.fullmatch(r"[a-z][a-z0-9_.:-]{0,63}", value) else None
 
 
+_PORTABLE_CAP_REQ_RE = re.compile(r"^([A-Za-z][A-Za-z0-9-]{0,63})(?:\s*((?:<=|>=|!=|==|<|>).*))?$")
+_PORTABLE_SPEC_CLAUSE_RE = re.compile(r"^(<=|>=|!=|==|<|>)\s*([0-9]+(?:\.[0-9]+)*)$")
+
+
 def _requirement(text):
     if not isinstance(text, str):
         raise ValueError
-    requirement = Requirement(text)
-    if requirement.url or requirement.extras or requirement.marker:
+    match = _PORTABLE_CAP_REQ_RE.fullmatch(text.strip())
+    if not match:
         raise ValueError
-    return canonicalize_name(requirement.name), requirement.specifier
+    name, spec_text = match.group(1).lower(), (match.group(2) or "").strip()
+    return name, _version_check(spec_text)
 
 
 def _version_check(text):
     if not isinstance(text, str):
         raise ValueError
-    return SpecifierSet(text)
+    stripped = text.strip()
+    if not stripped:
+        return SpecifierSet()
+    clauses = [part.strip() for part in stripped.split(",")]
+    if any(not clause or not _PORTABLE_SPEC_CLAUSE_RE.fullmatch(clause) for clause in clauses):
+        raise ValueError
+    return SpecifierSet(stripped)
 
 
 def _installed(items):
@@ -321,7 +330,7 @@ class Assessment:
         for declared in declaration.get("capabilities", []):
             try:
                 name, version = _requirement(declared)
-            except (InvalidRequirement, ValueError):
+            except (InvalidSpecifier, ValueError):
                 self.add(
                     "capability.invalid", "unsupported", "capabilities",
                     "Invalid capability requirement.",
