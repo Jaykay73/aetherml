@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -24,7 +25,7 @@ final class CompatibilityChecker {
     static final int MAX_AUDIO_SAMPLES = 480_000;
     static final int MAX_DETECTIONS = 200;
     static final double MAX_NUMBER = 1e12;
-    private static final Pattern REQ_PATTERN = Pattern.compile("^([A-Za-z0-9][A-Za-z0-9._-]*)\\s*(.*)$");
+    private static final Pattern REQ_PATTERN = Pattern.compile("^([A-Za-z][A-Za-z0-9-]{0,63})(?:\\s*((?:<=|>=|!=|==|<|>).*))?$");
     private static final Pattern SPEC_PATTERN = Pattern.compile("^(<=|>=|!=|==|<|>)\\s*([0-9]+(?:\\.[0-9]+)*)$");
 
     private CompatibilityChecker() {}
@@ -350,8 +351,8 @@ final class CompatibilityChecker {
             if (!m.matches()) {
                 throw fail("capability.invalid", "Invalid capability requirement: " + decl);
             }
-            String capName = m.group(1).toLowerCase();
-            String capSpec = m.group(2).trim();
+            String capName = m.group(1).toLowerCase(Locale.ROOT);
+            String capSpec = m.group(2) == null ? "" : m.group(2).trim();
             String existing = neededCapabilities.get(capName);
             neededCapabilities.put(capName, (existing == null || existing.isEmpty()) ? capSpec : existing + "," + capSpec);
         }
