@@ -1,6 +1,14 @@
 package dev.aether.mobile;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
 import android.text.Editable;
 import android.text.InputType;
@@ -16,6 +24,7 @@ import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,6 +37,10 @@ final class TabularForm {
     private final Map<String, View> controls = new LinkedHashMap<>();
 
     TabularForm(Context context, LinearLayout card, JSONArray fields, int labelColor, int gap, Runnable changed) throws JSONException {
+        this(context, card, fields, labelColor, gap, changed, null);
+    }
+
+    TabularForm(Context context, LinearLayout card, JSONArray fields, int labelColor, int gap, Runnable changed, Runnable onSubmit) throws JSONException {
         List<EditText> entries = new ArrayList<>();
         for (int i = 0; i < fields.length(); i++) {
             JSONObject field = fields.getJSONObject(i);
@@ -67,7 +80,7 @@ final class TabularForm {
                 toggle.setId(View.generateViewId());
                 toggle.setSaveEnabled(false);
                 toggle.setContentDescription(label);
-                toggle.setMinimumHeight(AppTheme.dp(context, 44));
+                toggle.setMinimumHeight(AppTheme.dp(context, 48));
                 title.setLabelFor(toggle.getId());
                 row.addView(toggle);
                 card.addView(row, rowLp);
@@ -112,17 +125,17 @@ final class TabularForm {
                     public void onItemSelected(AdapterView<?> parent, View view, int position, long id) { changed.run(); }
                     public void onNothingSelected(AdapterView<?> parent) { changed.run(); }
                 });
-                spinner.setBackground(AppTheme.bordered(context, AppTheme.PAPER, AppTheme.BORDER, 1, 10));
+                spinner.setBackground(spinnerBackground(context));
                 int hPad = AppTheme.dp(context, 10);
                 int vPad = AppTheme.dp(context, 8);
-                spinner.setPadding(hPad, vPad, hPad, vPad);
+                spinner.setPadding(hPad, vPad, AppTheme.dp(context, 36), vPad);
                 control = spinner;
             } else if ("text".equals(kind)) {
                 EditText entry = styledEditText(context);
                 entry.setInputType(InputType.TYPE_CLASS_TEXT);
                 entry.setSingleLine(true);
                 entry.setText(field.optString("default", ""));
-                entry.addTextChangedListener(watcher(changed));
+                entry.addTextChangedListener(watcher(entry, changed));
                 entries.add(entry);
                 control = entry;
             } else {
@@ -138,7 +151,7 @@ final class TabularForm {
                     entry.setHintTextColor(0xFF93A1B5);
                 }
                 entry.setText(field.has("default") ? NumericText.display(field.get("default")) : "");
-                entry.addTextChangedListener(watcher(changed));
+                entry.addTextChangedListener(watcher(entry, changed));
                 entries.add(entry);
                 control = entry;
             }
@@ -148,12 +161,77 @@ final class TabularForm {
             if (!(control instanceof EditText)) {
                 control.setContentDescription(label);
             }
-            control.setMinimumHeight(AppTheme.dp(context, 46));
+            control.setMinimumHeight(AppTheme.dp(context, 48));
             controls.put(field.getString("name"), control);
             card.addView(control, new LinearLayout.LayoutParams(-1, -2));
         }
         for (int i = 0; i < entries.size(); i++) {
-            entries.get(i).setImeOptions(i == entries.size() - 1 ? EditorInfo.IME_ACTION_DONE : EditorInfo.IME_ACTION_NEXT);
+            EditText entry = entries.get(i);
+            boolean last = i == entries.size() - 1;
+            entry.setImeOptions(last ? EditorInfo.IME_ACTION_DONE : EditorInfo.IME_ACTION_NEXT);
+            if (last && onSubmit != null) {
+                entry.setOnEditorActionListener((v, actionId, event) -> {
+                    if (actionId == EditorInfo.IME_ACTION_DONE) {
+                        onSubmit.run();
+                        return true;
+                    }
+                    return false;
+                });
+            }
+        }
+    }
+
+    private static Drawable spinnerBackground(Context context) {
+        Drawable box = AppTheme.bordered(context, AppTheme.PAPER, AppTheme.BORDER, 1, 10);
+        Drawable chevron = new DropdownChevronDrawable(context, AppTheme.MUTED);
+        return new LayerDrawable(new Drawable[] {box, chevron});
+    }
+
+    private static final class DropdownChevronDrawable extends Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final int rightMarginPx;
+        private final int halfWidthPx;
+        private final int halfHeightPx;
+
+        DropdownChevronDrawable(Context context, int color) {
+            paint.setColor(color);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(2f, AppTheme.dp(context, 2)));
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            rightMarginPx = AppTheme.dp(context, 14);
+            halfWidthPx = AppTheme.dp(context, 5);
+            halfHeightPx = AppTheme.dp(context, 3);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            if (b.isEmpty()) return;
+            float cx = b.right - rightMarginPx - halfWidthPx;
+            float cy = b.exactCenterY();
+            path.reset();
+            path.moveTo(cx - halfWidthPx, cy - halfHeightPx);
+            path.lineTo(cx, cy + halfHeightPx);
+            path.lineTo(cx + halfWidthPx, cy - halfHeightPx);
+            canvas.drawPath(path, paint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            paint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            paint.setColorFilter(colorFilter);
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
         }
     }
 
@@ -171,12 +249,59 @@ final class TabularForm {
         return entry;
     }
 
-    private static TextWatcher watcher(Runnable changed) {
+    private static TextWatcher watcher(EditText entry, Runnable changed) {
         return new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            public void onTextChanged(CharSequence s, int start, int before, int count) { changed.run(); }
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (entry.getError() != null) {
+                    entry.setError(null);
+                }
+                changed.run();
+            }
             public void afterTextChanged(Editable value) {}
         };
+    }
+
+    String validate(JSONArray fields) {
+        String firstError = null;
+        View firstInvalid = null;
+        for (int i = 0; i < fields.length(); i++) {
+            JSONObject field = fields.optJSONObject(i);
+            if (field == null) continue;
+            String name = field.optString("name");
+            View control = controls.get(name);
+            if (control == null) continue;
+            Object raw;
+            if (control instanceof EditText) {
+                raw = ((EditText) control).getText().toString();
+            } else if (control instanceof Switch) {
+                raw = ((Switch) control).isChecked();
+            } else {
+                raw = String.valueOf(((Spinner) control).getSelectedItem());
+            }
+            try {
+                Object val = TabularInputs.value(field, raw);
+                if (val instanceof Number && Math.abs(((Number) val).doubleValue()) > 1e12) {
+                    throw new IOException(TabularInputs.errorLabel(field) + " must be between -1e12 and 1e12.");
+                }
+                if (control instanceof EditText) {
+                    ((EditText) control).setError(null);
+                }
+            } catch (Exception error) {
+                String msg = error.getMessage() != null ? error.getMessage() : "Check this input.";
+                if (control instanceof EditText) {
+                    ((EditText) control).setError(msg);
+                }
+                if (firstError == null) {
+                    firstError = msg;
+                    firstInvalid = control;
+                }
+            }
+        }
+        if (firstInvalid != null) {
+            firstInvalid.requestFocus();
+        }
+        return firstError;
     }
 
     private static String formatRangeHint(JSONObject field, String kind) {

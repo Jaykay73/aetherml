@@ -418,7 +418,11 @@ public final class MainActivity extends Activity {
                 button(test, "Choose " + project.audioLabel, true, () -> openAudio(TEST_AUDIO));
             } else {
                 try {
-                    form = new TabularForm(this, test, project.tabularInputs, MUTED, dp(12), this::markPreviousInputs);
+                    Runnable imeDone = (!project.hasImageInput() && !project.hasAudioInput())
+                            ? () -> run(null, null, -1)
+                            : this::hideKeyboard;
+                    form = new TabularForm(this, test, project.tabularInputs, MUTED, dp(12),
+                            this::markPreviousInputs, imeDone);
                     if (session.draft != null) form.populate(session.draft);
                     if (project.hasImageInput()) {
                         button(test, "Choose " + project.imageLabel, true, () -> openImage(TEST_IMAGE));
@@ -455,7 +459,8 @@ public final class MainActivity extends Activity {
             cancelEvalButton.setAllCaps(false);
             cancelEvalButton.setText("Cancel evaluation");
             cancelEvalButton.setTextSize(14);
-            cancelEvalButton.setMinHeight(dp(44));
+            cancelEvalButton.setMinHeight(dp(48));
+            cancelEvalButton.setMinimumHeight(dp(48));
             cancelEvalButton.setTextColor(AppTheme.DANGER);
             cancelEvalButton.setBackground(background(AppTheme.DANGER_SOFT, 10));
             cancelEvalButton.setPadding(dp(12), dp(6), dp(12), dp(6));
@@ -1122,6 +1127,13 @@ public final class MainActivity extends Activity {
         if (example >= 0 && form != null) {
             form.populate(project.examples.optJSONObject(example).optJSONObject("inputs"));
         }
+        if (form != null && project.tabularInputs.length() > 0) {
+            String validationError = form.validate(project.tabularInputs);
+            if (validationError != null) {
+                status.setText(validationError);
+                return;
+            }
+        }
         session.record = null;
         session.overlayBitmap = null;
         JSONObject submitted = form == null ? null : form.snapshot();
@@ -1235,6 +1247,16 @@ public final class MainActivity extends Activity {
         }
         if (example >= 0 && form != null) {
             form.populate(project.examples.optJSONObject(example).optJSONObject("inputs"));
+        }
+        if (form != null && project.tabularInputs.length() > 0) {
+            String validationError = form.validate(project.tabularInputs);
+            if (validationError != null) {
+                if (deleteSourceOnFinish && tempSourceFile != null && !executor.isShutdown()) {
+                    executor.submit(tempSourceFile::delete);
+                }
+                status.setText(validationError);
+                return;
+            }
         }
         session.record = null;
         session.overlayBitmap = null;
@@ -1784,10 +1806,12 @@ public final class MainActivity extends Activity {
         pickIconBtn.setAllCaps(false);
         pickIconBtn.setText("Choose icon");
         pickIconBtn.setTextSize(13);
+        pickIconBtn.setMinHeight(dp(48));
+        pickIconBtn.setMinimumHeight(dp(48));
         pickIconBtn.setTextColor(AppTheme.activeAccentText);
         pickIconBtn.setBackground(background(AppTheme.activeAccentSoft, 10));
-        pickIconBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
-        LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(-2, dp(40));
+        pickIconBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+        LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(-2, -2);
         pickLp.setMarginEnd(dp(8));
         iconRow.addView(pickIconBtn, pickLp);
 
@@ -1795,10 +1819,12 @@ public final class MainActivity extends Activity {
         resetIconBtn.setAllCaps(false);
         resetIconBtn.setText("Reset");
         resetIconBtn.setTextSize(13);
+        resetIconBtn.setMinHeight(dp(48));
+        resetIconBtn.setMinimumHeight(dp(48));
         resetIconBtn.setTextColor(MUTED);
         resetIconBtn.setBackground(background(AppTheme.SURFACE, 10));
-        resetIconBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
-        iconRow.addView(resetIconBtn, new LinearLayout.LayoutParams(-2, dp(40)));
+        resetIconBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+        iconRow.addView(resetIconBtn, new LinearLayout.LayoutParams(-2, -2));
         box.addView(iconRow);
 
         bindExportIconPreview(iconPreview, resetIconBtn);
@@ -2102,7 +2128,8 @@ public final class MainActivity extends Activity {
         button.setTextSize(13);
         button.setSingleLine(true);
         button.setEllipsize(TextUtils.TruncateAt.END);
-        button.setMinHeight(dp(40));
+        button.setMinHeight(dp(48));
+        button.setMinimumHeight(dp(48));
         button.setTextColor(AppTheme.activeAccentText);
         button.setBackground(background(AppTheme.activeAccentSoft, 10));
         int hPad = dp(fillWidth ? 8 : 14);

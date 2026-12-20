@@ -253,8 +253,11 @@ final class LibraryScreens {
                         11, AppTheme.MUTED, false);
                 shaChip.setSingleLine(true);
                 shaChip.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                shaChip.setGravity(Gravity.CENTER_VERTICAL);
+                shaChip.setMinHeight(activity.dp(48));
+                shaChip.setMinimumHeight(activity.dp(48));
                 shaChip.setBackground(AppTheme.bordered(activity, AppTheme.SURFACE, AppTheme.BORDER, 1, 8));
-                shaChip.setPadding(activity.dp(10), activity.dp(6), activity.dp(10), activity.dp(6));
+                shaChip.setPadding(activity.dp(10), activity.dp(8), activity.dp(10), activity.dp(8));
                 LinearLayout.LayoutParams shaLp = new LinearLayout.LayoutParams(-1, -2);
                 shaLp.setMargins(0, activity.dp(8), 0, 0);
                 shaChip.setOnClickListener(v -> {
