@@ -132,6 +132,7 @@ public final class MainActivity extends Activity {
     private boolean pendingApkDevTools;
     private String pendingApkAccentHex;
     private String pendingApkIconPath;
+    private Bitmap pendingApkIconBitmap;
     private StandaloneConfig standaloneConfig = StandaloneConfig.normal();
     private Bitmap standaloneIconBitmap;
     private int historyOffset;
@@ -167,6 +168,7 @@ public final class MainActivity extends Activity {
         setBusy(true, standaloneConfig.standalone ? "Loading bundled model" : "Opening saved projects");
         executor.submit(() -> {
             try {
+                DeviceSpecs.homeSummary(this);
                 store = new ProjectStore(this);
                 Project selected = standaloneConfig.standalone
                         ? store.installBundled(standaloneConfig)
@@ -1434,36 +1436,62 @@ public final class MainActivity extends Activity {
 
     private void clearPendingApkDraft() {
         if (pendingApkIconPath != null) {
-            new File(pendingApkIconPath).delete();
+            final File stale = new File(pendingApkIconPath);
+            if (!executor.isShutdown()) {
+                executor.submit(stale::delete);
+            }
         }
         pendingApkName = null;
         pendingApkDevTools = false;
         pendingApkAccentHex = null;
         pendingApkIconPath = null;
+        pendingApkIconBitmap = null;
     }
 
     private void handleExportApkIconPicked(Uri uri) {
-        try {
-            File workDir = new File(getCacheDir(), "apk-export-work");
-            if (!workDir.isDirectory() && !workDir.mkdirs()) {
-                throw new IOException("Could not prepare icon workspace.");
-            }
-            File dest = new File(workDir, "pending-export-icon.img");
-            copyImage(uri, dest);
-            BitmapFactory.Options bounds = new BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            BitmapFactory.decodeFile(dest.getPath(), bounds);
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-                dest.delete();
-                throw new IOException("Selected file is not a supported image.");
-            }
-            pendingApkIconPath = dest.getPath();
-        } catch (Exception error) {
-            Toast.makeText(this, "Could not use that image: " + error.getMessage(), Toast.LENGTH_SHORT).show();
+        if (busy) {
+            return;
         }
-        if (project != null) {
-            showExportApkDialog(project);
-        }
+        setBusy(true, "Loading app icon");
+        executor.submit(() -> {
+            File dest = null;
+            try {
+                File workDir = new File(getCacheDir(), "apk-export-work");
+                if (!workDir.isDirectory() && !workDir.mkdirs()) {
+                    throw new IOException("Could not prepare icon workspace.");
+                }
+                dest = new File(workDir, "pending-export-icon.img");
+                copyImage(uri, dest);
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(dest.getPath(), bounds);
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    dest.delete();
+                    throw new IOException("Selected file is not a supported image.");
+                }
+                Bitmap previewBmp = ApkExporter.decodeSquareBitmap(dest, 192);
+                final String iconPath = dest.getPath();
+                update(() -> {
+                    pendingApkIconPath = iconPath;
+                    pendingApkIconBitmap = previewBmp;
+                    setBusy(false, "");
+                    if (project != null) {
+                        showExportApkDialog(project);
+                    }
+                });
+            } catch (Exception error) {
+                if (dest != null) {
+                    dest.delete();
+                }
+                update(() -> {
+                    setBusy(false, "");
+                    Toast.makeText(this, "Could not use that image: " + error.getMessage(), Toast.LENGTH_SHORT).show();
+                    if (project != null) {
+                        showExportApkDialog(project);
+                    }
+                });
+            }
+        });
     }
 
     private void launchApkIconPicker() {
@@ -1479,26 +1507,39 @@ public final class MainActivity extends Activity {
     }
 
     private void bindExportIconPreview(ImageView preview, Button resetBtn) {
-        Bitmap bmp = null;
-        if (pendingApkIconPath != null) {
-            File f = new File(pendingApkIconPath);
-            if (f.isFile()) {
-                try {
-                    bmp = ApkExporter.decodeSquareBitmap(f, 192);
-                } catch (IOException ignored) {
-                    bmp = null;
-                }
-            }
-        }
-        if (bmp != null) {
-            preview.setImageBitmap(bmp);
+        if (pendingApkIconBitmap != null && !pendingApkIconBitmap.isRecycled()) {
+            preview.setImageBitmap(pendingApkIconBitmap);
             preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
             resetBtn.setVisibility(View.VISIBLE);
-        } else {
-            preview.setImageResource(R.drawable.ic_brand_mark);
-            preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            resetBtn.setVisibility(View.GONE);
+            return;
         }
+        preview.setImageResource(R.drawable.ic_brand_mark);
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        resetBtn.setVisibility(View.GONE);
+        final String path = pendingApkIconPath;
+        if (path == null) {
+            return;
+        }
+        executor.submit(() -> {
+            Bitmap decoded = null;
+            File f = new File(path);
+            if (f.isFile()) {
+                try {
+                    decoded = ApkExporter.decodeSquareBitmap(f, 192);
+                } catch (IOException ignored) {
+                    decoded = null;
+                }
+            }
+            final Bitmap finalBmp = decoded;
+            update(() -> {
+                if (path.equals(pendingApkIconPath) && finalBmp != null) {
+                    pendingApkIconBitmap = finalBmp;
+                    preview.setImageBitmap(finalBmp);
+                    preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    resetBtn.setVisibility(View.VISIBLE);
+                }
+            });
+        });
     }
 
     void showExportApkDialog(Project target) {
@@ -1733,9 +1774,11 @@ public final class MainActivity extends Activity {
         });
         resetIconBtn.setOnClickListener(v -> {
             if (pendingApkIconPath != null) {
-                new File(pendingApkIconPath).delete();
+                final File stale = new File(pendingApkIconPath);
+                executor.submit(stale::delete);
                 pendingApkIconPath = null;
             }
+            pendingApkIconBitmap = null;
             bindExportIconPreview(iconPreview, resetIconBtn);
         });
 
@@ -1774,8 +1817,11 @@ public final class MainActivity extends Activity {
 
     private void shareStandaloneApk(
             Project target, String appName, boolean showDevTools, String accentHex, File customIconFile) {
+        pendingApkIconBitmap = null;
         if (busy || target == null || store == null) {
-            if (customIconFile != null) customIconFile.delete();
+            if (customIconFile != null && !executor.isShutdown()) {
+                executor.submit(customIconFile::delete);
+            }
             return;
         }
         setBusy(true, "Building standalone APK");
@@ -1818,9 +1864,12 @@ public final class MainActivity extends Activity {
         pendingApkDevTools = false;
         pendingApkAccentHex = null;
         pendingApkIconPath = null;
+        pendingApkIconBitmap = null;
         Project target = project;
         if (target == null || store == null) {
-            if (customIconFile != null) customIconFile.delete();
+            if (customIconFile != null && !executor.isShutdown()) {
+                executor.submit(customIconFile::delete);
+            }
             status.setText("Open a project before exporting a standalone APK.");
             return;
         }

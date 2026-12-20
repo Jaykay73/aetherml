@@ -274,7 +274,9 @@ final class EvaluationController {
                                 .setTitle("Select expected column")
                                 .setView(box)
                                 .setNegativeButton("Cancel", (dialog, which) -> {
-                                    deleteRecursively(mediaDirForRun);
+                                    if (mediaDirForRun != null) {
+                                        view.executor().submit(() -> deleteRecursively(mediaDirForRun));
+                                    }
                                     view.setStatusText("Evaluation canceled.");
                                 })
                                 .setPositiveButton("Evaluate", (dialog, which) -> {
@@ -303,7 +305,9 @@ final class EvaluationController {
                                     });
                                 })
                                 .setOnCancelListener(dialog -> {
-                                    deleteRecursively(mediaDirForRun);
+                                    if (mediaDirForRun != null) {
+                                        view.executor().submit(() -> deleteRecursively(mediaDirForRun));
+                                    }
                                     view.setStatusText("Evaluation canceled.");
                                 })
                                 .show();
