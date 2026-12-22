@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-22
+
+### Added
+- **Tier 1 & Tier 2 Native Preprocessing & Postprocessing Ops (#76):** Implemented full Python/NumPy and Android Java parity across all 18 native ops (8 new ops + extensions across existing ops), compatibility contract checks, JVM parity tests, and physical Android verification:
+  - **New ops:** `CombineValues` (`add`/`sub`/`mul`/`div`/`min`/`max`), `OrdinalEncode` (`start`, `unknown_index`), `Quantize`, `Dequantize`, `SegmentMask` (`NCHW`/`NHWC` `argmax` & binary `sigmoid`, RLE + coverage), `DetectKeypoints` (`yx_score`, `xy_score`, `heatmap_nchw`, `heatmap_nhwc`, `skeleton`), `CTCDecode`, and `TokenClassify` (`has_cls`, `ignore_label`).
+  - **Expanded existing ops:** `ImagePreprocess` (`color="bgr"`, `fit="center_crop"|"letterbox"`, `pad_value`, `meta_output`), `DetectBoxes` (`image_meta`, `normalized_input` un-letterbox), `Classify` (`activation="none"|"softmax"|"sigmoid"`, 1-logit binary, `multi_label`, `threshold`, `top_k`), `MathTransform` (`exp`, `expm1`, `sigmoid`, `tanh`, `pow`), `AudioPreprocess` (`n_mfcc` orthonormal Type-II DCT), and `TextTokenize` (`mode="bpe"`, `merges`).
+  - **New Android output views & overlays:** Added `"mask"` (translucent RLE mask overlay + class coverage bars), `"keypoints"` (skeleton limbs + landmark dots + visible landmarks list), and `"tokens"` (labeled NER entity list) across `schema.py`, `DetectionOverlay.java`, `MainActivity.java`, `ResultViewBuilder.java`, and `PipelineRunner.java`.
+- **Cross-Device Benchmark Suite (#69, #74, #75):** Added frozen `benchmarks/bundles/house_price.aether`, benchmark submission guide, device benchmark issue template, and first community submission for **Google Pixel 9 (Tensor G4, Android 17)** by `@Damilarr` (including renamed `google-pixel-9-eval-4t.json`).
+- **Docs Dark/Light Mode Toggle (#68):** Added persistent dark/light theme switcher to `site/docs.html` with WCAG AA contrast verification.
+
+### Changed
+- Refined hero documentation and GitHub sublinks on `site/index.html` (#67).
+- Updated `site/index.html`, `site/docs.html`, `site/open.html`, `COMPATIBILITY.md`, and Android companion app version to `v0.9.0` (`versionCode 12`).
+
 ## [0.8.8] - 2026-12-20
 
 ### Added

@@ -34,7 +34,7 @@
         <a class="brand" href="#">
           <img class="brand-mark" src="assets/logo-mark.svg" alt="" width="28" height="28" />
           <span>AetherML</span>
-          <span class="brand-tag">v0.8.8</span>
+          <span class="brand-tag">v0.9.0</span>
         </a>
         <div id="primary-nav-links" class="nav-links">
           <a href="#walkthrough">Walkthrough</a>
@@ -309,17 +309,24 @@
 
         <div class="ops-grid">
           <div class="ops-card">
-            <h3>Native Pre &amp; Post-Processing Ops (10)</h3>
+            <h3>Native Pre &amp; Post-Processing Ops (18)</h3>
             <ul class="ops-list">
-              <li><code>ImagePreprocess</code><span>RGB / gray, NHWC / NCHW, bilinear / nearest, f32 / u8 / i8</span></li>
-              <li><code>AudioPreprocess</code><span>PCM16 WAV resampling, STFT &amp; log-mel spectrograms</span></li>
-              <li><code>TextTokenize</code><span>WordPiece &amp; whitespace token IDs + attention mask</span></li>
+              <li><code>ImagePreprocess</code><span>RGB / BGR / gray, letterbox / center_crop, meta_output</span></li>
+              <li><code>AudioPreprocess</code><span>PCM16 WAV resampling, STFT, log-mel &amp; MFCCs</span></li>
+              <li><code>TextTokenize</code><span>BPE, WordPiece &amp; whitespace IDs + attention mask</span></li>
               <li><code>TabularFeatures</code><span>Assemble scalars into float32 or int32 / int64 tensor</span></li>
               <li><code>AffineValues</code><span>Scale + offset transforms (unit &amp; bool conversion)</span></li>
-              <li><code>MathTransform</code><span>log, log1p, sqrt, abs, clip</span></li>
+              <li><code>MathTransform</code><span>log, log1p, exp, expm1, sigmoid, tanh, pow, sqrt, abs, clip</span></li>
+              <li><code>CombineValues</code><span>Elementwise add, sub, mul, div, min, max</span></li>
               <li><code>OneHotEncode</code><span>Full or drop-first categorical encoding</span></li>
-              <li><code>Classify</code><span>Optional softmax, argmax label + class probabilities</span></li>
-              <li><code>DetectBoxes</code><span>Per-class NMS for xyxy / cxcywh bounding boxes</span></li>
+              <li><code>OrdinalEncode</code><span>Category string &rarr; integer index with unknown fallback</span></li>
+              <li><code>Quantize / Dequantize</code><span>Affine int8 / uint8 &harr; float32 conversion</span></li>
+              <li><code>Classify</code><span>Softmax, sigmoid binary, multi-label &amp; top-k scores</span></li>
+              <li><code>DetectBoxes</code><span>Per-class NMS with optional un-letterbox meta</span></li>
+              <li><code>SegmentMask</code><span>NCHW / NHWC argmax &amp; binary masks with RLE coverage</span></li>
+              <li><code>DetectKeypoints</code><span>Coordinates / heatmaps with skeleton limb overlay</span></li>
+              <li><code>CTCDecode</code><span>Greedy CTC collapse &amp; blank removal for speech/OCR</span></li>
+              <li><code>TokenClassify</code><span>Token-level NER / tagging labels &amp; confidence scores</span></li>
               <li><code>ExtractScalar</code><span>Slice scalar prediction out of model tensor</span></li>
             </ul>
           </div>
@@ -330,7 +337,7 @@
               <li><code>OnnxModel</code><span>Multi-tensor ONNX Runtime 1.20.0 + sklearn converter</span></li>
               <li><code>LiteRTModel</code><span>Multi-tensor LiteRT 1.4.2 (.tflite) + direct ByteBuffers</span></li>
               <li><code>Input</code><span>image (EXIF/preserve), audio (WAV), float, int, choice, bool, text</span></li>
-              <li><code>Output</code><span>label, scores bar chart, boxes overlay, formatted scalar, text, json</span></li>
+              <li><code>Output</code><span>label, scores, boxes, mask, keypoints, tokens, scalar, text, json</span></li>
               <li><code>aether serve</code><span>Check + bundle + pinned HTTPS + terminal QR (<code>--watch</code>)</span></li>
               <li><code>aether eval &amp; diff</code><span>Batch CSV / ZIP test-set metrics + desktop-vs-phone drift</span></li>
               <li><code>aether export-apk</code><span>Standalone offline APK with custom <code>--icon</code> &amp; <code>--accent-color</code></span></li>
