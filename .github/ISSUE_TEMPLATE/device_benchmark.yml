@@ -1,0 +1,49 @@
+name: Android device benchmark
+description: Submit or track on-device latency benchmarks using a frozen .aether bundle
+title: "[Benchmark]: "
+labels: ["benchmark"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for benchmarking AetherML on real Android hardware!
+        See [`benchmarks/README.md`](https://github.com/Jaykay73/aetherml/blob/main/benchmarks/README.md) for the 5-minute step-by-step instructions.
+  - type: textarea
+    id: device
+    attributes:
+      label: Device & SoC
+      description: Phone model, SoC/chipset, CPU cores, RAM, and Android version (shown at the top of the AetherML Home screen).
+      placeholder: |
+        - Model: Google Pixel 8
+        - SoC: Google Tensor G3
+        - Cores / RAM: 9 cores / 8 GB RAM
+        - Android: 15 (API 35)
+    validations:
+      required: true
+  - type: input
+    id: bundle
+    attributes:
+      label: Benchmark bundle
+      description: Frozen `.aether` bundle path used for testing.
+      value: benchmarks/bundles/house_price.aether
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: APK version & runtime settings
+      description: Companion APK version and runtime thread/accelerator configuration tested.
+      placeholder: |
+        - APK version: v0.8.8
+        - Runtime: CPU · 1 thread (optional: CPU · 4 threads)
+        - Battery saver off / plugged in: Yes
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes / PR link
+      description: Link your PR adding the exported JSON under `benchmarks/results/<model>/`, plus any observations or issues hit during setup.
+      placeholder: |
+        - Exported JSON / PR: #...
+        - Observations: ...
