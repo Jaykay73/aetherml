@@ -1,0 +1,132 @@
+{
+  "schema_version": 2,
+  "run_id": "84240d7a-8df9-4998-bd9b-3f775a9dad36",
+  "timing_schema_version": 1,
+  "timing_state": "complete",
+  "total_pipeline_ms": 192.563192,
+  "attempt_elapsed_ms": 193.098796,
+  "model_state": "warm",
+  "step_timings": [],
+  "model_loads": [],
+  "project": {
+    "id": "washington-house-price-onnx",
+    "name": "Washington House Price Predictor",
+    "version": "1.0",
+    "content_sha256": "2f453afb86e0e1e1045be2f39f78e3c22bd7245192c3f7eb9907f5063c7579d6"
+  },
+  "started_at_epoch_ms": 1797939205390,
+  "elapsed_ms": 192.563192,
+  "status": "success",
+  "outputs": null,
+  "log": [
+    {
+      "message": "Prediction complete",
+      "elapsed_ms": 193.098796
+    }
+  ],
+  "device": {
+    "chip": "Google Tensor G4",
+    "soc_manufacturer": "Google",
+    "soc_model": "Tensor G4",
+    "hardware": "tokay",
+    "cpu_cores": 8,
+    "ram_total_mb": 11205,
+    "ram_available_mb": 1594,
+    "low_memory": false,
+    "abi": "arm64-v8a",
+    "android_version": "17",
+    "android_api": 37,
+    "manufacturer": "Google",
+    "model": "Pixel 9",
+    "app_version": "0.8.8"
+  },
+  "memory": {
+    "rss_before_mb": 179,
+    "rss_after_mb": 194,
+    "rss_peak_mb": 194,
+    "rss_delta_mb": 15,
+    "native_heap_mb": 29
+  },
+  "runtime": {
+    "execution": "native-pipeline-v1",
+    "python": "3.11.0",
+    "id": "onnx",
+    "version": "1.20.0",
+    "threads": 1,
+    "accelerator_requested": "cpu",
+    "accelerator_used": "cpu"
+  },
+  "result_views": [
+    {
+      "name": "price",
+      "view": "score",
+      "label": "Estimated Market Value",
+      "unit": "USD"
+    }
+  ],
+  "evaluation": {
+    "source": "Bundled test.csv",
+    "rows_total": 908,
+    "rows_evaluated": 908,
+    "rows_failed": 0,
+    "errors": [],
+    "primary_output": "price",
+    "latency": {
+      "min_ms": 0.111816,
+      "median_ms": 0.12917099999999998,
+      "p95_ms": 0.35285855,
+      "max_ms": 0.943196,
+      "mean_ms": 0.16206098898678437,
+      "total_ms": 147.1513780000002,
+      "throughput_rps": 7741.6757631356895
+    },
+    "metrics": {
+      "price": {
+        "task": "regression",
+        "count": 908,
+        "mae": 78544.57806954297,
+        "rmse": 133506.3482165215,
+        "r2": 0.8456487576284559,
+        "max_error": 1548007.75,
+        "mean_bias": -12576.65525300771,
+        "worst": [
+          {
+            "row": 461,
+            "expected": 3710000,
+            "predicted": 2161992.25,
+            "error": -1548007.75,
+            "abs_error": 1548007.75
+          },
+          {
+            "row": 152,
+            "expected": 2700000,
+            "predicted": 1496333.125,
+            "error": -1203666.875,
+            "abs_error": 1203666.875
+          },
+          {
+            "row": 202,
+            "expected": 1901000,
+            "predicted": 1082313.5,
+            "error": -818686.5,
+            "abs_error": 818686.5
+          },
+          {
+            "row": 66,
+            "expected": 2005000,
+            "predicted": 1349405.25,
+            "error": -655594.75,
+            "abs_error": 655594.75
+          },
+          {
+            "row": 575,
+            "expected": 1681000,
+            "predicted": 2268764.75,
+            "error": 587764.75,
+            "abs_error": 587764.75
+          }
+        ]
+      }
+    }
+  }
+}
