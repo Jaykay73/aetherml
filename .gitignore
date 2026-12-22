@@ -1,5 +1,8 @@
 __pycache__/
 *.egg-info/
+.venv/
+venv/
+aether-venv/
 /build/
 /dist/
 .work/
