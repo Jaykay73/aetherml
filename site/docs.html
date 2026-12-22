@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=3" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3" />
   <meta property="og:title" content="Documentation — AetherML CLI, Python SDK, Native Ops & Android App" />
-  <meta property="og:description" content="Complete reference documentation for AetherML 0.8: installation, exporting ONNX and LiteRT models, CLI flags, Python SDK parameters, native ops, and Android runtime." />
+  <meta property="og:description" content="Complete reference documentation for AetherML 0.9.0: installation, exporting ONNX and LiteRT models, CLI flags, Python SDK parameters, native ops, and Android runtime." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://jaykay73.github.io/aetherml/docs.html" />
   <meta property="og:image" content="https://jaykay73.github.io/aetherml/og-card.png" />
@@ -151,7 +151,8 @@
                   <tr><td><code>android/</code></td><td>Native Android companion app (API 24+, <code>arm64-v8a</code>): bundles ONNX Runtime <code>1.20.0</code>, Google LiteRT <code>1.4.2</code>, ZXing QR scanning, pure-Java <code>NativeOps</code>, <code>CompatibilityChecker</code>, <code>DeviceSpecs</code> (SoC + RAM), atomic project storage, and SQLite run history.</td></tr>
                   <tr><td><code>examples/</code></td><td><code>train_models.py</code> plus 5 runnable app specs: <code>delivery_time.py</code>, <code>customer_tier_onnx.py</code>, <code>shapes_onnx.py</code>, <code>shapes_litert.py</code>, and <code>house_price/app.py</code> (with bundled 908-row <code>test.csv</code>).</td></tr>
                   <tr><td><code>site/</code></td><td>Static GitHub Pages website: landing page (<code>index.html</code>), complete documentation (<code>docs.html</code>), WebGL liquid-wave shader (<code>wave.js</code>), and client-side QR handoff (<code>open.html</code>).</td></tr>
-                  <tr><td><code>tests/</code></td><td>SDK unit tests (<code>test_sdk.py</code>, <code>test_native_sdk.py</code>), cross-language JVM parity tests (<code>test_java_parity.py</code>), and physical ADB verification (<code>verify_phone.py</code>).</td></tr>
+                  <tr><td><code>benchmarks/</code></td><td>Cross-device benchmark suite: frozen <code>house_price.aether</code> bundle, submission guide (<code>README.md</code>), and community device result JSONs.</td></tr>
+                  <tr><td><code>tests/</code></td><td>SDK unit tests (<code>test_sdk.py</code>, <code>test_native_sdk.py</code>, <code>test_tier12_ops.py</code>), benchmark and repo integrity checks (<code>test_benchmarks.py</code>, <code>test_repo_integrity.py</code>), cross-language JVM parity tests (<code>test_java_parity.py</code>), and physical ADB verification (<code>verify_phone.py</code>).</td></tr>
                   <tr><td><code>COMPATIBILITY.md</code> / <code>SECURITY.md</code></td><td>Target contract matrix (<code>android-0.8</code>) and security/performance architecture specification.</td></tr>
                 </tbody>
               </table>
@@ -382,7 +383,7 @@ step = OnnxModel.from_sklearn(
             <h3><code>Output(name, view='json', ...)</code>, <code>Example</code> &amp; <code>Asset</code></h3>
             <div class="api-sig">Output(name: str, view: str = 'json', label=None, unit=None, description=None)
 Output.label(name: str, label=None) -&gt; Output
-Example(name: str, inputs: Mapping, expected: Mapping | None = None, tolerance: float = 1e-4)
+Example(name: str, inputs: Mapping, expected: Mapping | None = None, tolerance: float = 1e-4, abs_tol: float | None = None, rel_tol: float | None = None)
 Asset(path: str)
 read_manifest(bundle, *, max_bytes=134217728)</div>
             <ul>
@@ -513,7 +514,7 @@ Dequantize(input, output='dequantized', *, scale, zero_point=0, name='dequantize
             <ul>
               <li><strong>Home Screen Hardware Strip:</strong> Reads and displays device SoC chip (via Android 12+ <code>Build.SOC_MANUFACTURER</code> / <code>Build.SOC_MODEL</code> or <code>/proc/cpuinfo</code> fallback), core count, total RAM (via <code>ActivityManager.MemoryInfo</code>), and ABI right below the <strong>AetherML</strong> title.</li>
               <li><strong>Importing Projects:</strong> Use the <code>Camera2</code>-backed <strong>Scan project QR</strong> scanner, <strong>Open QR image</strong>, or open an <code>aether://import?...</code> deep-link directly. Wrapped URLs (<code>https://.../open.html#aether://import?...</code>) are automatically unwrapped both in browser JS and in <code>Pairing.java</code>.</li>
-              <li><strong>Multi-Model Chaining &amp; Live Photo Capture:</strong> Pipelines can chain multiple ONNX models or multiple LiteRT models sequentially. Image pipelines include both a gallery chooser and <strong>Take photo</strong> (<code>FileProvider</code> camera capture), and detection models render labeled bounding boxes over the tested image.</li>
+              <li><strong>Multi-Model Chaining, Live Photo Capture &amp; Rich Overlays:</strong> Pipelines can chain multiple ONNX models or multiple LiteRT models sequentially. Image pipelines include both a gallery chooser and <strong>Take photo</strong> (<code>FileProvider</code> camera capture), and Android renders labeled bounding boxes (<code>view="boxes"</code>), translucent segmentation masks with class coverage bars (<code>view="mask"</code>), pose keypoint skeletons (<code>view="keypoints"</code>), and NER entity token labels (<code>view="tokens"</code>).</li>
               <li><strong>Batch Test-Set Evaluation &amp; Cancel:</strong> Tap <strong>Evaluate test set</strong> on Home to run your bundled CSV or pick a CSV / media <code>.zip</code> (<code>manifest.csv</code> + images/audio) on-device. If the CSV's label column name differs from the output name, an interactive radio dialog lets you confirm the column with sample values, and an in-flight <strong>Cancel evaluation</strong> button (or hardware Back) stops long runs safely.</li>
               <li><strong>Standalone Single-Model APK Export:</strong> Tap <strong>Export standalone APK</strong> on Home (or inside <strong>Projects</strong>), customize the app title, accent color, and optional app icon, optionally include Benchmark &amp; Evaluation tools, and <strong>Save APK</strong> or <strong>Share APK</strong> directly from your phone&mdash;or build from your laptop with <code>aether export-apk --icon icon.png --accent-color "#0F766E"</code>. Without <code>--dev-tools</code>, exported apps show a clean consumer result screen (prediction and confidence bars only, with timings/memory tucked inside a collapsed <strong>Technical details</strong> drawer). Each standalone APK gets its own isolated package ID (<code>dev.aether.app.*</code>) so it installs side-by-side without QR setup and automatically strips the unused runtime (~4.5 MB saved for ONNX, ~18.5 MB saved for LiteRT).</li>
               <li><strong>Runtime Tuning, Memory &amp; 20&times; Benchmark Mode:</strong> Tap <strong>Runtime</strong> on Home to configure thread count (<code>1</code>, <code>2</code>, <code>4</code>, <code>Auto</code>) and accelerator (<code>CPU</code> or <code>NNAPI</code> delegate with safe CPU fallback). Tap <strong>Benchmark (20&times;)</strong> to measure cold latency plus 20 warm runs (<code>median p50</code>, <code>p95</code>, <code>min</code>, <code>max</code>, throughput <code>inf/s</code>) alongside per-run process <code>VmRSS</code> / <code>VmHWM</code> peak memory deltas.</li>
@@ -566,7 +567,7 @@ gradle -p android assembleRelease</code></pre>
     "chip": "MediaTek MT6769", "soc_manufacturer": "MediaTek", "soc_model": "MT6769",
     "hardware": "mt6768", "cpu_cores": 8, "ram_total_mb": 3743, "ram_available_mb": 1111,
     "low_memory": false, "abi": "arm64-v8a", "android_version": "15", "android_api": 35,
-    "manufacturer": "TECNO", "model": "TECNO KM4k", "app_version": "0.8"
+    "manufacturer": "TECNO", "model": "TECNO KM4k", "app_version": "0.9.0"
   },
   "runtime": { "id": "litert", "version": "1.4.2" }
 }</code></pre>
