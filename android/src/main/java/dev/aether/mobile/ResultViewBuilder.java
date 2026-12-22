@@ -295,10 +295,17 @@ final class ResultViewBuilder {
             String desc = control.has("description") ? control.optString("description") : null;
 
             JSONArray arr = output.optJSONArray(key);
+            JSONObject obj = output.optJSONObject(key);
             if ("scores".equals(viewType) && arr != null) {
                 addScoreBars(context, hero, label, arr, classes);
             } else if ("boxes".equals(viewType) && arr != null) {
                 addBoxDetections(context, hero, label, arr);
+            } else if ("mask".equals(viewType) && obj != null) {
+                addMaskSummary(context, hero, label, obj);
+            } else if ("keypoints".equals(viewType) && obj != null) {
+                addKeypointsSummary(context, hero, label, obj);
+            } else if ("tokens".equals(viewType) && arr != null) {
+                addTokenEntities(context, hero, label, arr);
             } else {
                 addScalarOutput(context, hero, label, output.optString(key), unit, desc);
             }
@@ -429,6 +436,88 @@ final class ResultViewBuilder {
             tag.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
             row.addView(tag);
             row.addView(AppTheme.mono(context, boxText, 11, AppTheme.MUTED, false));
+            hero.addView(row);
+        }
+    }
+
+    private static void addMaskSummary(Context context, LinearLayout hero, String heading, JSONObject maskObj) {
+        int mw = maskObj.optInt("width", 0);
+        int mh = maskObj.optInt("height", 0);
+        TextView lbl = AppTheme.text(context, heading + " (" + mw + "\u00d7" + mh + ")", 13, AppTheme.MUTED, true);
+        lbl.setPadding(0, AppTheme.dp(context, 10), 0, AppTheme.dp(context, 4));
+        hero.addView(lbl);
+
+        JSONArray labels = maskObj.optJSONArray("labels");
+        JSONObject coverage = maskObj.optJSONObject("coverage");
+        if (labels == null || coverage == null) {
+            return;
+        }
+        JSONArray scores = new JSONArray();
+        for (int i = 0; i < labels.length(); i++) {
+            double cov = coverage.optDouble(labels.optString(i), 0.0);
+            try {
+                scores.put(Double.isFinite(cov) ? cov : 0.0);
+            } catch (org.json.JSONException ignored) {
+                scores.put(0);
+            }
+        }
+        addScoreBars(context, hero, "Class coverage", scores, labels);
+    }
+
+    private static void addKeypointsSummary(Context context, LinearLayout hero, String heading, JSONObject kpObj) {
+        JSONArray pts = kpObj.optJSONArray("points");
+        int visible = 0;
+        if (pts != null) {
+            for (int i = 0; i < pts.length(); i++) {
+                JSONObject p = pts.optJSONObject(i);
+                if (p != null && p.optBoolean("visible")) visible++;
+            }
+        }
+        TextView lbl = AppTheme.text(context, heading + " (" + visible + "/" + (pts == null ? 0 : pts.length()) + " visible)", 13, AppTheme.MUTED, true);
+        lbl.setPadding(0, AppTheme.dp(context, 10), 0, AppTheme.dp(context, 4));
+        hero.addView(lbl);
+        if (pts == null || visible == 0) {
+            hero.addView(AppTheme.text(context, "No keypoints above threshold", 13, AppTheme.MUTED, false));
+            return;
+        }
+        for (int i = 0; i < pts.length(); i++) {
+            JSONObject pt = pts.optJSONObject(i);
+            if (pt == null || !pt.optBoolean("visible")) continue;
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, AppTheme.dp(context, 2), 0, AppTheme.dp(context, 2));
+            TextView name = AppTheme.text(context,
+                    String.format(Locale.ROOT, "%s \u00b7 %.2f", pt.optString("label"), pt.optDouble("score")),
+                    13, AppTheme.INK, true);
+            name.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+            row.addView(name);
+            row.addView(AppTheme.mono(context,
+                    String.format(Locale.ROOT, "(%.2f, %.2f)", pt.optDouble("x"), pt.optDouble("y")),
+                    11, AppTheme.MUTED, false));
+            hero.addView(row);
+        }
+    }
+
+    private static void addTokenEntities(Context context, LinearLayout hero, String heading, JSONArray tokens) {
+        TextView lbl = AppTheme.text(context, heading + " (" + tokens.length() + ")", 13, AppTheme.MUTED, true);
+        lbl.setPadding(0, AppTheme.dp(context, 10), 0, AppTheme.dp(context, 4));
+        hero.addView(lbl);
+        if (tokens.length() == 0) {
+            hero.addView(AppTheme.text(context, "No tagged tokens found", 13, AppTheme.MUTED, false));
+            return;
+        }
+        for (int i = 0; i < tokens.length(); i++) {
+            JSONObject item = tokens.optJSONObject(i);
+            if (item == null) continue;
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, AppTheme.dp(context, 2), 0, AppTheme.dp(context, 2));
+            TextView tok = AppTheme.text(context, item.optString("token"), 13, AppTheme.INK, true);
+            tok.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+            row.addView(tok);
+            row.addView(AppTheme.mono(context,
+                    String.format(Locale.ROOT, "%s \u00b7 %.2f", item.optString("label"), item.optDouble("score")),
+                    11, AppTheme.activeAccentText, true));
             hero.addView(row);
         }
     }

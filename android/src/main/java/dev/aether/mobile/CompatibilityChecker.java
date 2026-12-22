@@ -24,6 +24,9 @@ final class CompatibilityChecker {
     static final int MAX_SEQ_LENGTH = 512;
     static final int MAX_AUDIO_SAMPLES = 480_000;
     static final int MAX_DETECTIONS = 200;
+    static final int MAX_MASK_PIXELS = 262_144;
+    static final int MAX_MERGES = 16_384;
+    static final int MAX_KEYPOINTS = 256;
     static final double MAX_NUMBER = 1e12;
     private static final Pattern REQ_PATTERN = Pattern.compile("^([A-Za-z][A-Za-z0-9-]{0,63})(?:\\s*((?:<=|>=|!=|==|<|>).*))?$");
     private static final Pattern SPEC_PATTERN = Pattern.compile("^(<=|>=|!=|==|<|>)\\s*([0-9]+(?:\\.[0-9]+)*)$");
@@ -265,12 +268,28 @@ final class CompatibilityChecker {
                 validateAffineValues(step, bindings, produced);
             } else if ("math_transform".equals(kind)) {
                 validateMathTransform(step, bindings, produced);
+            } else if ("combine_values".equals(kind)) {
+                validateCombineValues(step, bindings, produced);
+            } else if ("ordinal_encode".equals(kind)) {
+                validateOrdinalEncode(step, bindings, produced);
+            } else if ("quantize".equals(kind)) {
+                validateQuantize(step, bindings, produced, tensorShapes, tensorDtypes);
+            } else if ("dequantize".equals(kind)) {
+                validateDequantize(step, bindings, produced, tensorShapes, tensorDtypes);
             } else if ("one_hot_encode".equals(kind)) {
                 validateOneHotEncode(step, bindings, produced);
             } else if ("classify".equals(kind)) {
                 validateClassify(step, bindings, produced);
             } else if ("detect_boxes".equals(kind)) {
                 validateDetectBoxes(step, bindings, produced);
+            } else if ("segment_mask".equals(kind)) {
+                validateSegmentMask(step, bindings, produced);
+            } else if ("detect_keypoints".equals(kind)) {
+                validateDetectKeypoints(step, bindings, produced);
+            } else if ("token_classify".equals(kind)) {
+                validateTokenClassify(step, bindings, produced, inputKinds);
+            } else if ("ctc_decode".equals(kind)) {
+                validateCtcDecode(step, bindings, produced);
             } else if ("extract_scalar".equals(kind)) {
                 if (!bindings.keySet().equals(Set.of("value")) || produced.size() != 1
                         || !(step.get("index") instanceof Long) || (Long) step.get("index") < 0) {
@@ -523,7 +542,7 @@ final class CompatibilityChecker {
 
     private static void validateImagePreprocess(Map<String, Object> step, Map<String, Object> bindings, List<Object> produced,
             Map<String, String> inputKinds, Map<String, int[]> shapes, Map<String, String> dtypes) throws IOException {
-        if (!bindings.keySet().equals(Set.of("image")) || produced.size() != 1) {
+        if (!bindings.keySet().equals(Set.of("image")) || produced.size() < 1 || produced.size() > 2) {
             throw fail("adapter.validation_failed", "Invalid image_preprocess bindings.");
         }
         String src = str(asMap(bindings.get("image")).get("value"));
@@ -541,19 +560,27 @@ final class CompatibilityChecker {
         }
         String color = str(step.get("color"));
         String resize = str(step.get("resize"));
+        String fit = step.containsKey("fit") ? str(step.get("fit")) : "stretch";
         String layout = str(step.get("layout"));
         String dtype = str(step.get("dtype"));
-        if ((!"rgb".equals(color) && !"grayscale".equals(color))
+        if ((!"rgb".equals(color) && !"bgr".equals(color) && !"grayscale".equals(color))
                 || (!"bilinear".equals(resize) && !"nearest".equals(resize))
+                || (!"stretch".equals(fit) && !"center_crop".equals(fit) && !"letterbox".equals(fit))
                 || (!"NHWC".equals(layout) && !"NCHW".equals(layout))
                 || (!"float32".equals(dtype) && !"uint8".equals(dtype) && !"int8".equals(dtype))) {
             throw fail("adapter.validation_failed", "Invalid image_preprocess parameters.");
+        }
+        if (step.containsKey("pad_value")) {
+            double pv = doubleVal(step.get("pad_value"));
+            if (!Double.isFinite(pv) || pv < 0.0 || pv > 255.0) {
+                throw fail("adapter.validation_failed", "Invalid image_preprocess pad_value.");
+            }
         }
         double scale = doubleVal(step.get("scale"));
         if (!Double.isFinite(scale) || scale <= 0) {
             throw fail("adapter.validation_failed", "Invalid image_preprocess scale.");
         }
-        int c = "rgb".equals(color) ? 3 : 1;
+        int c = "grayscale".equals(color) ? 1 : 3;
         if (step.containsKey("mean") || step.containsKey("std")) {
             List<Object> mean = list(step, "mean");
             List<Object> std = list(step, "std");
@@ -569,6 +596,11 @@ final class CompatibilityChecker {
         String out = str(produced.get(0));
         shapes.put(out, "NHWC".equals(layout) ? new int[] {1, h, w, c} : new int[] {1, c, h, w});
         dtypes.put(out, dtype);
+        if (produced.size() == 2) {
+            String metaOut = str(produced.get(1));
+            shapes.put(metaOut, new int[] {8});
+            dtypes.put(metaOut, "float32");
+        }
     }
 
     private static void validateTabularFeatures(Map<String, Object> step, Map<String, Object> bindings, List<Object> produced,
@@ -624,10 +656,100 @@ final class CompatibilityChecker {
                         || doubleVal(rule.get(1)) > doubleVal(rule.get(2))) {
                     throw fail("adapter.validation_failed", "Invalid clip bounds.");
                 }
-            } else if (!Set.of("log", "log1p", "sqrt", "abs").contains(op) || rule.size() != 1) {
+            } else if ("pow".equals(op)) {
+                if (rule.size() != 2 || !isBoundedNumber(rule.get(1))) {
+                    throw fail("adapter.validation_failed", "Invalid pow exponent.");
+                }
+            } else if (!Set.of("log", "log1p", "exp", "expm1", "sqrt", "abs", "sigmoid", "tanh").contains(op) || rule.size() != 1) {
                 throw fail("adapter.validation_failed", "Unsupported math_transform operation: " + op);
             }
         }
+    }
+
+    private static void validateCombineValues(Map<String, Object> step, Map<String, Object> bindings, List<Object> produced)
+            throws IOException {
+        Map<String, Object> rules = optMap(step, "rules");
+        if (rules == null || rules.isEmpty() || !rules.keySet().equals(new HashSet<>(produced))) {
+            throw fail("adapter.validation_failed", "Invalid combine_values rules.");
+        }
+        Set<String> usedArgs = new HashSet<>();
+        for (Object ruleObj : rules.values()) {
+            if (!(ruleObj instanceof List) || ((List<?>) ruleObj).size() != 3) {
+                throw fail("adapter.validation_failed", "Invalid combine_values expression.");
+            }
+            List<?> rule = (List<?>) ruleObj;
+            String lArg = str(rule.get(0));
+            String op = str(rule.get(1));
+            String rArg = str(rule.get(2));
+            if (!bindings.containsKey(lArg) || !bindings.containsKey(rArg)
+                    || !Set.of("add", "sub", "mul", "div", "min", "max").contains(op)) {
+                throw fail("adapter.validation_failed", "Invalid combine_values operation or binding.");
+            }
+            usedArgs.add(lArg);
+            usedArgs.add(rArg);
+        }
+        if (!usedArgs.equals(bindings.keySet())) {
+            throw fail("adapter.validation_failed", "Invalid combine_values bindings.");
+        }
+    }
+
+    private static void validateOrdinalEncode(Map<String, Object> step, Map<String, Object> bindings, List<Object> produced)
+            throws IOException {
+        List<Object> cats = list(step, "categories");
+        Object startObj = step.getOrDefault("start", 0L);
+        if (!bindings.keySet().equals(Set.of("value")) || produced.size() != 1
+                || cats == null || cats.isEmpty() || new HashSet<>(cats).size() != cats.size()
+                || !(startObj instanceof Long) || (Long) startObj < Integer.MIN_VALUE || (Long) startObj > Integer.MAX_VALUE) {
+            throw fail("adapter.validation_failed", "Invalid ordinal_encode configuration.");
+        }
+        if (step.containsKey("unknown_index")) {
+            Object u = step.get("unknown_index");
+            if (!(u instanceof Long) || (Long) u < Integer.MIN_VALUE || (Long) u > Integer.MAX_VALUE) {
+                throw fail("adapter.validation_failed", "Invalid ordinal_encode unknown_index.");
+            }
+        }
+    }
+
+    private static void validateQuantize(Map<String, Object> step, Map<String, Object> bindings, List<Object> produced,
+            Map<String, int[]> shapes, Map<String, String> dtypes) throws IOException {
+        String dtype = str(step.get("dtype"));
+        if (!bindings.keySet().equals(Set.of("value")) || produced.size() != 1
+                || (!"int8".equals(dtype) && !"uint8".equals(dtype))
+                || !isBoundedNumber(step.get("scale")) || doubleVal(step.get("scale")) <= 0.0
+                || !(step.get("zero_point") instanceof Long)) {
+            throw fail("adapter.validation_failed", "Invalid quantize configuration.");
+        }
+        long zp = (Long) step.get("zero_point");
+        long minQ = "int8".equals(dtype) ? -128 : 0;
+        long maxQ = "int8".equals(dtype) ? 127 : 255;
+        if (zp < minQ || zp > maxQ) {
+            throw fail("adapter.validation_failed", "Quantize zero_point out of range.");
+        }
+        String srcVar = str(asMap(bindings.get("value")).get("value"));
+        String outVar = str(produced.get(0));
+        if (shapes.containsKey(srcVar)) {
+            shapes.put(outVar, shapes.get(srcVar).clone());
+        }
+        dtypes.put(outVar, dtype);
+    }
+
+    private static void validateDequantize(Map<String, Object> step, Map<String, Object> bindings, List<Object> produced,
+            Map<String, int[]> shapes, Map<String, String> dtypes) throws IOException {
+        if (!bindings.keySet().equals(Set.of("value")) || produced.size() != 1
+                || !isBoundedNumber(step.get("scale")) || doubleVal(step.get("scale")) <= 0.0
+                || !(step.get("zero_point") instanceof Long)) {
+            throw fail("adapter.validation_failed", "Invalid dequantize configuration.");
+        }
+        long zp = (Long) step.get("zero_point");
+        if (zp < -256 || zp > 256) {
+            throw fail("adapter.validation_failed", "Dequantize zero_point out of range.");
+        }
+        String srcVar = str(asMap(bindings.get("value")).get("value"));
+        String outVar = str(produced.get(0));
+        if (shapes.containsKey(srcVar)) {
+            shapes.put(outVar, shapes.get(srcVar).clone());
+        }
+        dtypes.put(outVar, "float32");
     }
 
     private static void validateOneHotEncode(Map<String, Object> step, Map<String, Object> bindings, List<Object> produced)
@@ -648,6 +770,24 @@ final class CompatibilityChecker {
                 || !(step.get("softmax") instanceof Boolean)) {
             throw fail("adapter.validation_failed", "Invalid classify configuration.");
         }
+        if (step.containsKey("activation") && !Set.of("none", "softmax", "sigmoid").contains(str(step.get("activation")))) {
+            throw fail("adapter.validation_failed", "Invalid classify activation.");
+        }
+        if (step.containsKey("threshold")) {
+            double thr = doubleVal(step.get("threshold"));
+            if (!Double.isFinite(thr) || thr < 0.0 || thr > 1.0) {
+                throw fail("adapter.validation_failed", "Invalid classify threshold.");
+            }
+        }
+        if (step.containsKey("multi_label") && !(step.get("multi_label") instanceof Boolean)) {
+            throw fail("adapter.validation_failed", "Invalid classify multi_label.");
+        }
+        if (step.containsKey("top_k")) {
+            Object tk = step.get("top_k");
+            if (!(tk instanceof Long) || (Long) tk < 1 || (Long) tk > labels.size()) {
+                throw fail("adapter.validation_failed", "Invalid classify top_k.");
+            }
+        }
         Set<String> seen = new HashSet<>();
         for (Object lbl : labels) {
             if (!isText(lbl, 160) || !seen.add((String) lbl)) {
@@ -662,14 +802,17 @@ final class CompatibilityChecker {
         String boxFormat = str(step.get("box_format"));
         String scoreMode = str(step.get("score_mode"));
         Object maxDet = step.get("max_detections");
-        if (!bindings.keySet().equals(Set.of("value")) || produced.size() != 1
+        boolean validInputs = bindings.keySet().equals(Set.of("value"))
+                || bindings.keySet().equals(Set.of("value", "image_meta"));
+        if (!validInputs || produced.size() != 1
                 || labels == null || labels.isEmpty() || labels.size() > MAX_CLASSES
                 || (!"xyxy".equals(boxFormat) && !"cxcywh".equals(boxFormat))
                 || (!"auto".equals(scoreMode) && !"score_class".equals(scoreMode) && !"class_scores".equals(scoreMode))
                 || !isBoundedNumber(step.get("score_threshold")) || doubleVal(step.get("score_threshold")) < 0
                 || !isBoundedNumber(step.get("iou_threshold"))
                 || doubleVal(step.get("iou_threshold")) <= 0.0 || doubleVal(step.get("iou_threshold")) > 1.0
-                || !(maxDet instanceof Long) || (Long) maxDet < 1 || (Long) maxDet > MAX_DETECTIONS) {
+                || !(maxDet instanceof Long) || (Long) maxDet < 1 || (Long) maxDet > MAX_DETECTIONS
+                || (step.containsKey("normalized_input") && !(step.get("normalized_input") instanceof Boolean))) {
             throw fail("adapter.validation_failed", "Invalid detect_boxes configuration.");
         }
         Set<String> seen = new HashSet<>();
@@ -677,6 +820,96 @@ final class CompatibilityChecker {
             if (!isText(lbl, 160) || !seen.add((String) lbl)) {
                 throw fail("adapter.validation_failed", "DetectBoxes labels must be unique non-empty strings.");
             }
+        }
+    }
+
+    private static void validateSegmentMask(Map<String, Object> step, Map<String, Object> bindings, List<Object> produced)
+            throws IOException {
+        List<Object> labels = list(step, "labels");
+        String layout = str(step.get("layout"));
+        String activation = str(step.get("activation"));
+        if (!bindings.keySet().equals(Set.of("value")) || produced.size() != 1
+                || labels == null || labels.size() < 2 || labels.size() > MAX_CLASSES
+                || (!"NCHW".equals(layout) && !"NHWC".equals(layout))
+                || (!"argmax".equals(activation) && !"sigmoid".equals(activation))
+                || ("sigmoid".equals(activation) && labels.size() != 2)
+                || !isBoundedNumber(step.get("threshold"))
+                || doubleVal(step.get("threshold")) < 0.0 || doubleVal(step.get("threshold")) > 1.0) {
+            throw fail("adapter.validation_failed", "Invalid segment_mask configuration.");
+        }
+        Set<String> seen = new HashSet<>();
+        for (Object lbl : labels) {
+            if (!isText(lbl, 160) || !seen.add((String) lbl)) {
+                throw fail("adapter.validation_failed", "SegmentMask labels must be unique non-empty strings.");
+            }
+        }
+    }
+
+    private static void validateDetectKeypoints(Map<String, Object> step, Map<String, Object> bindings, List<Object> produced)
+            throws IOException {
+        List<Object> labels = list(step, "labels");
+        String fmt = str(step.get("format"));
+        if (!bindings.keySet().equals(Set.of("value")) || produced.size() != 1
+                || labels == null || labels.isEmpty() || labels.size() > MAX_KEYPOINTS
+                || !Set.of("yx_score", "xy_score", "heatmap_nchw", "heatmap_nhwc").contains(fmt)
+                || !isBoundedNumber(step.get("score_threshold"))
+                || doubleVal(step.get("score_threshold")) < 0.0 || doubleVal(step.get("score_threshold")) > 1.0) {
+            throw fail("adapter.validation_failed", "Invalid detect_keypoints configuration.");
+        }
+        Set<String> seen = new HashSet<>();
+        for (Object lbl : labels) {
+            if (!isText(lbl, 80) || !seen.add((String) lbl)) {
+                throw fail("adapter.validation_failed", "DetectKeypoints labels must be unique non-empty strings.");
+            }
+        }
+        List<Object> skel = list(step, "skeleton");
+        if (skel != null) {
+            for (Object edgeObj : skel) {
+                if (!(edgeObj instanceof List) || ((List<?>) edgeObj).size() != 2) {
+                    throw fail("adapter.validation_failed", "Invalid detect_keypoints skeleton edge.");
+                }
+                List<?> edge = (List<?>) edgeObj;
+                if (!(edge.get(0) instanceof Long) || !(edge.get(1) instanceof Long)
+                        || (Long) edge.get(0) < 0 || (Long) edge.get(0) >= labels.size()
+                        || (Long) edge.get(1) < 0 || (Long) edge.get(1) >= labels.size()) {
+                    throw fail("adapter.validation_failed", "Invalid detect_keypoints skeleton index.");
+                }
+            }
+        }
+    }
+
+    private static void validateTokenClassify(Map<String, Object> step, Map<String, Object> bindings, List<Object> produced,
+            Map<String, String> inputKinds) throws IOException {
+        List<Object> labels = list(step, "labels");
+        String mode = str(step.get("mode"));
+        if (!bindings.keySet().equals(Set.of("value", "text")) || produced.size() != 1
+                || !"text".equals(inputKinds.get(str(asMap(bindings.get("text")).get("value"))))
+                || labels == null || labels.isEmpty() || labels.size() > MAX_CLASSES
+                || !(step.get("softmax") instanceof Boolean)
+                || (!"wordpiece".equals(mode) && !"whitespace".equals(mode))
+                || !(step.get("lowercase") instanceof Boolean)
+                || !(step.get("has_cls") instanceof Boolean)
+                || (step.containsKey("ignore_label") && !(step.get("ignore_label") instanceof String))) {
+            throw fail("adapter.validation_failed", "Invalid token_classify configuration.");
+        }
+        Set<String> seen = new HashSet<>();
+        for (Object lbl : labels) {
+            if (!isText(lbl, 80) || !seen.add((String) lbl)) {
+                throw fail("adapter.validation_failed", "TokenClassify labels must be unique non-empty strings.");
+            }
+        }
+    }
+
+    private static void validateCtcDecode(Map<String, Object> step, Map<String, Object> bindings, List<Object> produced)
+            throws IOException {
+        List<Object> vocab = list(step, "vocab");
+        Object blankObj = step.get("blank_id");
+        if (!bindings.keySet().equals(Set.of("value")) || produced.size() != 1
+                || vocab == null || vocab.size() < 2 || vocab.size() > MAX_VOCAB
+                || !(blankObj instanceof Long) || (Long) blankObj < 0 || (Long) blankObj >= vocab.size()
+                || !(step.get("time_major") instanceof Boolean)
+                || !(step.get("join_token") instanceof String)) {
+            throw fail("adapter.validation_failed", "Invalid ctc_decode configuration.");
         }
     }
 
@@ -698,10 +931,25 @@ final class CompatibilityChecker {
         if (vocab == null || vocab.isEmpty() || vocab.size() > MAX_VOCAB || !vocab.containsKey(unk)
                 || !(maxLenObj instanceof Long) || (Long) maxLenObj < 1 || (Long) maxLenObj > MAX_SEQ_LENGTH
                 || !(step.get("lowercase") instanceof Boolean)
-                || (!"wordpiece".equals(mode) && !"whitespace".equals(mode))
+                || (!"wordpiece".equals(mode) && !"whitespace".equals(mode) && !"bpe".equals(mode))
                 || (!"int64".equals(dtype) && !"int32".equals(dtype))
                 || !(padObj instanceof Long) || (Long) padObj < 0 || (Long) padObj > Integer.MAX_VALUE) {
             throw fail("adapter.validation_failed", "Invalid text_tokenize configuration.");
+        }
+        if ("bpe".equals(mode)) {
+            List<Object> merges = list(step, "merges");
+            if (merges == null || merges.isEmpty() || merges.size() > MAX_MERGES) {
+                throw fail("adapter.validation_failed", "Invalid text_tokenize BPE merges.");
+            }
+            for (Object ruleObj : merges) {
+                if (!(ruleObj instanceof String)) {
+                    throw fail("adapter.validation_failed", "Invalid text_tokenize BPE merge rule.");
+                }
+                String[] parts = ((String) ruleObj).split(" ", -1);
+                if (parts.length != 2 || parts[0].isEmpty() || parts[1].isEmpty()) {
+                    throw fail("adapter.validation_failed", "Invalid text_tokenize BPE merge pair.");
+                }
+            }
         }
         for (Map.Entry<String, Object> e : vocab.entrySet()) {
             if (e.getKey().isEmpty() || e.getKey().length() > 128
@@ -761,6 +1009,16 @@ final class CompatibilityChecker {
             if (!isBoundedNumber(step.get("log_offset")) || doubleVal(step.get("log_offset")) <= 0) {
                 throw fail("adapter.validation_failed", "Invalid audio_preprocess log_offset.");
             }
+        }
+        if (step.containsKey("n_mfcc") && step.get("n_mfcc") != null) {
+            Object nmfccObj = step.get("n_mfcc");
+            if (!step.containsKey("n_mels") || step.get("n_mels") == null
+                    || !step.containsKey("log_offset") || step.get("log_offset") == null
+                    || !(nmfccObj instanceof Long) || (Long) nmfccObj < 1
+                    || (Long) nmfccObj > ((Long) step.get("n_mels"))) {
+                throw fail("adapter.validation_failed", "Invalid audio_preprocess n_mfcc.");
+            }
+            bins = ((Long) nmfccObj).intValue();
         }
         if (sr <= 0) throw fail("adapter.validation_failed", "Invalid audio sample rate.");
         int frames = 1 + (maxSamples - frameLen) / frameStep;

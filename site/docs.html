@@ -107,7 +107,7 @@
               <a href="#cli">CLI Reference (12 commands)</a>
               <a href="#sdk-core">AppSpec, Input, Output, Example</a>
               <a href="#sdk-models">OnnxModel &amp; LiteRTModel</a>
-              <a href="#native-ops">Native Pre/Post Ops (10 ops)</a>
+              <a href="#native-ops">Native Pre/Post Ops (18 ops)</a>
             </nav>
 
             <div class="docs-toc-label">Android &amp; Contract</div>
@@ -386,7 +386,7 @@ Example(name: str, inputs: Mapping, expected: Mapping | None = None, tolerance: 
 Asset(path: str)
 read_manifest(bundle, *, max_bytes=134217728)</div>
             <ul>
-              <li><strong><code>Output.view</code> choices:</strong> <code>"label"</code> (class name), <code>"score"</code> (formatted scalar + optional <code>unit</code>), <code>"scores"</code> (class probability list + bar chart; expects <code>scores_output</code> from <code>Classify</code>), <code>"boxes"</code> (object detection box list + Android image overlay; expects <code>DetectBoxes</code>), <code>"text"</code>, or <code>"json"</code>.</li>
+              <li><strong><code>Output.view</code> choices:</strong> <code>"label"</code> (class name), <code>"score"</code> (formatted scalar + optional <code>unit</code>), <code>"scores"</code> (class probability list + bar chart; expects <code>scores_output</code> from <code>Classify</code>), <code>"boxes"</code> (object detection box list + Android image overlay; expects <code>DetectBoxes</code>), <code>"mask"</code> (RLE segmentation mask + Android color overlay + coverage bars; expects <code>SegmentMask</code>), <code>"keypoints"</code> (pose landmarks + Android skeleton overlay; expects <code>DetectKeypoints</code>), <code>"tokens"</code> (NER/PII token entities; expects <code>TokenClassify</code>), <code>"text"</code>, or <code>"json"</code>.</li>
               <li><strong><code>Example</code>:</strong> Supplies reference test inputs (referencing bundled files with <code>Asset("sample.png")</code>), expected output dictionary, and relative/absolute floating-point comparison tolerance (default <code>1e-4</code>).</li>
               <li><strong><code>Step</code> &amp; <code>SklearnModel</code>:</strong> Desktop-only stages. They run cleanly with <code>aether run</code> and <code>aether package --target desktop</code>, but <code>aether check</code> rejects them for Android (<code>python.desktop_only</code> / <code>model.adapter_unsupported</code>).</li>
               <li><strong><code>SpecError</code></strong> (alias <code>PipelineError</code>): Raised on validation, packaging, compatibility, or execution failures, carrying <code>.events</code>, <code>.report</code>, and <code>.compatibility_code</code>.</li>
@@ -423,14 +423,15 @@ OnnxModel.from_sklearn(estimator, path, initial_types, *, root=None, target_opse
             <p>Every native op shares a single declarative JSON spec validated symmetrically on Python and implemented byte-accurately in NumPy (desktop) and <code>NativeOps.java</code> / <code>AndroidImageDecoder.java</code> (Android).</p>
 
             <h3>1. <code>ImagePreprocess</code></h3>
-            <div class="api-sig">ImagePreprocess(input='image', output='pixels', *, size, color='rgb', resize='bilinear', layout='NHWC', scale=1.0, mean=None, std=None, dtype='float32', name='image_preprocess', label=None)</div>
+            <div class="api-sig">ImagePreprocess(input='image', output='pixels', *, size, color='rgb', resize='bilinear', fit='stretch', pad_value=114.0, meta_output=None, layout='NHWC', scale=1.0, mean=None, std=None, dtype='float32', name='image_preprocess', label=None)</div>
             <div class="table-wrap" tabindex="0">
               <table class="param-table">
                 <thead><tr><th>Parameter</th><th>Allowed / Type</th><th>Default</th><th>Details</th></tr></thead>
                 <tbody>
                   <tr><td><code>size</code></td><td><code>(height, width)</code> ints (1..4096, product &le; 12,000,000)</td><td>required</td><td>Target resize dimensions. Uses deterministic half-pixel center <code>float32</code> bilinear or nearest resampling matching exactly across Pillow and Android Bitmap.</td></tr>
-                  <tr><td><code>color</code></td><td><code>"rgb" | "grayscale"</code></td><td><code>"rgb"</code></td><td>3 channels or 1-channel luminance (<code>0.299R + 0.587G + 0.114B</code>).</td></tr>
+                  <tr><td><code>color</code></td><td><code>"rgb" | "bgr" | "grayscale"</code></td><td><code>"rgb"</code></td><td>3 channels (RGB or OpenCV BGR) or 1-channel luminance (<code>0.299R + 0.587G + 0.114B</code>).</td></tr>
                   <tr><td><code>resize</code></td><td><code>"bilinear" | "nearest"</code></td><td><code>"bilinear"</code></td><td>Resampling kernel.</td></tr>
+                  <tr><td><code>fit</code> / <code>pad_value</code></td><td><code>"stretch" | "center_crop" | "letterbox"</code> / <code>0..255</code></td><td><code>"stretch"</code> / <code>114.0</code></td><td>Aspect-preserving crop (ResNet/ViT) or padded letterbox (YOLO). Optional <code>meta_output</code> emits <code>[src_w, src_h, dst_w, dst_h, pad_x, pad_y, new_w, new_h]</code> for <code>DetectBoxes(..., image_meta=...)</code>.</td></tr>
                   <tr><td><code>layout</code></td><td><code>"NHWC" | "NCHW"</code></td><td><code>"NHWC"</code></td><td><code>[1, H, W, C]</code> (typical for Keras/LiteRT) or <code>[1, C, H, W]</code> (typical for PyTorch/ONNX).</td></tr>
                   <tr><td><code>scale</code></td><td>finite <code>float</code></td><td><code>1.0</code></td><td>Multiplies raw <code>[0..255]</code> pixel values before subtracting <code>mean</code> (e.g. <code>1/255.0</code>).</td></tr>
                   <tr><td><code>mean</code> / <code>std</code></td><td><code>tuple[float, ...]</code> (len 1 or C)</td><td><code>None</code></td><td>Computes <code>(x * scale - mean) / std</code> per channel (e.g. ImageNet <code>mean=(0.485,0.456,0.406), std=(0.229,0.224,0.225)</code>).</td></tr>
@@ -449,31 +450,60 @@ OnnxModel.from_sklearn(estimator, path, initial_types, *, root=None, target_opse
 
             <h3>4. <code>MathTransform</code></h3>
             <div class="api-sig">MathTransform(name, transforms, *, label=None)</div>
-            <p>Applies elementwise scalar math functions per variable: <code>transforms = {"out_var": ("in_var", op, *args)}</code>. Supported ops: <code>"log"</code> (requires &gt; 0), <code>"log1p"</code> (requires &gt; -1), <code>"sqrt"</code> (requires &ge; 0), <code>"abs"</code>, and <code>("in_var", "clip", min_val, max_val)</code>.</p>
+            <p>Applies elementwise scalar math functions per variable: <code>transforms = {"out_var": ("in_var", op, *args)}</code>. Supported ops: <code>"log"</code> (&gt; 0), <code>"log1p"</code> (&gt; -1), <code>"exp"</code>, <code>"expm1"</code>, <code>"sqrt"</code> (&ge; 0), <code>"abs"</code>, <code>"sigmoid"</code>, <code>"tanh"</code>, <code>("in_var", "pow", exponent)</code>, and <code>("in_var", "clip", min_val, max_val)</code>.</p>
 
             <h3>5. <code>OneHotEncode</code></h3>
             <div class="api-sig">OneHotEncode(input, choices, outputs, *, name=None, label=None)</div>
             <p>Encodes string category <code>input</code> against <code>choices</code>. Pass <code>len(outputs) == len(choices)</code> for full encoding or <code>len(outputs) == len(choices) - 1</code> for drop-first encoding (comparing against <code>choices[1:]</code>).</p>
 
             <h3>6. <code>Classify</code></h3>
-            <div class="api-sig">Classify(input, labels, *, output='prediction', scores_output=None, softmax=False, name='classify', label=None)</div>
-            <p>Takes 1D/2D model output scores/logits, optionally applies numerically stable <code>softmax</code>, selects the winning class label by deterministic first-maximum <code>argmax</code> into <code>output</code>, and (when <code>scores_output</code> is set) emits the float probability vector matching <code>Output(..., "scores")</code>.</p>
+            <div class="api-sig">Classify(input, labels, *, output='prediction', scores_output=None, softmax=False, activation=None, threshold=0.5, multi_label=False, top_k=None, name='classify', label=None)</div>
+            <p>Supports raw scores, numerically stable <code>softmax</code>, or <code>sigmoid</code> (including single-logit binary classifiers and <code>multi_label=True</code> with <code>threshold</code>). Optionally returns the top <code>top_k</code> classes and scores matching <code>Output(..., "scores")</code>.</p>
 
             <h3>7. <code>ExtractScalar</code></h3>
             <div class="api-sig">ExtractScalar(input, output='value', *, index=0, name='extract_scalar', label=None)</div>
             <p>Flattens tensor <code>input</code> and extracts the scalar float at <code>index</code> (default <code>0</code>) into <code>output</code>.</p>
 
             <h3>8. <code>DetectBoxes</code></h3>
-            <div class="api-sig">DetectBoxes(input='detections', labels=(), *, output='boxes', box_format='xyxy', score_threshold=0.25, iou_threshold=0.45, max_detections=20, score_mode='auto', name='detect_boxes', label=None)</div>
-            <p>Decodes 2D/3D object detection tensors (<code>[N, 6]</code> <code>score_class</code> or <code>[N, 4+C]</code> <code>class_scores</code>) in <code>xyxy</code> or <code>cxcywh</code> coordinates, applies greedy per-class NMS sorted by confidence, and outputs box records rendered by <code>Output(..., "boxes")</code> + Android image bounding-box overlays.</p>
+            <div class="api-sig">DetectBoxes(input='detections', labels=(), *, output='boxes', box_format='xyxy', score_threshold=0.25, iou_threshold=0.45, max_detections=20, score_mode='auto', image_meta=None, normalized_input=False, name='detect_boxes', label=None)</div>
+            <p>Decodes 2D/3D object detection tensors (<code>[N, 6]</code> <code>score_class</code> or <code>[N, 4+C]</code> <code>class_scores</code>) in <code>xyxy</code> or <code>cxcywh</code> coordinates, optionally un-letterboxes using <code>image_meta</code> from <code>ImagePreprocess</code>, applies greedy per-class NMS, and outputs box records rendered by <code>Output(..., "boxes")</code>.</p>
 
             <h3>9. <code>TextTokenize</code></h3>
-            <div class="api-sig">TextTokenize(input='text', vocab=None, *, output='input_ids', mask_output=None, max_length=64, lowercase=True, mode='wordpiece', unk_token='[UNK]', pad_id=0, cls_id=None, sep_id=None, dtype='int64', name='text_tokenize', label=None)</div>
-            <p>Deterministic WordPiece (<code>##</code> subwords + ASCII punctuation isolation) or whitespace tokenizer producing fixed <code>[1, max_length]</code> <code>int64</code>/<code>int32</code> token IDs and optional <code>attention_mask</code> for both ONNX and LiteRT text pipelines.</p>
+            <div class="api-sig">TextTokenize(input='text', vocab=None, *, output='input_ids', mask_output=None, max_length=64, lowercase=True, mode='wordpiece', merges=None, unk_token='[UNK]', pad_id=0, cls_id=None, sep_id=None, dtype='int64', name='text_tokenize', label=None)</div>
+            <p>Deterministic WordPiece (<code>##</code> subwords + ASCII punctuation isolation), whitespace, or BPE (<code>mode='bpe'</code> with <code>merges</code> rank pairs) tokenizer producing fixed <code>[1, max_length]</code> <code>int64</code>/<code>int32</code> token IDs and optional <code>attention_mask</code>.</p>
 
             <h3>10. <code>AudioPreprocess</code></h3>
-            <div class="api-sig">AudioPreprocess(input='audio', output='spectrogram', *, sample_rate=16000, max_samples=16000, frame_length=256, frame_step=128, n_mels=32, log_offset=1e-6, layout='NTC', name='audio_preprocess', label=None)</div>
-            <p>Decodes 16-bit PCM WAV files (mono or multi-channel averaged, with linear resampling), applies a periodic Hann window and radix-2 FFT, and computes linear magnitude (<code>n_mels=None</code>) or HTK log-mel spectrograms in <code>[1, frames, bins]</code> (<code>NTC</code>) or <code>[1, frames, bins, 1]</code> (<code>NHWC</code>) layout.</p>
+            <div class="api-sig">AudioPreprocess(input='audio', output='spectrogram', *, sample_rate=16000, max_samples=16000, frame_length=256, frame_step=128, n_mels=32, log_offset=1e-6, n_mfcc=None, layout='NTC', name='audio_preprocess', label=None)</div>
+            <p>Decodes 16-bit PCM WAV files (mono or multi-channel averaged, with linear resampling), applies a periodic Hann window and radix-2 FFT, and computes linear magnitude (<code>n_mels=None</code>), HTK log-mel spectrograms, or DCT-II MFCCs (<code>n_mfcc</code>) in <code>NTC</code> or <code>NHWC</code> layout.</p>
+
+            <h3>11. <code>CombineValues</code></h3>
+            <div class="api-sig">CombineValues(name, expressions, *, label=None)</div>
+            <p>Multi-column scalar feature math: <code>expressions = {"ratio": ("a", "div", "b")}</code> with ops <code>"add"</code>, <code>"sub"</code>, <code>"mul"</code>, <code>"div"</code>, <code>"min"</code>, and <code>"max"</code>.</p>
+
+            <h3>12. <code>OrdinalEncode</code></h3>
+            <div class="api-sig">OrdinalEncode(input, categories, *, output=None, unknown_index=None, start=0, name=None, label=None)</div>
+            <p>Maps categorical strings to deterministic integer IDs (<code>start + index</code>, or <code>unknown_index</code> fallback) for embedding layers and gradient-boosted trees.</p>
+
+            <h3>13. <code>Quantize</code> &amp; 14. <code>Dequantize</code></h3>
+            <div class="api-sig">Quantize(input, output='quantized', *, scale, zero_point=0, dtype='int8', name='quantize', label=None)
+Dequantize(input, output='dequantized', *, scale, zero_point=0, name='dequantize', label=None)</div>
+            <p>Affine tensor quantization (<code>float32 &rarr; int8/uint8</code>) and dequantization (<code>int8/uint8 &rarr; float32</code>) for INT8 LiteRT/ONNX models.</p>
+
+            <h3>15. <code>SegmentMask</code></h3>
+            <div class="api-sig">SegmentMask(input='logits', labels=(), *, output='mask', layout='NCHW', activation='argmax', threshold=0.5, name='segment_mask', label=None)</div>
+            <p>Decodes semantic segmentation logits (<code>argmax</code> or binary <code>sigmoid</code>) into an RLE mask dict with per-class coverage, rendered as a translucent overlay with <code>Output(..., "mask")</code>.</p>
+
+            <h3>16. <code>DetectKeypoints</code></h3>
+            <div class="api-sig">DetectKeypoints(input='keypoints', labels=(), *, output='keypoints', format='yx_score', score_threshold=0.2, skeleton=(), name='detect_keypoints', label=None)</div>
+            <p>Decodes <code>yx_score</code>, <code>xy_score</code>, <code>heatmap_nchw</code>, or <code>heatmap_nhwc</code> pose/landmark tensors with optional skeleton limb edges for <code>Output(..., "keypoints")</code>.</p>
+
+            <h3>17. <code>CTCDecode</code></h3>
+            <div class="api-sig">CTCDecode(input='logits', vocab=(), *, output='transcript', blank_id=0, time_major=False, join_token='', name='ctc_decode', label=None)</div>
+            <p>Greedy CTC decoder (argmax per timestep, repeat collapse, blank removal, vocab join) for offline speech-to-text and sequence recognition models.</p>
+
+            <h3>18. <code>TokenClassify</code></h3>
+            <div class="api-sig">TokenClassify(input='logits', labels=(), *, text_input='text', output='entities', softmax=True, ignore_label='O', mode='wordpiece', lowercase=True, has_cls=False, name='token_classify', label=None)</div>
+            <p>Aligns per-token NER / PII logits back to basic text tokens and returns labeled entity records for <code>Output(..., "tokens")</code>.</p>
           </section>
 
           <!-- 8. ANDROID APP & BUILDING -->

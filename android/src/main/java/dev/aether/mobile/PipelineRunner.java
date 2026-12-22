@@ -63,7 +63,11 @@ abstract class PipelineRunner implements AutoCloseable {
                 values.put((String) outputs.get(j), result[j]);
             }
             if ("classify".equals(kind) && outputs.size() == 2) {
-                values.put("_classes_" + outputs.get(1), step.get("labels"));
+                if (result.length >= 3 && result[2] != null) {
+                    values.put("_classes_" + outputs.get(1), result[2]);
+                } else {
+                    values.put("_classes_" + outputs.get(1), step.get("labels"));
+                }
             }
             progress.finishStep();
             progress.accept(label + " finished");
@@ -77,10 +81,8 @@ abstract class PipelineRunner implements AutoCloseable {
         switch (kind) {
             case "image_preprocess":
                 progress.accept("Preparing image");
-                return new Object[] {
-                        AndroidImageDecoder.decodeAndPreprocess(
-                                (File) arguments.get("image"), project.formats, project.orientation, step)
-                };
+                return AndroidImageDecoder.decodeAndPreprocess(
+                        (File) arguments.get("image"), project.formats, project.orientation, step);
             case "audio_preprocess":
                 progress.accept("Preparing audio");
                 return NativeOps.audioPreprocess((File) arguments.get("audio"), step);
@@ -93,18 +95,42 @@ abstract class PipelineRunner implements AutoCloseable {
             case "math_transform":
                 progress.accept(label);
                 return NativeOps.mathTransform(step, arguments);
+            case "combine_values":
+                progress.accept(label);
+                return NativeOps.combineValues(step, arguments);
+            case "ordinal_encode":
+                progress.accept(label);
+                return NativeOps.ordinalEncode(step, arguments);
+            case "quantize":
+                progress.accept(label);
+                return NativeOps.quantize(step, arguments);
+            case "dequantize":
+                progress.accept(label);
+                return NativeOps.dequantize(step, arguments);
             case "one_hot_encode":
                 progress.accept(label);
                 return NativeOps.oneHotEncode(step, arguments);
             case "text_tokenize":
                 progress.accept("Tokenizing text");
                 return NativeOps.textTokenize(step, arguments);
+            case "token_classify":
+                progress.accept("Classifying tokens");
+                return NativeOps.tokenClassify(step, arguments);
             case "classify":
                 progress.accept("Preparing results");
                 return NativeOps.classify(step, arguments);
             case "detect_boxes":
                 progress.accept("Decoding detections");
                 return NativeOps.detectBoxes(step, arguments);
+            case "segment_mask":
+                progress.accept("Decoding mask");
+                return NativeOps.segmentMask(step, arguments);
+            case "detect_keypoints":
+                progress.accept("Decoding keypoints");
+                return NativeOps.detectKeypoints(step, arguments);
+            case "ctc_decode":
+                progress.accept("Decoding transcript");
+                return NativeOps.ctcDecode(step, arguments);
             case "extract_scalar":
                 progress.accept(label);
                 return NativeOps.extractScalar(step, arguments);
@@ -228,6 +254,47 @@ abstract class PipelineRunner implements AutoCloseable {
                             if (!close(actCoords.getDouble(c), expCoords.getDouble(c), relTol, absTol)) {
                                 throw failedReference();
                             }
+                        }
+                    }
+                } else if ("mask".equals(view)) {
+                    JSONObject actMask = actual.getJSONObject(name);
+                    JSONObject expMask = expected.getJSONObject(name);
+                    if (actMask.getInt("width") != expMask.getInt("width")
+                            || actMask.getInt("height") != expMask.getInt("height")
+                            || !actMask.getJSONArray("rle").toString().equals(expMask.getJSONArray("rle").toString())) {
+                        throw failedReference();
+                    }
+                } else if ("keypoints".equals(view)) {
+                    JSONArray actPts = actual.getJSONObject(name).getJSONArray("points");
+                    JSONArray expPts = expected.getJSONObject(name).getJSONArray("points");
+                    if (actPts.length() != expPts.length()) {
+                        throw failedReference();
+                    }
+                    for (int j = 0; j < expPts.length(); j++) {
+                        JSONObject ap = actPts.getJSONObject(j);
+                        JSONObject ep = expPts.getJSONObject(j);
+                        if (!ep.getString("label").equals(ap.getString("label"))
+                                || ep.getBoolean("visible") != ap.getBoolean("visible")
+                                || !close(ap.getDouble("x"), ep.getDouble("x"), relTol, absTol)
+                                || !close(ap.getDouble("y"), ep.getDouble("y"), relTol, absTol)
+                                || !close(ap.getDouble("score"), ep.getDouble("score"), relTol, absTol)) {
+                            throw failedReference();
+                        }
+                    }
+                } else if ("tokens".equals(view)) {
+                    JSONArray actToks = actual.getJSONArray(name);
+                    JSONArray expToks = expected.getJSONArray(name);
+                    if (actToks.length() != expToks.length()) {
+                        throw failedReference();
+                    }
+                    for (int j = 0; j < expToks.length(); j++) {
+                        JSONObject at = actToks.getJSONObject(j);
+                        JSONObject et = expToks.getJSONObject(j);
+                        if (!et.getString("token").equals(at.getString("token"))
+                                || !et.getString("label").equals(at.getString("label"))
+                                || et.getInt("index") != at.getInt("index")
+                                || !close(at.getDouble("score"), et.getDouble("score"), relTol, absTol)) {
+                            throw failedReference();
                         }
                     }
                 }

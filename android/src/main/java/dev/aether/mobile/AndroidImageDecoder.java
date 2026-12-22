@@ -13,7 +13,7 @@ import org.json.JSONArray;
 final class AndroidImageDecoder {
     private AndroidImageDecoder() {}
 
-    static TensorValue decodeAndPreprocess(File file, JSONArray allowedFormats, String orientation,
+    static Object[] decodeAndPreprocess(File file, JSONArray allowedFormats, String orientation,
             Map<String, Object> step) throws IOException {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
@@ -63,7 +63,7 @@ final class AndroidImageDecoder {
             prepared.getPixels(argb, 0, w, 0, 0, w, h);
             prepared.recycle();
             prepared = null;
-            return NativeOps.preprocessPixels(argb, w, h, step);
+            return NativeOps.preprocessPixelsWithMeta(argb, w, h, step);
         } finally {
             if (prepared != null) {
                 prepared.recycle();

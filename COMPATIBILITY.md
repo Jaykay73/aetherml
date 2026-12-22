@@ -25,15 +25,23 @@ The APK is ARM64 (`arm64-v8a`) targeting Android API 24 or newer. Android 0.8 ru
 
 | Step | Capability ID | Purpose |
 | --- | --- | --- |
-| `ImagePreprocess` | `image-preprocess` | Decode JPEG/PNG (`preserve` or `exif` orientation, max 12 MP), convert `rgb`/`grayscale`, deterministic `bilinear`/`nearest` resize, `NHWC`/`NCHW` layout, `scale`, `mean`/`std` normalization, `float32`/`uint8`/`int8` cast. |
-| `AudioPreprocess` | `audio-preprocess` | Decode 16-bit PCM WAV (`mono`/channel-averaged, linear resample), Hann window + radix-2 FFT magnitude or HTK log-mel spectrogram in `NTC`/`NHWC` layout. |
+| `ImagePreprocess` | `image-preprocess` | Decode JPEG/PNG (`preserve` or `exif` orientation, max 12 MP), convert `rgb`/`bgr`/`grayscale`, deterministic `bilinear`/`nearest` resize with `stretch`/`center_crop`/`letterbox` fit (`pad_value`, optional `meta_output`), `NHWC`/`NCHW` layout, `scale`, `mean`/`std` normalization, `float32`/`uint8`/`int8` cast. |
+| `AudioPreprocess` | `audio-preprocess` | Decode 16-bit PCM WAV (`mono`/channel-averaged, linear resample), Hann window + radix-2 FFT magnitude, HTK log-mel spectrogram, or DCT-II `n_mfcc` features in `NTC`/`NHWC` layout. |
 | `TabularFeatures` | `tabular-features` | Pack numeric/toggle fields into a 1D or 2D `float32`/`int32`/`int64` tensor. |
 | `AffineValues` | `affine-values` | Linear `x * scale + offset` (converts toggles to `0`/`1`, or scales output units). |
-| `MathTransform` | `math-transform` | Scalar `log`, `log1p`, `sqrt`, `abs`, and `clip` with domain checks. |
+| `MathTransform` | `math-transform` | Scalar `log`, `log1p`, `exp`, `expm1`, `sqrt`, `abs`, `sigmoid`, `tanh`, `pow`, and `clip` with domain checks. |
+| `CombineValues` | `combine-values` | Binary scalar feature math: `add`, `sub`, `mul`, `div`, `min`, `max`. |
 | `OneHotEncode` | `one-hot-encode` | Map a `choice` string into `0.0`/`1.0` outputs (full or drop-first). |
-| `TextTokenize` | `text-tokenize` | WordPiece (`##`) or whitespace tokenization into `[1, max_length]` `int64`/`int32` IDs + optional attention mask. |
-| `Classify` | `classify` | Optional softmax, deterministic argmax, class `label`, and optional `scores` vector. |
-| `DetectBoxes` | `detect-boxes` | Parse `xyxy`/`cxcywh` detection tensors (`[N, 6]` or `[N, 4+C]`) with greedy per-class NMS for `Output(..., "boxes")`. |
+| `OrdinalEncode` | `ordinal-encode` | Map a `choice`/string category to an integer ID (`start`, optional `unknown_index`). |
+| `Quantize` | `quantize` | Affine-quantize float tensors to `int8`/`uint8` (`scale`, `zero_point`). |
+| `Dequantize` | `dequantize` | Affine-dequantize integer tensors to `float32` (`scale`, `zero_point`). |
+| `TextTokenize` | `text-tokenize` | WordPiece (`##`), whitespace, or BPE (`merges`) tokenization into `[1, max_length]` `int64`/`int32` IDs + optional attention mask. |
+| `TokenClassify` | `token-classify` | Align per-token NER/PII logits to basic text tokens for `Output(..., "tokens")`. |
+| `Classify` | `classify` | Raw, `softmax`, or `sigmoid` (including 1-logit binary, `multi_label` thresholds, and `top_k`) classification into `label` and optional `scores`. |
+| `DetectBoxes` | `detect-boxes` | Parse `xyxy`/`cxcywh` detection tensors (`[N, 6]` or `[N, 4+C]`) with optional `image_meta` un-letterbox and greedy per-class NMS for `Output(..., "boxes")`. |
+| `SegmentMask` | `segment-mask` | Decode `argmax` or binary `sigmoid` segmentation logits into an RLE mask + class coverage map for `Output(..., "mask")` overlay. |
+| `DetectKeypoints` | `detect-keypoints` | Decode `yx_score`, `xy_score`, or `heatmap_nchw`/`heatmap_nhwc` pose keypoints + skeleton edges for `Output(..., "keypoints")` overlay. |
+| `CTCDecode` | `ctc-decode` | Greedy CTC argmax + repeat collapse + blank removal decoder for speech-to-text / sequence models. |
 | `ExtractScalar` | `extract-scalar` | Extract a scalar value from a model output tensor by index. |
 | `OnnxModel` | `onnx-inference` | Execute one or more `.onnx` models matching declared tensor specs. |
 | `LiteRTModel` | `litert-inference` | Execute one or more `.tflite` models matching declared tensor specs. |

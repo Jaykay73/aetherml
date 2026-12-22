@@ -14,8 +14,10 @@ from .compatibility import TARGET
 from .eval import evaluate_spec, load_tabular_csv
 from .models import LiteRTModel, OnnxModel, SklearnModel
 from .native_ops import (
-    NATIVE_EXECUTION, AffineValues, AudioPreprocess, Classify, DetectBoxes, ExtractScalar, ImagePreprocess,
-    MathTransform, OneHotEncode, TabularFeatures, TextTokenize, native_input_values,
+    NATIVE_EXECUTION, AffineValues, AudioPreprocess, CTCDecode, Classify, CombineValues,
+    Dequantize, DetectBoxes, DetectKeypoints, ExtractScalar, ImagePreprocess, MathTransform,
+    OneHotEncode, OrdinalEncode, Quantize, SegmentMask, TabularFeatures, TextTokenize,
+    TokenClassify, native_input_values,
 )
 from .schema import (
     Input, MISSING, Output, PipelineError, check_json, check_key,
@@ -25,7 +27,9 @@ from .schema import (
 
 NATIVE_OPS = (
     ImagePreprocess, AudioPreprocess, TabularFeatures, AffineValues, MathTransform,
-    OneHotEncode, TextTokenize, Classify, DetectBoxes, ExtractScalar,
+    OneHotEncode, CombineValues, OrdinalEncode, Quantize, Dequantize,
+    TextTokenize, Classify, DetectBoxes, SegmentMask, DetectKeypoints,
+    CTCDecode, TokenClassify, ExtractScalar,
 )
 NATIVE_MODELS = (LiteRTModel, OnnxModel)
 
