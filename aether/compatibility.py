@@ -261,11 +261,13 @@ class Assessment:
                 "operation.supported", "supported", f"step.{index + 1}",
                 "The operation is registered for the runtime.", required=capability,
             )
-            if operation == "image_preprocess" and len(step.get("outputs", [])) == 1:
+            if operation == "image_preprocess" and step.get("outputs"):
                 h, w = step["size"]
-                c = 3 if step["color"] == "rgb" else 1
+                c = 1 if step["color"] == "grayscale" else 3
                 shape = [1, h, w, c] if step["layout"] == "NHWC" else [1, c, h, w]
                 produced_tensors[step["outputs"][0]] = {"shape": shape, "dtype": step["dtype"]}
+                if len(step["outputs"]) == 2:
+                    produced_tensors[step["outputs"][1]] = {"shape": [8], "dtype": "float32"}
             elif operation == "tabular_features" and len(step.get("outputs", [])) == 1:
                 n = len(step["order"])
                 shape = [1, n] if step.get("rank", 2) == 2 else [n]
@@ -276,9 +278,24 @@ class Assessment:
                     produced_tensors[out_var] = {"shape": shape, "dtype": step["dtype"]}
             elif operation == "audio_preprocess" and len(step.get("outputs", [])) == 1:
                 frames = 1 + (step["max_samples"] - step["frame_length"]) // step["frame_step"]
-                bins = step.get("n_mels") if step.get("n_mels") is not None else (step["frame_length"] // 2 + 1)
+                if step.get("n_mfcc") is not None:
+                    bins = step["n_mfcc"]
+                elif step.get("n_mels") is not None:
+                    bins = step["n_mels"]
+                else:
+                    bins = step["frame_length"] // 2 + 1
                 shape = [1, frames, bins, 1] if step["layout"] == "NHWC" else [1, frames, bins]
                 produced_tensors[step["outputs"][0]] = {"shape": shape, "dtype": "float32"}
+            elif operation == "quantize" and len(step.get("outputs", [])) == 1:
+                src_var = step.get("inputs", {}).get("value", {}).get("value")
+                upstream = produced_tensors.get(src_var)
+                if upstream is not None:
+                    produced_tensors[step["outputs"][0]] = {"shape": list(upstream["shape"]), "dtype": step["dtype"]}
+            elif operation == "dequantize" and len(step.get("outputs", [])) == 1:
+                src_var = step.get("inputs", {}).get("value", {}).get("value")
+                upstream = produced_tensors.get(src_var)
+                if upstream is not None:
+                    produced_tensors[step["outputs"][0]] = {"shape": list(upstream["shape"]), "dtype": "float32"}
 
             if "format" in support:
                 name = support["format"]

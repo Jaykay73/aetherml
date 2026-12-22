@@ -226,7 +226,7 @@ class Output:
         _check_label(self.label)
         _check_label(self.unit)
         _check_label(self.description)
-        if self.view not in ("label", "score", "scores", "boxes", "text", "json"):
+        if self.view not in ("label", "score", "scores", "boxes", "mask", "keypoints", "tokens", "text", "json"):
             raise PipelineError(f"Output '{self.name}' has an unsupported view.")
 
     def manifest(self):
@@ -256,6 +256,65 @@ class Output:
                     or any(not finite_number(coord) for coord in item["box"])
                 ):
                     raise PipelineError(f"Each detection in '{self.name}' must have label, score, and 4 box coordinates.")
+        if self.view == "mask":
+            if (
+                not isinstance(value, Mapping)
+                or type(value.get("width")) is not int or value["width"] < 1
+                or type(value.get("height")) is not int or value["height"] < 1
+                or not isinstance(value.get("labels"), (tuple, list)) or not value["labels"]
+                or not isinstance(value.get("rle"), (tuple, list))
+                or len(value["rle"]) % 2 != 0
+                or not isinstance(value.get("coverage"), Mapping)
+            ):
+                raise PipelineError(f"Output '{self.name}' must be a segmentation mask dict with width, height, labels, rle, and coverage.")
+            rle = value["rle"]
+            total = 0
+            for i in range(0, len(rle), 2):
+                cid, count = rle[i], rle[i + 1]
+                if type(cid) is not int or not 0 <= cid < len(value["labels"]) or type(count) is not int or count < 1:
+                    raise PipelineError(f"Output '{self.name}' has an invalid RLE mask entry.")
+                total += count
+            if total != value["width"] * value["height"]:
+                raise PipelineError(f"Output '{self.name}' RLE counts must sum to width * height.")
+            if any(not isinstance(k, str) or not finite_number(v) for k, v in value["coverage"].items()):
+                raise PipelineError(f"Output '{self.name}' mask coverage must map labels to finite numbers.")
+        if self.view == "keypoints":
+            if (
+                not isinstance(value, Mapping)
+                or not isinstance(value.get("points"), (tuple, list))
+                or not isinstance(value.get("skeleton"), (tuple, list))
+            ):
+                raise PipelineError(f"Output '{self.name}' must be a keypoints dict with points and skeleton.")
+            n_pts = len(value["points"])
+            for pt in value["points"]:
+                if (
+                    not isinstance(pt, Mapping)
+                    or not isinstance(pt.get("label"), str)
+                    or not finite_number(pt.get("x"))
+                    or not finite_number(pt.get("y"))
+                    or not finite_number(pt.get("score"))
+                    or type(pt.get("visible")) is not bool
+                ):
+                    raise PipelineError(f"Each keypoint in '{self.name}' must have label, x, y, score, and visible.")
+            for edge in value["skeleton"]:
+                if (
+                    not isinstance(edge, (tuple, list)) or len(edge) != 2
+                    or type(edge[0]) is not int or type(edge[1]) is not int
+                    or not 0 <= edge[0] < n_pts or not 0 <= edge[1] < n_pts
+                ):
+                    raise PipelineError(f"Each skeleton edge in '{self.name}' must be a valid pair of keypoint indices.")
+        if self.view == "tokens":
+            if not isinstance(value, (tuple, list)):
+                raise PipelineError(f"Output '{self.name}' must be a list of token classification objects.")
+            for item in value:
+                if (
+                    not isinstance(item, Mapping)
+                    or not isinstance(item.get("token"), str)
+                    or not isinstance(item.get("label"), str)
+                    or not finite_number(item.get("score"))
+                    or type(item.get("index")) is not int or item["index"] < 0
+                ):
+                    raise PipelineError(f"Each token item in '{self.name}' must have token, label, score, and index.")
         check_json(value, f"Output '{self.name}'")
 
 

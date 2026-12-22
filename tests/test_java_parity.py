@@ -18,9 +18,10 @@ from sklearn.linear_model import LogisticRegression
 import tensorflow as tf
 
 from aether import (
-    AffineValues, AudioPreprocess, Classify, DetectBoxes, ExtractScalar, ImagePreprocess, Input,
-    LiteRTModel, MathTransform, OneHotEncode, OnnxModel, Output, Pipeline,
-    TabularFeatures, TextTokenize, read_manifest,
+    AffineValues, AudioPreprocess, CTCDecode, Classify, CombineValues, Dequantize,
+    DetectBoxes, DetectKeypoints, ExtractScalar, ImagePreprocess, Input,
+    LiteRTModel, MathTransform, OneHotEncode, OnnxModel, OrdinalEncode, Output, Pipeline,
+    Quantize, SegmentMask, TabularFeatures, TextTokenize, TokenClassify, read_manifest,
 )
 from aether.eval import compute_classification, compute_latency, compute_regression
 from aether.native_ops import preprocess_audio_bytes
@@ -219,22 +220,46 @@ class JavaParityTests(unittest.TestCase):
                 ("rgb_bilinear_nchw_norm", ImagePreprocess(size=(9, 9), color="rgb", resize="bilinear", layout="NCHW", scale=1 / 255.0, mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225), dtype="float32")),
                 ("gray_nearest_nhwc_u8", ImagePreprocess(size=(5, 8), color="grayscale", resize="nearest", layout="NHWC", dtype="uint8")),
                 ("rgb_bilinear_nchw_i8", ImagePreprocess(size=(6, 6), color="rgb", resize="bilinear", layout="NCHW", scale=0.5, mean=(64.0, 64.0, 64.0), std=(1.0, 1.0, 1.0), dtype="int8")),
+                ("bgr_bilinear_nhwc_f32", ImagePreprocess(size=(7, 11), color="bgr", resize="bilinear", layout="NHWC", scale=1 / 255.0, dtype="float32")),
+                ("rgb_center_crop_nchw", ImagePreprocess(size=(8, 8), color="rgb", fit="center_crop", layout="NCHW", scale=1 / 255.0, meta_output="meta")),
+                ("rgb_letterbox_nhwc", ImagePreprocess(size=(12, 12), color="rgb", fit="letterbox", pad_value=114.0, layout="NHWC", meta_output="meta")),
             ]
             image_vectors = []
             for cname, op in img_configs:
-                out_arr = op.execute({"image": pil_img})
-                image_vectors.append({
+                res = op.execute({"image": pil_img})
+                if isinstance(res, dict):
+                    out_arr = res[op.output]
+                    meta_list = res[op.meta_output].reshape(-1).tolist()
+                else:
+                    out_arr = res
+                    meta_list = None
+                entry = {
                     "name": cname, "src_w": 19, "src_h": 13, "argb": argb,
                     "step": op.manifest(), "expected_flat": out_arr.reshape(-1).tolist(),
-                })
+                }
+                if meta_list is not None:
+                    entry["expected_meta"] = meta_list
+                image_vectors.append(entry)
 
             tf_op = TabularFeatures(("x", "flag"), dtype="float32", rank=2)
             aff_op = AffineValues("aff", {"km": ("m", 0.001, 2.0), "flag_n": ("flag", 1.0, 0.0)})
-            math_op = MathTransform("m", {"a": ("x", "log"), "b": ("y", "log1p"), "c": ("z", "sqrt"), "d": ("w", "abs"), "e": ("w", "clip", -1.5, 1.5)})
+            math_op = MathTransform("m", {
+                "a": ("x", "log"), "b": ("y", "log1p"), "c": ("z", "sqrt"),
+                "d": ("w", "abs"), "e": ("w", "clip", -1.5, 1.5),
+                "f": ("y", "exp"), "g": ("y", "expm1"), "h": ("w", "sigmoid"),
+                "i": ("y", "tanh"), "j": ("z", "pow", 1.5),
+            })
+            comb_op = CombineValues("comb", {"s": ("a", "add", "b"), "d": ("a", "div", "b"), "m": ("a", "max", "b")})
+            ord_op = OrdinalEncode("cat", ["alpha", "beta", "gamma"], unknown_index=-1, start=1)
+            q_op = Quantize("x", "xq", scale=0.1, zero_point=128, dtype="uint8")
+            dq_op = Dequantize("xq", "xf", scale=0.1, zero_point=128)
             oh_full = OneHotEncode("country", ["France", "Germany", "Spain"], ["fr", "de", "es"])
             oh_drop = OneHotEncode("country", ["France", "Germany", "Spain"], ["de", "es"])
             cls_soft = Classify("logits", ["cat", "dog", "bird"], scores_output="scores", softmax=True)
             cls_tie = Classify("logits", ["cat", "dog", "bird"], softmax=False)
+            cls_bin = Classify("logits", ["neg", "pos"], scores_output="scores", activation="sigmoid", threshold=0.6)
+            cls_ml = Classify("logits", ["a", "b", "c"], scores_output="scores", activation="sigmoid", threshold=0.5, multi_label=True)
+            cls_topk = Classify("logits", ["a", "b", "c", "d"], scores_output="scores", softmax=True, top_k=2)
             ex_op = ExtractScalar("tensor", "val", index=2)
 
             box_op_sc = DetectBoxes(
@@ -316,8 +341,28 @@ class JavaParityTests(unittest.TestCase):
                     "expected": list(aff_op.execute({"km": 2500.0, "flag_n": True}).values()),
                 },
                 "math_transform": {
-                    "step": math_op.manifest(), "args": {"a": 10.0, "b": 0.5, "c": 9.0, "d": -4.0, "e": -4.0},
-                    "expected": list(math_op.execute({"a": 10.0, "b": 0.5, "c": 9.0, "d": -4.0, "e": -4.0}).values()),
+                    "step": math_op.manifest(),
+                    "args": {"a": 10.0, "b": 0.5, "c": 9.0, "d": -4.0, "e": -4.0, "f": 0.5, "g": 0.5, "h": -4.0, "i": 0.5, "j": 9.0},
+                    "expected": list(math_op.execute({"a": 10.0, "b": 0.5, "c": 9.0, "d": -4.0, "e": -4.0, "f": 0.5, "g": 0.5, "h": -4.0, "i": 0.5, "j": 9.0}).values()),
+                },
+                "combine_values": {
+                    "step": comb_op.manifest(),
+                    "args": {"s_l": 3.0, "s_r": 2.0, "d_l": 3.0, "d_r": 2.0, "m_l": 3.0, "m_r": 2.0},
+                    "expected": list(comb_op.execute({"s_l": 3.0, "s_r": 2.0, "d_l": 3.0, "d_r": 2.0, "m_l": 3.0, "m_r": 2.0}).values()),
+                },
+                "ordinal_encode": [
+                    {"step": ord_op.manifest(), "args": {"value": "beta"}, "expected": ord_op.execute({"value": "beta"})},
+                    {"step": ord_op.manifest(), "args": {"value": "missing"}, "expected": ord_op.execute({"value": "missing"})},
+                ],
+                "quantize": {
+                    "step": q_op.manifest(),
+                    "tensor": [0.0, 1.2, -12.8, 20.0],
+                    "expected": q_op.execute({"value": np.array([[0.0, 1.2, -12.8, 20.0]], dtype=np.float32)}).reshape(-1).tolist(),
+                },
+                "dequantize": {
+                    "step": dq_op.manifest(),
+                    "tensor": [128, 140, 0, 255],
+                    "expected": dq_op.execute({"value": np.array([[128, 140, 0, 255]], dtype=np.uint8)}).reshape(-1).tolist(),
                 },
                 "one_hot": [
                     {"step": oh_full.manifest(), "args": {"value": "Germany"}, "expected": list(oh_full.execute({"value": "Germany"}).values())},
@@ -332,6 +377,21 @@ class JavaParityTests(unittest.TestCase):
                     {
                         "step": cls_tie.manifest(), "logits": [1.0, 1.0, 0.5],
                         "expected_label": cls_tie.execute({"value": np.array([[1.0, 1.0, 0.5]], dtype=np.float32)}),
+                    },
+                    {
+                        "step": cls_bin.manifest(), "logits": [1.0],
+                        "expected_label": cls_bin.execute({"value": np.array([[1.0]], dtype=np.float32)})["prediction"],
+                        "expected_scores": cls_bin.execute({"value": np.array([[1.0]], dtype=np.float32)})["scores"],
+                    },
+                    {
+                        "step": cls_ml.manifest(), "logits": [2.0, 1.0, -3.0],
+                        "expected_label": cls_ml.execute({"value": np.array([[2.0, 1.0, -3.0]], dtype=np.float32)})["prediction"],
+                        "expected_scores": cls_ml.execute({"value": np.array([[2.0, 1.0, -3.0]], dtype=np.float32)})["scores"],
+                    },
+                    {
+                        "step": cls_topk.manifest(), "logits": [0.1, 3.0, 0.2, 1.5],
+                        "expected_label": cls_topk.execute({"value": np.array([[0.1, 3.0, 0.2, 1.5]], dtype=np.float32)})["prediction"],
+                        "expected_scores": cls_topk.execute({"value": np.array([[0.1, 3.0, 0.2, 1.5]], dtype=np.float32)})["scores"],
                     },
                 ],
                 "extract_scalar": {
@@ -394,7 +454,81 @@ class JavaParityTests(unittest.TestCase):
                             wav_44k_long, sample_rate=16000, max_samples=1024, frame_length=256, frame_step=128, n_mels=16, layout="NTC"
                         ).reshape(-1).tolist(),
                     },
+                    {
+                        "name": "mono_mfcc_ntc",
+                        "step": AudioPreprocess(
+                            sample_rate=16000, max_samples=1024, frame_length=256, frame_step=128, n_mels=24, n_mfcc=13, layout="NTC",
+                        ).manifest(),
+                        "wav_b64": base64.b64encode(wav_16k).decode("ascii"),
+                        "expected_flat": preprocess_audio_bytes(
+                            wav_16k, sample_rate=16000, max_samples=1024, frame_length=256, frame_step=128, n_mels=24, n_mfcc=13, layout="NTC"
+                        ).reshape(-1).tolist(),
+                    },
                 ],
+                "text_tokenize_bpe": {
+                    "step": TextTokenize(
+                        "text",
+                        {"[PAD]": 0, "[UNK]": 1, "h": 2, "e": 3, "l": 4, "o": 5, "he": 6, "ll": 7, "lo": 8, "hell": 9, "hello": 10},
+                        mode="bpe", merges=["h e", "l l", "he ll", "hell o"], max_length=6,
+                    ).manifest(),
+                    "args": {"text": "hello he"},
+                    "expected_ids": [10, 6, 0, 0, 0, 0],
+                },
+                "segment_mask": {
+                    "step": SegmentMask("logits", ("bg", "fg", "edge"), layout="NCHW", activation="argmax").manifest(),
+                    "shape": [1, 3, 2, 3],
+                    "tensor": [
+                        0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                        0.0, 5.0, 5.0, 0.0, 0.0, 0.0,
+                        0.0, 0.0, 0.0, 0.0, 0.0, 5.0,
+                    ],
+                    "expected_rle": [0, 1, 1, 2, 0, 2, 2, 1],
+                },
+                "detect_keypoints": {
+                    "step": DetectKeypoints("hm", ("p0", "p1"), format="heatmap_nchw", score_threshold=0.5, skeleton=[(0, 1)]).manifest(),
+                    "shape": [1, 2, 2, 2],
+                    "tensor": [0.1, 0.9, 0.2, 0.3, 0.0, 0.1, 0.8, 0.2],
+                    "expected": DetectKeypoints("hm", ("p0", "p1"), format="heatmap_nchw", score_threshold=0.5, skeleton=[(0, 1)]).execute({
+                        "value": np.array([[[[0.1, 0.9], [0.2, 0.3]], [[0.0, 0.1], [0.8, 0.2]]]], dtype=np.float32)
+                    }),
+                },
+                "detect_boxes_letterbox": {
+                    "step": DetectBoxes("det", ("cat",), image_meta="meta", normalized_input=False).manifest(),
+                    "shape": [1, 1, 6],
+                    "tensor": [4.0, 4.0, 12.0, 12.0, 0.9, 0.0],
+                    "meta": [24.0, 12.0, 16.0, 16.0, 0.0, 4.0, 16.0, 8.0],
+                    "expected": DetectBoxes("det", ("cat",), image_meta="meta", normalized_input=False).execute({
+                        "value": np.array([[[4.0, 4.0, 12.0, 12.0, 0.9, 0.0]]], dtype=np.float32),
+                        "image_meta": np.array([24.0, 12.0, 16.0, 16.0, 0.0, 4.0, 16.0, 8.0], dtype=np.float32),
+                    }),
+                },
+                "ctc_decode": {
+                    "step": CTCDecode("logits", ("_", "a", "b", "c"), blank_id=0).manifest(),
+                    "shape": [1, 5, 4],
+                    "tensor": [
+                        0.0, 5.0, 0.0, 0.0,
+                        0.0, 5.0, 0.0, 0.0,
+                        5.0, 0.0, 0.0, 0.0,
+                        0.0, 5.0, 0.0, 0.0,
+                        0.0, 0.0, 5.0, 0.0,
+                    ],
+                    "expected": "aab",
+                },
+                "token_classify": {
+                    "step": TokenClassify("logits", ("O", "B-PER", "B-LOC"), has_cls=True).manifest(),
+                    "text": "Alice in Lagos",
+                    "shape": [1, 4, 3],
+                    "tensor": [
+                        0.0, 0.0, 0.0,
+                        0.0, 5.0, 0.0,
+                        5.0, 0.0, 0.0,
+                        0.0, 0.0, 5.0,
+                    ],
+                    "expected": TokenClassify("logits", ("O", "B-PER", "B-LOC"), has_cls=True).execute({
+                        "value": np.array([[[0, 0, 0], [0, 5, 0], [5, 0, 0], [0, 0, 5]]], dtype=np.float32),
+                        "text": "Alice in Lagos",
+                    }),
+                },
             }
             (work / "vectors.json").write_text(json.dumps(vectors), encoding="utf-8")
 

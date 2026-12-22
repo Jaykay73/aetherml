@@ -19,12 +19,18 @@ import java.util.Map;
 final class NativeOps {
     private static final double MAX_NUMBER = 1e12;
     private static final int MAX_AUDIO_BYTES = 32 * 1024 * 1024;
+    private static final int MAX_MASK_PIXELS = 262_144;
     private static final String ASCII_PUNCT = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
 
     private NativeOps() {}
 
     @SuppressWarnings("unchecked")
     static TensorValue preprocessPixels(int[] argb, int srcW, int srcH, Map<String, Object> step) {
+        return (TensorValue) preprocessPixelsWithMeta(argb, srcW, srcH, step)[0];
+    }
+
+    @SuppressWarnings("unchecked")
+    static Object[] preprocessPixelsWithMeta(int[] argb, int srcW, int srcH, Map<String, Object> step) {
         if (srcW < 1 || srcH < 1 || (long) srcW * srcH > CompatibilityChecker.MAX_IMAGE_PIXELS
                 || argb.length != srcW * srcH) {
             throw new IllegalArgumentException("Choose an image of 12 megapixels or less.");
@@ -32,8 +38,13 @@ final class NativeOps {
         List<Object> size = (List<Object>) step.get("size");
         int dstH = ((Number) size.get(0)).intValue();
         int dstW = ((Number) size.get(1)).intValue();
-        boolean grayscale = "grayscale".equals(step.get("color"));
+        String color = (String) step.get("color");
+        boolean grayscale = "grayscale".equals(color);
+        boolean bgr = "bgr".equals(color);
         boolean nearest = "nearest".equals(step.get("resize"));
+        String fit = step.containsKey("fit") && step.get("fit") != null ? (String) step.get("fit") : "stretch";
+        float padValue = step.containsKey("pad_value") && step.get("pad_value") != null
+                ? ((Number) step.get("pad_value")).floatValue() : 114.0f;
         boolean nchw = "NCHW".equals(step.get("layout"));
         float scale = ((Number) step.get("scale")).floatValue();
         TensorValue.DType dtype = TensorValue.DType.fromWire((String) step.get("dtype"));
@@ -52,11 +63,104 @@ final class NativeOps {
             }
         }
 
+        int padX = 0, padY = 0, newW = dstW, newH = dstH;
+        float[] resized = new float[dstH * dstW * channels];
+        if ("center_crop".equals(fit)) {
+            int cropW, cropH, xOff, yOff;
+            if ((long) srcW * dstH > (long) dstW * srcH) {
+                cropH = srcH;
+                cropW = Math.max(1, Math.min(srcW, (int) Math.floor(srcH * ((double) dstW / (double) dstH) + 0.5)));
+                xOff = (srcW - cropW) / 2;
+                yOff = 0;
+            } else {
+                cropW = srcW;
+                cropH = Math.max(1, Math.min(srcH, (int) Math.floor(srcW * ((double) dstH / (double) dstW) + 0.5)));
+                xOff = 0;
+                yOff = (srcH - cropH) / 2;
+            }
+            int[] cropped = new int[cropW * cropH];
+            for (int y = 0; y < cropH; y++) {
+                System.arraycopy(argb, (yOff + y) * srcW + xOff, cropped, y * cropW, cropW);
+            }
+            resized = resizeArgb(cropped, cropW, cropH, dstW, dstH, grayscale, bgr, nearest);
+        } else if ("letterbox".equals(fit)) {
+            double r = Math.min((double) dstW / (double) srcW, (double) dstH / (double) srcH);
+            newW = Math.max(1, Math.min(dstW, (int) Math.floor(srcW * r + 0.5)));
+            newH = Math.max(1, Math.min(dstH, (int) Math.floor(srcH * r + 0.5)));
+            padX = (dstW - newW) / 2;
+            padY = (dstH - newH) / 2;
+            Arrays.fill(resized, padValue);
+            float[] inner = resizeArgb(argb, srcW, srcH, newW, newH, grayscale, bgr, nearest);
+            int rowFloats = newW * channels;
+            for (int y = 0; y < newH; y++) {
+                System.arraycopy(inner, y * rowFloats, resized, ((padY + y) * dstW + padX) * channels, rowFloats);
+            }
+        } else {
+            resized = resizeArgb(argb, srcW, srcH, dstW, dstH, grayscale, bgr, nearest);
+        }
+
         int total = dstH * dstW * channels;
-        float[] resized = new float[total];
+        if (scale != 1.0f) {
+            for (int i = 0; i < total; i++) {
+                resized[i] *= scale;
+            }
+        }
+        if (mean != null) {
+            for (int i = 0; i < dstH * dstW; i++) {
+                int base = i * channels;
+                for (int c = 0; c < channels; c++) {
+                    resized[base + c] = (resized[base + c] - mean[c]) / std[c];
+                }
+            }
+        }
+
+        int[] shape = nchw ? new int[] {1, channels, dstH, dstW} : new int[] {1, dstH, dstW, channels};
+        int hw = dstH * dstW;
+        TensorValue imageTensor;
+        if (dtype == TensorValue.DType.FLOAT32) {
+            if (!nchw) {
+                imageTensor = TensorValue.ofFloats(shape, resized);
+            } else {
+                float[] transposed = new float[total];
+                for (int p = 0; p < hw; p++) {
+                    int base = p * channels;
+                    for (int c = 0; c < channels; c++) {
+                        transposed[c * hw + p] = resized[base + c];
+                    }
+                }
+                imageTensor = TensorValue.ofFloats(shape, transposed);
+            }
+        } else {
+            byte[] quantized = new byte[total];
+            int minVal = dtype == TensorValue.DType.UINT8 ? 0 : -128;
+            int maxVal = dtype == TensorValue.DType.UINT8 ? 255 : 127;
+            for (int p = 0; p < hw; p++) {
+                int base = p * channels;
+                for (int c = 0; c < channels; c++) {
+                    int q = Math.max(minVal, Math.min(maxVal, (int) Math.floor(resized[base + c] + 0.5f)));
+                    int dstIndex = nchw ? (c * hw + p) : (base + c);
+                    quantized[dstIndex] = (byte) q;
+                }
+            }
+            imageTensor = TensorValue.ofBytes(dtype, shape, quantized);
+        }
+        List<Object> outputs = (List<Object>) step.get("outputs");
+        if (outputs != null && outputs.size() == 2) {
+            TensorValue meta = TensorValue.ofFloats(new int[] {8}, new float[] {
+                    srcW, srcH, dstW, dstH, padX, padY, newW, newH
+            });
+            return new Object[] {imageTensor, meta};
+        }
+        return new Object[] {imageTensor};
+    }
+
+    private static float[] resizeArgb(int[] argb, int srcW, int srcH, int dstW, int dstH,
+            boolean grayscale, boolean bgr, boolean nearest) {
+        int channels = grayscale ? 1 : 3;
+        float[] resized = new float[dstH * dstW * channels];
+        float yRatio = (float) srcH / (float) dstH;
+        float xRatio = (float) srcW / (float) dstW;
         if (nearest) {
-            float yRatio = (float) srcH / (float) dstH;
-            float xRatio = (float) srcW / (float) dstW;
             int[] xs = new int[dstW];
             for (int x = 0; x < dstW; x++) {
                 int ix = (int) Math.floor((x + 0.5f) * xRatio);
@@ -71,6 +175,10 @@ final class NativeOps {
                     int dBase = (rowDst + x) * channels;
                     if (grayscale) {
                         resized[dBase] = pixelLuma(p);
+                    } else if (bgr) {
+                        resized[dBase] = p & 0xff;
+                        resized[dBase + 1] = (p >> 8) & 0xff;
+                        resized[dBase + 2] = (p >> 16) & 0xff;
                     } else {
                         resized[dBase] = (p >> 16) & 0xff;
                         resized[dBase + 1] = (p >> 8) & 0xff;
@@ -79,8 +187,6 @@ final class NativeOps {
                 }
             }
         } else {
-            float yRatio = (float) srcH / (float) dstH;
-            float xRatio = (float) srcW / (float) dstW;
             int[] x0s = new int[dstW];
             int[] x1s = new int[dstW];
             float[] fxs = new float[dstW];
@@ -114,7 +220,7 @@ final class NativeOps {
                         resized[dBase] = top * oneMinusFy + bot * fy;
                     } else {
                         for (int c = 0; c < 3; c++) {
-                            int shift = (2 - c) * 8;
+                            int shift = bgr ? (c * 8) : ((2 - c) * 8);
                             float v00 = (p00 >> shift) & 0xff;
                             float v01 = (p01 >> shift) & 0xff;
                             float v10 = (p10 >> shift) & 0xff;
@@ -127,48 +233,7 @@ final class NativeOps {
                 }
             }
         }
-
-        if (scale != 1.0f) {
-            for (int i = 0; i < total; i++) {
-                resized[i] *= scale;
-            }
-        }
-        if (mean != null) {
-            for (int i = 0; i < dstH * dstW; i++) {
-                int base = i * channels;
-                for (int c = 0; c < channels; c++) {
-                    resized[base + c] = (resized[base + c] - mean[c]) / std[c];
-                }
-            }
-        }
-
-        int[] shape = nchw ? new int[] {1, channels, dstH, dstW} : new int[] {1, dstH, dstW, channels};
-        int hw = dstH * dstW;
-        if (dtype == TensorValue.DType.FLOAT32) {
-            if (!nchw) {
-                return TensorValue.ofFloats(shape, resized);
-            }
-            float[] transposed = new float[total];
-            for (int p = 0; p < hw; p++) {
-                int base = p * channels;
-                for (int c = 0; c < channels; c++) {
-                    transposed[c * hw + p] = resized[base + c];
-                }
-            }
-            return TensorValue.ofFloats(shape, transposed);
-        }
-        byte[] quantized = new byte[total];
-        int minVal = dtype == TensorValue.DType.UINT8 ? 0 : -128;
-        int maxVal = dtype == TensorValue.DType.UINT8 ? 255 : 127;
-        for (int p = 0; p < hw; p++) {
-            int base = p * channels;
-            for (int c = 0; c < channels; c++) {
-                int q = Math.max(minVal, Math.min(maxVal, (int) Math.floor(resized[base + c] + 0.5f)));
-                int dstIndex = nchw ? (c * hw + p) : (base + c);
-                quantized[dstIndex] = (byte) q;
-            }
-        }
-        return TensorValue.ofBytes(dtype, shape, quantized);
+        return resized;
     }
 
     @SuppressWarnings("unchecked")
@@ -239,12 +304,36 @@ final class NativeOps {
                     if (x <= -1) throw new IllegalArgumentException("Input for log1p must be greater than -1.");
                     out = Math.log1p(x);
                     break;
+                case "exp":
+                    if (x > 709.0) throw new IllegalArgumentException("Input for exp overflows float64.");
+                    out = Math.exp(x);
+                    break;
+                case "expm1":
+                    if (x > 709.0) throw new IllegalArgumentException("Input for expm1 overflows float64.");
+                    out = Math.expm1(x);
+                    break;
                 case "sqrt":
                     if (x < 0) throw new IllegalArgumentException("Input for sqrt must be nonnegative.");
                     out = Math.sqrt(x);
                     break;
                 case "abs":
                     out = Math.abs(x);
+                    break;
+                case "sigmoid":
+                    out = sigmoid(x);
+                    break;
+                case "tanh":
+                    out = Math.tanh(x);
+                    break;
+                case "pow":
+                    double exp = ((Number) rule.get(1)).doubleValue();
+                    if (x < 0.0 && exp != Math.rint(exp)) {
+                        throw new IllegalArgumentException("Pow base cannot be negative for fractional exponent.");
+                    }
+                    if (x == 0.0 && exp < 0.0) {
+                        throw new IllegalArgumentException("Pow base cannot be zero for negative exponent.");
+                    }
+                    out = Math.pow(x, exp);
                     break;
                 case "clip":
                     double min = ((Number) rule.get(1)).doubleValue();
@@ -257,6 +346,84 @@ final class NativeOps {
             result[i] = checkFinite(out);
         }
         return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    static Object[] combineValues(Map<String, Object> step, Map<String, Object> args) {
+        List<Object> outputs = (List<Object>) step.get("outputs");
+        Map<String, Object> rules = (Map<String, Object>) step.get("rules");
+        Object[] result = new Object[outputs.size()];
+        for (int i = 0; i < outputs.size(); i++) {
+            String key = (String) outputs.get(i);
+            List<Object> rule = (List<Object>) rules.get(key);
+            double a = scalarNumber(args.get(rule.get(0)));
+            String op = (String) rule.get(1);
+            double b = scalarNumber(args.get(rule.get(2)));
+            double out;
+            switch (op) {
+                case "add": out = a + b; break;
+                case "sub": out = a - b; break;
+                case "mul": out = a * b; break;
+                case "div":
+                    if (b == 0.0) throw new IllegalArgumentException("Division by zero in CombineValues.");
+                    out = a / b;
+                    break;
+                case "min": out = Math.min(a, b); break;
+                case "max": out = Math.max(a, b); break;
+                default: throw new IllegalArgumentException("Unsupported combine_values op: " + op);
+            }
+            result[i] = checkFinite(out);
+        }
+        return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    static Object[] ordinalEncode(Map<String, Object> step, Map<String, Object> args) {
+        List<Object> categories = (List<Object>) step.get("categories");
+        long start = step.containsKey("start") ? ((Number) step.get("start")).longValue() : 0L;
+        String value = String.valueOf(args.get("value"));
+        int idx = categories.indexOf(value);
+        if (idx >= 0) {
+            return new Object[] {start + idx};
+        }
+        if (step.containsKey("unknown_index") && step.get("unknown_index") != null) {
+            return new Object[] {((Number) step.get("unknown_index")).longValue()};
+        }
+        throw new IllegalArgumentException("Category outside declared options.");
+    }
+
+    static Object[] quantize(Map<String, Object> step, Map<String, Object> args) {
+        double scale = ((Number) step.get("scale")).doubleValue();
+        int zeroPoint = ((Number) step.get("zero_point")).intValue();
+        TensorValue.DType dtype = TensorValue.DType.fromWire((String) step.get("dtype"));
+        int minQ = dtype == TensorValue.DType.UINT8 ? 0 : -128;
+        int maxQ = dtype == TensorValue.DType.UINT8 ? 255 : 127;
+        TensorValue input = (TensorValue) args.get("value");
+        double[] raw = input.asDoubles();
+        byte[] out = new byte[raw.length];
+        for (int i = 0; i < raw.length; i++) {
+            if (!Double.isFinite(raw[i])) {
+                throw new IllegalArgumentException("Quantize input contains non-finite values.");
+            }
+            int q = (int) Math.floor(raw[i] / scale + zeroPoint + 0.5);
+            out[i] = (byte) Math.max(minQ, Math.min(maxQ, q));
+        }
+        return new Object[] {TensorValue.ofBytes(dtype, input.shape, out)};
+    }
+
+    static Object[] dequantize(Map<String, Object> step, Map<String, Object> args) {
+        double scale = ((Number) step.get("scale")).doubleValue();
+        int zeroPoint = ((Number) step.get("zero_point")).intValue();
+        TensorValue input = (TensorValue) args.get("value");
+        double[] raw = input.asDoubles();
+        float[] out = new float[raw.length];
+        for (int i = 0; i < raw.length; i++) {
+            if (!Double.isFinite(raw[i])) {
+                throw new IllegalArgumentException("Dequantize input contains non-finite values.");
+            }
+            out[i] = (float) ((raw[i] - zeroPoint) * scale);
+        }
+        return new Object[] {TensorValue.ofFloats(input.shape, out)};
     }
 
     @SuppressWarnings("unchecked")
@@ -280,6 +447,14 @@ final class NativeOps {
         List<Object> labels = (List<Object>) step.get("labels");
         List<Object> outputs = (List<Object>) step.get("outputs");
         boolean softmax = Boolean.TRUE.equals(step.get("softmax"));
+        String activation = step.containsKey("activation") && step.get("activation") != null
+                ? (String) step.get("activation") : (softmax ? "softmax" : "none");
+        double threshold = step.containsKey("threshold") && step.get("threshold") != null
+                ? ((Number) step.get("threshold")).doubleValue() : 0.5;
+        boolean multiLabel = Boolean.TRUE.equals(step.get("multi_label"));
+        Integer topK = step.containsKey("top_k") && step.get("top_k") != null
+                ? ((Number) step.get("top_k")).intValue() : null;
+
         TensorValue tensor = (TensorValue) args.get("value");
         if (tensor.shape.length == 2 && tensor.shape[0] != 1) {
             throw new IllegalArgumentException("Classify expects batch size 1.");
@@ -288,7 +463,8 @@ final class NativeOps {
             throw new IllegalArgumentException("Classify expects a 1D vector or [1, C] tensor.");
         }
         double[] raw = tensor.asDoubles();
-        if (raw.length != labels.size()) {
+        boolean binaryOneLogit = "sigmoid".equals(activation) && labels.size() == 2 && raw.length == 1;
+        if (!binaryOneLogit && raw.length != labels.size()) {
             throw new IllegalArgumentException("Classify expected " + labels.size() + " scores, got " + raw.length);
         }
         double peak = Double.NEGATIVE_INFINITY;
@@ -298,8 +474,9 @@ final class NativeOps {
             }
             if (v > peak) peak = v;
         }
-        double[] scores = new double[raw.length];
-        if (softmax) {
+        double[] scores;
+        if ("softmax".equals(activation)) {
+            scores = new double[raw.length];
             double sum = 0.0;
             for (int i = 0; i < raw.length; i++) {
                 scores[i] = Math.exp(raw[i] - peak);
@@ -308,18 +485,69 @@ final class NativeOps {
             for (int i = 0; i < raw.length; i++) {
                 scores[i] /= sum;
             }
-        } else {
-            System.arraycopy(raw, 0, scores, 0, raw.length);
-        }
-        int best = 0;
-        for (int i = 1; i < scores.length; i++) {
-            if (scores[i] > scores[best]) {
-                best = i;
+        } else if ("sigmoid".equals(activation)) {
+            if (binaryOneLogit) {
+                double p = sigmoid(raw[0]);
+                scores = new double[] {1.0 - p, p};
+            } else {
+                scores = new double[raw.length];
+                for (int i = 0; i < raw.length; i++) {
+                    scores[i] = sigmoid(raw[i]);
+                }
             }
+        } else {
+            scores = raw.clone();
         }
-        String winner = (String) labels.get(best);
+        String winner;
+        if (binaryOneLogit) {
+            winner = (String) labels.get(scores[1] >= threshold ? 1 : 0);
+        } else if (multiLabel && "sigmoid".equals(activation)) {
+            List<Integer> active = new ArrayList<>();
+            for (int i = 0; i < scores.length; i++) {
+                if (scores[i] >= threshold) active.add(i);
+            }
+            active.sort((a, b) -> {
+                int cmp = Double.compare(scores[b], scores[a]);
+                return cmp != 0 ? cmp : Integer.compare(a, b);
+            });
+            if (active.isEmpty()) {
+                winner = "None";
+            } else {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < active.size(); i++) {
+                    if (i > 0) sb.append(", ");
+                    sb.append(labels.get(active.get(i)));
+                }
+                winner = sb.toString();
+            }
+        } else {
+            int best = 0;
+            for (int i = 1; i < scores.length; i++) {
+                if (scores[i] > scores[best]) {
+                    best = i;
+                }
+            }
+            winner = (String) labels.get(best);
+        }
         if (outputs.size() == 1) {
             return new Object[] {winner};
+        }
+        if (topK != null) {
+            List<Integer> order = new ArrayList<>(scores.length);
+            for (int i = 0; i < scores.length; i++) order.add(i);
+            order.sort((a, b) -> {
+                int cmp = Double.compare(scores[b], scores[a]);
+                return cmp != 0 ? cmp : Integer.compare(a, b);
+            });
+            int k = Math.min(topK, order.size());
+            List<Double> scoreList = new ArrayList<>(k);
+            List<String> topLabels = new ArrayList<>(k);
+            for (int i = 0; i < k; i++) {
+                int idx = order.get(i);
+                scoreList.add(scores[idx]);
+                topLabels.add((String) labels.get(idx));
+            }
+            return new Object[] {winner, scoreList, topLabels};
         }
         List<Double> scoreList = new ArrayList<>(scores.length);
         for (double s : scores) {
@@ -412,6 +640,16 @@ final class NativeOps {
             }
         }
 
+        double[] metaVals = null;
+        if (args.containsKey("image_meta") && args.get("image_meta") != null) {
+            TensorValue metaTensor = (TensorValue) args.get("image_meta");
+            metaVals = metaTensor.asDoubles();
+            if (metaVals.length != 8 || metaVals[6] <= 0.0 || metaVals[7] <= 0.0) {
+                throw new IllegalArgumentException("DetectBoxes image_meta must have 8 valid values.");
+            }
+        }
+        boolean normalizedInput = Boolean.TRUE.equals(step.get("normalized_input"));
+
         double[] raw = tensor.asDoubles();
         boolean centerSize = "cxcywh".equals(boxFormat);
         List<BoxCandidate> candidates = new ArrayList<>();
@@ -431,6 +669,19 @@ final class NativeOps {
             double y1 = centerSize ? (b1 - b3 * 0.5) : b1;
             double x2 = centerSize ? (b0 + b2 * 0.5) : b2;
             double y2 = centerSize ? (b1 + b3 * 0.5) : b3;
+            if (metaVals != null) {
+                double dstW = metaVals[2], dstH = metaVals[3];
+                double padX = metaVals[4], padY = metaVals[5];
+                double newW = metaVals[6], newH = metaVals[7];
+                if (normalizedInput) {
+                    x1 *= dstW; x2 *= dstW;
+                    y1 *= dstH; y2 *= dstH;
+                }
+                x1 = Math.max(0.0, Math.min(1.0, (x1 - padX) / newW));
+                y1 = Math.max(0.0, Math.min(1.0, (y1 - padY) / newH));
+                x2 = Math.max(0.0, Math.min(1.0, (x2 - padX) / newW));
+                y2 = Math.max(0.0, Math.min(1.0, (y2 - padY) / newH));
+            }
             if (useScoreClass) {
                 double score = raw[base + 4];
                 if (score < scoreThreshold) continue;
@@ -485,6 +736,229 @@ final class NativeOps {
     }
 
     @SuppressWarnings("unchecked")
+    static Object[] segmentMask(Map<String, Object> step, Map<String, Object> args) {
+        List<Object> labels = (List<Object>) step.get("labels");
+        String layout = (String) step.get("layout");
+        String activation = (String) step.get("activation");
+        double threshold = ((Number) step.get("threshold")).doubleValue();
+        TensorValue tensor = (TensorValue) args.get("value");
+        double[] raw = tensor.asDoubles();
+        for (double v : raw) {
+            if (!Double.isFinite(v)) {
+                throw new IllegalArgumentException("Segmentation tensor contains non-finite values.");
+            }
+        }
+        int numClasses = labels.size();
+        int height, width;
+        int[] classIds;
+        if ("sigmoid".equals(activation)) {
+            if (numClasses != 2) {
+                throw new IllegalArgumentException("SegmentMask sigmoid requires 2 labels.");
+            }
+            int[] sh = tensor.shape;
+            if (sh.length == 4 && sh[0] == 1) {
+                if ("NCHW".equals(layout) && sh[1] == 1) {
+                    height = sh[2]; width = sh[3];
+                } else if ("NHWC".equals(layout) && sh[3] == 1) {
+                    height = sh[1]; width = sh[2];
+                } else {
+                    throw new IllegalArgumentException("SegmentMask sigmoid expects 1 channel.");
+                }
+            } else if (sh.length == 3 && sh[0] == 1) {
+                height = sh[1]; width = sh[2];
+            } else if (sh.length == 2) {
+                height = sh[0]; width = sh[1];
+            } else {
+                throw new IllegalArgumentException("Invalid SegmentMask sigmoid shape.");
+            }
+            int total = height * width;
+            if (total > MAX_MASK_PIXELS) {
+                throw new IllegalArgumentException("SegmentMask spatial size exceeds limit.");
+            }
+            classIds = new int[total];
+            for (int i = 0; i < total; i++) {
+                classIds[i] = sigmoid(raw[i]) >= threshold ? 1 : 0;
+            }
+        } else {
+            int[] sh = tensor.shape;
+            int offset = sh.length == 4 && sh[0] == 1 ? 1 : (sh.length == 3 ? 0 : -1);
+            if (offset < 0) {
+                throw new IllegalArgumentException("Invalid SegmentMask argmax shape.");
+            }
+            if ("NCHW".equals(layout)) {
+                int c = sh[offset];
+                height = sh[offset + 1];
+                width = sh[offset + 2];
+                if (c != numClasses) throw new IllegalArgumentException("SegmentMask channel mismatch.");
+                int hw = height * width;
+                if (hw > MAX_MASK_PIXELS) throw new IllegalArgumentException("SegmentMask spatial size exceeds limit.");
+                classIds = new int[hw];
+                for (int p = 0; p < hw; p++) {
+                    int bestC = 0;
+                    double bestV = raw[p];
+                    for (int k = 1; k < numClasses; k++) {
+                        double v = raw[k * hw + p];
+                        if (v > bestV) {
+                            bestV = v;
+                            bestC = k;
+                        }
+                    }
+                    classIds[p] = bestC;
+                }
+            } else {
+                height = sh[offset];
+                width = sh[offset + 1];
+                int c = sh[offset + 2];
+                if (c != numClasses) throw new IllegalArgumentException("SegmentMask channel mismatch.");
+                int hw = height * width;
+                if (hw > MAX_MASK_PIXELS) throw new IllegalArgumentException("SegmentMask spatial size exceeds limit.");
+                classIds = new int[hw];
+                for (int p = 0; p < hw; p++) {
+                    int base = p * numClasses;
+                    int bestC = 0;
+                    double bestV = raw[base];
+                    for (int k = 1; k < numClasses; k++) {
+                        double v = raw[base + k];
+                        if (v > bestV) {
+                            bestV = v;
+                            bestC = k;
+                        }
+                    }
+                    classIds[p] = bestC;
+                }
+            }
+        }
+        int total = height * width;
+        int[] counts = new int[numClasses];
+        List<Integer> rle = new ArrayList<>();
+        int cur = classIds[0];
+        int run = 1;
+        counts[cur]++;
+        for (int i = 1; i < total; i++) {
+            int cid = classIds[i];
+            counts[cid]++;
+            if (cid == cur) {
+                run++;
+            } else {
+                rle.add(cur);
+                rle.add(run);
+                cur = cid;
+                run = 1;
+            }
+        }
+        rle.add(cur);
+        rle.add(run);
+        Map<String, Object> coverage = new HashMap<>();
+        for (int c = 0; c < numClasses; c++) {
+            coverage.put((String) labels.get(c), counts[c] / (double) total);
+        }
+        Map<String, Object> mask = new HashMap<>();
+        mask.put("width", width);
+        mask.put("height", height);
+        mask.put("labels", new ArrayList<>(labels));
+        mask.put("rle", rle);
+        mask.put("coverage", coverage);
+        return new Object[] {mask};
+    }
+
+    @SuppressWarnings("unchecked")
+    static Object[] detectKeypoints(Map<String, Object> step, Map<String, Object> args) {
+        List<Object> labels = (List<Object>) step.get("labels");
+        String format = (String) step.get("format");
+        double threshold = ((Number) step.get("score_threshold")).doubleValue();
+        List<Object> skeleton = step.containsKey("skeleton") && step.get("skeleton") != null
+                ? (List<Object>) step.get("skeleton") : List.of();
+        TensorValue tensor = (TensorValue) args.get("value");
+        double[] raw = tensor.asDoubles();
+        for (double v : raw) {
+            if (!Double.isFinite(v)) {
+                throw new IllegalArgumentException("Keypoint tensor contains non-finite values.");
+            }
+        }
+        int numK = labels.size();
+        int[] sh = tensor.shape;
+        List<Map<String, Object>> points = new ArrayList<>(numK);
+        if ("yx_score".equals(format) || "xy_score".equals(format)) {
+            int offset;
+            if (sh.length == 4 && sh[0] == 1 && sh[1] == 1) offset = 2;
+            else if (sh.length == 3 && sh[0] == 1) offset = 1;
+            else if (sh.length == 2) offset = 0;
+            else throw new IllegalArgumentException("Invalid DetectKeypoints coordinate shape.");
+            if (sh[offset] != numK || sh[offset + 1] != 3) {
+                throw new IllegalArgumentException("DetectKeypoints coordinate shape mismatch.");
+            }
+            for (int k = 0; k < numK; k++) {
+                double a = raw[k * 3];
+                double b = raw[k * 3 + 1];
+                double sc = raw[k * 3 + 2];
+                double x = "yx_score".equals(format) ? b : a;
+                double y = "yx_score".equals(format) ? a : b;
+                Map<String, Object> pt = new HashMap<>();
+                pt.put("label", labels.get(k));
+                pt.put("x", x);
+                pt.put("y", y);
+                pt.put("score", sc);
+                pt.put("visible", sc >= threshold);
+                points.add(pt);
+            }
+        } else if ("heatmap_nchw".equals(format)) {
+            int offset = sh.length == 4 && sh[0] == 1 ? 1 : (sh.length == 3 ? 0 : -1);
+            if (offset < 0 || sh[offset] != numK) {
+                throw new IllegalArgumentException("Invalid DetectKeypoints heatmap_nchw shape.");
+            }
+            int h = sh[offset + 1], w = sh[offset + 2];
+            int hw = h * w;
+            for (int k = 0; k < numK; k++) {
+                int base = k * hw;
+                int best = 0;
+                double bestV = raw[base];
+                for (int p = 1; p < hw; p++) {
+                    if (raw[base + p] > bestV) {
+                        bestV = raw[base + p];
+                        best = p;
+                    }
+                }
+                Map<String, Object> pt = new HashMap<>();
+                pt.put("label", labels.get(k));
+                pt.put("x", ((best % w) + 0.5) / (double) w);
+                pt.put("y", ((best / w) + 0.5) / (double) h);
+                pt.put("score", bestV);
+                pt.put("visible", bestV >= threshold);
+                points.add(pt);
+            }
+        } else {
+            int offset = sh.length == 4 && sh[0] == 1 ? 1 : (sh.length == 3 ? 0 : -1);
+            if (offset < 0 || sh[offset + 2] != numK) {
+                throw new IllegalArgumentException("Invalid DetectKeypoints heatmap_nhwc shape.");
+            }
+            int h = sh[offset], w = sh[offset + 1];
+            int hw = h * w;
+            for (int k = 0; k < numK; k++) {
+                int best = 0;
+                double bestV = raw[k];
+                for (int p = 1; p < hw; p++) {
+                    double v = raw[p * numK + k];
+                    if (v > bestV) {
+                        bestV = v;
+                        best = p;
+                    }
+                }
+                Map<String, Object> pt = new HashMap<>();
+                pt.put("label", labels.get(k));
+                pt.put("x", ((best % w) + 0.5) / (double) w);
+                pt.put("y", ((best / w) + 0.5) / (double) h);
+                pt.put("score", bestV);
+                pt.put("visible", bestV >= threshold);
+                points.add(pt);
+            }
+        }
+        Map<String, Object> result = new HashMap<>();
+        result.put("points", points);
+        result.put("skeleton", new ArrayList<>(skeleton));
+        return new Object[] {result};
+    }
+
+    @SuppressWarnings("unchecked")
     static Object[] textTokenize(Map<String, Object> step, Map<String, Object> args) {
         Object rawText = args.get("text");
         if (!(rawText instanceof String)) {
@@ -516,15 +990,26 @@ final class NativeOps {
         String dtype = (String) step.get("dtype");
         List<Object> outputs = (List<Object>) step.get("outputs");
 
-        List<String> basicTokens = splitBasicTokens(text, "whitespace".equals(mode));
         List<Integer> tokenIds = new ArrayList<>();
-        if ("whitespace".equals(mode)) {
-            for (String tok : basicTokens) {
+        if ("bpe".equals(mode)) {
+            List<Object> mergesList = (List<Object>) step.get("merges");
+            Map<String, Integer> mergeRanks = new HashMap<>(mergesList.size() * 2);
+            for (int m = 0; m < mergesList.size(); m++) {
+                mergeRanks.put((String) mergesList.get(m), m);
+            }
+            for (String word : splitBasicTokens(text, true)) {
+                for (String sym : bpeWordTokens(word, mergeRanks)) {
+                    Integer id = vocab.get(sym);
+                    tokenIds.add(id != null ? id : unkId);
+                }
+            }
+        } else if ("whitespace".equals(mode)) {
+            for (String tok : splitBasicTokens(text, true)) {
                 Integer id = vocab.get(tok);
                 tokenIds.add(id != null ? id : unkId);
             }
         } else {
-            for (String basic : basicTokens) {
+            for (String basic : splitBasicTokens(text, false)) {
                 if (basic.length() > 100) {
                     tokenIds.add(unkId);
                     continue;
@@ -631,6 +1116,164 @@ final class NativeOps {
         return out;
     }
 
+    private static List<String> bpeWordTokens(String word, Map<String, Integer> mergeRanks) {
+        List<String> symbols = new ArrayList<>(word.length());
+        for (int i = 0; i < word.length(); i++) {
+            symbols.add(String.valueOf(word.charAt(i)));
+        }
+        while (symbols.size() >= 2) {
+            int bestRank = Integer.MAX_VALUE;
+            String bestA = null, bestB = null;
+            for (int i = 0; i < symbols.size() - 1; i++) {
+                String a = symbols.get(i), b = symbols.get(i + 1);
+                Integer rank = mergeRanks.get(a + " " + b);
+                if (rank != null && rank < bestRank) {
+                    bestRank = rank;
+                    bestA = a;
+                    bestB = b;
+                }
+            }
+            if (bestA == null) break;
+            List<String> merged = new ArrayList<>(symbols.size());
+            int i = 0;
+            while (i < symbols.size()) {
+                if (i + 1 < symbols.size() && bestA.equals(symbols.get(i)) && bestB.equals(symbols.get(i + 1))) {
+                    merged.add(bestA + bestB);
+                    i += 2;
+                } else {
+                    merged.add(symbols.get(i));
+                    i++;
+                }
+            }
+            symbols = merged;
+        }
+        return symbols;
+    }
+
+    @SuppressWarnings("unchecked")
+    static Object[] tokenClassify(Map<String, Object> step, Map<String, Object> args) {
+        Object rawText = args.get("text");
+        if (!(rawText instanceof String)) {
+            throw new IllegalArgumentException("TokenClassify text input must be text.");
+        }
+        List<Object> labels = (List<Object>) step.get("labels");
+        boolean softmax = Boolean.TRUE.equals(step.get("softmax"));
+        boolean lowercase = Boolean.TRUE.equals(step.get("lowercase"));
+        boolean hasCls = Boolean.TRUE.equals(step.get("has_cls"));
+        String mode = (String) step.get("mode");
+        String ignoreLabel = step.containsKey("ignore_label") ? (String) step.get("ignore_label") : null;
+        TensorValue tensor = (TensorValue) args.get("value");
+        int[] sh = tensor.shape;
+        int seqLen, numClasses;
+        if (sh.length == 3 && sh[0] == 1) {
+            seqLen = sh[1]; numClasses = sh[2];
+        } else if (sh.length == 2) {
+            seqLen = sh[0]; numClasses = sh[1];
+        } else {
+            throw new IllegalArgumentException("TokenClassify expects [T, C] or [1, T, C].");
+        }
+        if (numClasses != labels.size()) {
+            throw new IllegalArgumentException("TokenClassify label count mismatch.");
+        }
+        double[] raw = tensor.asDoubles();
+        for (double v : raw) {
+            if (!Double.isFinite(v)) {
+                throw new IllegalArgumentException("TokenClassify logits contain non-finite values.");
+            }
+        }
+        String cleaned = lowercase ? ((String) rawText).toLowerCase(Locale.ROOT) : (String) rawText;
+        List<String> tokens = splitBasicTokens(cleaned, "whitespace".equals(mode));
+        int offset = hasCls ? 1 : 0;
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (int idx = 0; idx < tokens.size(); idx++) {
+            int t = idx + offset;
+            if (t >= seqLen) break;
+            int base = t * numClasses;
+            double[] scores = new double[numClasses];
+            if (softmax) {
+                double peak = Double.NEGATIVE_INFINITY;
+                for (int c = 0; c < numClasses; c++) if (raw[base + c] > peak) peak = raw[base + c];
+                double sum = 0.0;
+                for (int c = 0; c < numClasses; c++) {
+                    scores[c] = Math.exp(raw[base + c] - peak);
+                    sum += scores[c];
+                }
+                for (int c = 0; c < numClasses; c++) scores[c] /= sum;
+            } else {
+                System.arraycopy(raw, base, scores, 0, numClasses);
+            }
+            int best = 0;
+            for (int c = 1; c < numClasses; c++) {
+                if (scores[c] > scores[best]) best = c;
+            }
+            String lbl = (String) labels.get(best);
+            if (ignoreLabel != null && ignoreLabel.equals(lbl)) continue;
+            Map<String, Object> item = new HashMap<>();
+            item.put("token", tokens.get(idx));
+            item.put("label", lbl);
+            item.put("score", scores[best]);
+            item.put("index", idx);
+            results.add(item);
+        }
+        return new Object[] {results};
+    }
+
+    @SuppressWarnings("unchecked")
+    static Object[] ctcDecode(Map<String, Object> step, Map<String, Object> args) {
+        List<Object> vocab = (List<Object>) step.get("vocab");
+        int blankId = ((Number) step.get("blank_id")).intValue();
+        boolean timeMajor = Boolean.TRUE.equals(step.get("time_major"));
+        String joinToken = (String) step.get("join_token");
+        TensorValue tensor = (TensorValue) args.get("value");
+        int[] sh = tensor.shape;
+        int steps, classes;
+        if (sh.length == 3) {
+            if (timeMajor) {
+                if (sh[1] != 1) throw new IllegalArgumentException("CTCDecode time_major expects [T, 1, C].");
+                steps = sh[0]; classes = sh[2];
+            } else {
+                if (sh[0] != 1) throw new IllegalArgumentException("CTCDecode expects [1, T, C].");
+                steps = sh[1]; classes = sh[2];
+            }
+        } else if (sh.length == 2) {
+            steps = sh[0]; classes = sh[1];
+        } else {
+            throw new IllegalArgumentException("CTCDecode expects [T, C], [1, T, C], or [T, 1, C].");
+        }
+        if (classes != vocab.size()) {
+            throw new IllegalArgumentException("CTCDecode vocab size mismatch.");
+        }
+        double[] raw = tensor.asDoubles();
+        for (double v : raw) {
+            if (!Double.isFinite(v)) {
+                throw new IllegalArgumentException("CTCDecode logits contain non-finite values.");
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        int prev = -1;
+        int emitted = 0;
+        for (int t = 0; t < steps; t++) {
+            int base = t * classes;
+            int best = 0;
+            double bestV = raw[base];
+            for (int c = 1; c < classes; c++) {
+                if (raw[base + c] > bestV) {
+                    bestV = raw[base + c];
+                    best = c;
+                }
+            }
+            if (best != prev && best != blankId) {
+                if (emitted > 0 && !joinToken.isEmpty()) {
+                    sb.append(joinToken);
+                }
+                sb.append(vocab.get(best));
+                emitted++;
+            }
+            prev = best;
+        }
+        return new Object[] {sb.toString()};
+    }
+
     static Object[] audioPreprocess(File wavFile, Map<String, Object> step) throws IOException {
         if (wavFile == null || !wavFile.isFile()) {
             throw new IOException("Audio input file was not found.");
@@ -651,6 +1294,8 @@ final class NativeOps {
                 ? ((Number) step.get("n_mels")).intValue() : null;
         Double logOffset = step.containsKey("log_offset") && step.get("log_offset") != null
                 ? ((Number) step.get("log_offset")).doubleValue() : null;
+        Integer nMfcc = step.containsKey("n_mfcc") && step.get("n_mfcc") != null
+                ? ((Number) step.get("n_mfcc")).intValue() : null;
         String layout = (String) step.get("layout");
 
         float[] samples = decodeWavPcm16(wavBytes, sampleRate, maxSamples);
@@ -661,12 +1306,14 @@ final class NativeOps {
             window[n] = 0.5 * (1.0 - Math.cos(2.0 * Math.PI * n / frameLength));
         }
         double[][] melFb = nMels != null ? melFilterbank(sampleRate, frameLength, nMels) : null;
-        int outCols = nMels != null ? nMels : nBins;
+        double[][] dct = (nMfcc != null && nMels != null) ? dct2Matrix(nMels, nMfcc) : null;
+        int outCols = nMfcc != null ? nMfcc : (nMels != null ? nMels : nBins);
         float[] outData = new float[numFrames * outCols];
 
         double[] re = new double[frameLength];
         double[] im = new double[frameLength];
         double[] mag = new double[nBins];
+        double[] melFrame = nMels != null ? new double[nMels] : null;
         for (int f = 0; f < numFrames; f++) {
             int offset = f * frameStep;
             for (int n = 0; n < frameLength; n++) {
@@ -687,7 +1334,20 @@ final class NativeOps {
                     if (logOffset != null) {
                         acc = Math.log(acc + logOffset);
                     }
-                    outData[rowBase + m] = (float) acc;
+                    melFrame[m] = acc;
+                }
+                if (dct != null) {
+                    for (int k = 0; k < nMfcc; k++) {
+                        double acc = 0.0;
+                        for (int m = 0; m < nMels; m++) {
+                            acc += melFrame[m] * dct[m][k];
+                        }
+                        outData[rowBase + k] = (float) acc;
+                    }
+                } else {
+                    for (int m = 0; m < nMels; m++) {
+                        outData[rowBase + m] = (float) melFrame[m];
+                    }
                 }
             } else {
                 for (int k = 0; k < nBins; k++) {
@@ -763,6 +1423,28 @@ final class NativeOps {
             }
         }
         return out;
+    }
+
+    private static double sigmoid(double x) {
+        if (x >= 0.0) {
+            double z = x < 709.0 ? Math.exp(-x) : 0.0;
+            return 1.0 / (1.0 + z);
+        }
+        double z = x > -709.0 ? Math.exp(x) : 0.0;
+        return z / (1.0 + z);
+    }
+
+    private static double[][] dct2Matrix(int nMels, int nMfcc) {
+        double[][] mat = new double[nMels][nMfcc];
+        double scale0 = Math.sqrt(1.0 / nMels);
+        double scaleK = Math.sqrt(2.0 / nMels);
+        for (int k = 0; k < nMfcc; k++) {
+            double scale = k == 0 ? scale0 : scaleK;
+            for (int m = 0; m < nMels; m++) {
+                mat[m][k] = scale * Math.cos(Math.PI * (m + 0.5) * k / nMels);
+            }
+        }
+        return mat;
     }
 
     private static float pixelLuma(int p) {

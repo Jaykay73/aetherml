@@ -1380,15 +1380,28 @@ public final class MainActivity extends Activity {
         if (imageFile == null || values == null || selected == null) return null;
         for (int i = 0; i < selected.outputs.length(); i++) {
             JSONObject out = selected.outputs.optJSONObject(i);
-            if (out != null && "boxes".equals(out.optString("view"))) {
-                JSONArray boxes = values.optJSONArray(out.optString("name"));
-                if (boxes != null) {
-                    try {
+            if (out == null) continue;
+            String view = out.optString("view");
+            String name = out.optString("name");
+            try {
+                if ("boxes".equals(view)) {
+                    JSONArray boxes = values.optJSONArray(name);
+                    if (boxes != null) {
                         return DetectionOverlay.render(imageFile, selected.orientation, boxes, 1080);
-                    } catch (IOException ignored) {
-                        return null;
+                    }
+                } else if ("mask".equals(view)) {
+                    JSONObject mask = values.optJSONObject(name);
+                    if (mask != null) {
+                        return DetectionOverlay.renderMask(imageFile, selected.orientation, mask, 1080);
+                    }
+                } else if ("keypoints".equals(view)) {
+                    JSONObject kp = values.optJSONObject(name);
+                    if (kp != null) {
+                        return DetectionOverlay.renderKeypoints(imageFile, selected.orientation, kp, 1080);
                     }
                 }
+            } catch (IOException ignored) {
+                return null;
             }
         }
         return null;

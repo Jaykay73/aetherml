@@ -45,6 +45,14 @@
     "classify": {"version": "1.0", "availability": "required"},
     "detect-boxes": {"version": "1.0", "availability": "required"},
     "extract-scalar": {"version": "1.0", "availability": "required"},
+    "combine-values": {"version": "1.0", "availability": "required"},
+    "ordinal-encode": {"version": "1.0", "availability": "required"},
+    "quantize": {"version": "1.0", "availability": "required"},
+    "dequantize": {"version": "1.0", "availability": "required"},
+    "segment-mask": {"version": "1.0", "availability": "required"},
+    "detect-keypoints": {"version": "1.0", "availability": "required"},
+    "ctc-decode": {"version": "1.0", "availability": "required"},
+    "token-classify": {"version": "1.0", "availability": "required"},
     "litert-inference": {"version": "1.0", "availability": "required"},
     "onnx-inference": {"version": "1.0", "availability": "required"},
     "downloaded-python": {"version": null, "availability": "unavailable"}
@@ -58,7 +66,7 @@
       "summary": "Generic LiteRT (.tflite) inference with native image, audio, text, and tabular preprocessing.",
       "execution": "native-pipeline-v1",
       "inputs": ["image", "audio", "integer", "number", "choice", "toggle", "text"],
-      "outputs": ["label", "score", "scores", "boxes", "text", "json"],
+      "outputs": ["label", "score", "scores", "boxes", "mask", "keypoints", "tokens", "text", "json"],
       "optional_capabilities": [],
       "operations": {
         "image_preprocess": {"capability": "image-preprocess"},
@@ -71,6 +79,14 @@
         "classify": {"capability": "classify"},
         "detect_boxes": {"capability": "detect-boxes"},
         "extract_scalar": {"capability": "extract-scalar"},
+        "combine_values": {"capability": "combine-values"},
+        "ordinal_encode": {"capability": "ordinal-encode"},
+        "quantize": {"capability": "quantize"},
+        "dequantize": {"capability": "dequantize"},
+        "segment_mask": {"capability": "segment-mask"},
+        "detect_keypoints": {"capability": "detect-keypoints"},
+        "ctc_decode": {"capability": "ctc-decode"},
+        "token_classify": {"capability": "token-classify"},
         "litert": {"capability": "litert-inference", "format": "tflite", "family": "generic-tflite"}
       }
     },
@@ -82,7 +98,7 @@
       "summary": "Generic ONNX Runtime (.onnx) inference including ai.onnx.ml models and native preprocessing.",
       "execution": "native-pipeline-v1",
       "inputs": ["image", "audio", "integer", "number", "choice", "toggle", "text"],
-      "outputs": ["label", "score", "scores", "boxes", "text", "json"],
+      "outputs": ["label", "score", "scores", "boxes", "mask", "keypoints", "tokens", "text", "json"],
       "optional_capabilities": [],
       "operations": {
         "image_preprocess": {"capability": "image-preprocess"},
@@ -95,6 +111,14 @@
         "classify": {"capability": "classify"},
         "detect_boxes": {"capability": "detect-boxes"},
         "extract_scalar": {"capability": "extract-scalar"},
+        "combine_values": {"capability": "combine-values"},
+        "ordinal_encode": {"capability": "ordinal-encode"},
+        "quantize": {"capability": "quantize"},
+        "dequantize": {"capability": "dequantize"},
+        "segment_mask": {"capability": "segment-mask"},
+        "detect_keypoints": {"capability": "detect-keypoints"},
+        "ctc_decode": {"capability": "ctc-decode"},
+        "token_classify": {"capability": "token-classify"},
         "onnx": {"capability": "onnx-inference", "format": "onnx", "family": "generic-onnx"}
       }
     },
