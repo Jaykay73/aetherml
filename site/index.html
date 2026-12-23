@@ -196,10 +196,9 @@
         <div class="section-head">
           <span class="section-num">02 / BENCHMARKS</span>
           <div>
-            <h2 class="section-title">Measured on physical silicon in airplane mode.</h2>
+            <h2 class="section-title">Apples-to-apples on real Android silicon.</h2>
             <p class="section-desc">
-              Every figure below comes directly from our automated end-to-end test suite on a physical
-              <strong>TECNO KM4k</strong> (MediaTek MT6769, 8 CPU cores, 3.7 GB RAM, Android 15 / API 35, <code>arm64-v8a</code>) with Wi-Fi disabled and airplane mode active.
+              Every phone runs the exact same frozen 60.2 KB bundle (<code>house_price.aether</code>, <code>ONNX Runtime 1.20.0</code>, 20&times; warm runs) with identical 908-row hold-out accuracy (<code>MAE $78,544.58</code> &middot; <code>R&sup2; 0.8456</code>).
             </p>
           </div>
         </div>
@@ -208,47 +207,63 @@
           <table class="bench-table">
             <thead>
               <tr>
-                <th>Example App Spec</th>
-                <th>Framework &amp; Artifact</th>
-                <th>Runtime</th>
+                <th>Device</th>
+                <th>SoC / Cores / RAM</th>
+                <th>Threads</th>
                 <th class="bench-num">Cold Start</th>
-                <th class="bench-num">Warm Median (3 runs)</th>
+                <th class="bench-num">Warm p50</th>
+                <th class="bench-num">Warm p95</th>
+                <th class="bench-num">Peak RSS</th>
+                <th>Raw JSON</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td data-label="Example App Spec"><code>delivery</code></td>
-                <td data-label="Framework &amp; Artifact">scikit-learn DecisionTreeRegressor &rarr; <code>.onnx</code></td>
-                <td data-label="Runtime"><code>onnx 1.20.0</code></td>
+                <td data-label="Device"><strong>Google Pixel 9</strong></td>
+                <td data-label="SoC / Cores / RAM">Google Tensor G4 &middot; 8 cores &middot; 11.2 GB &middot; Android 17</td>
+                <td data-label="Threads"><code>CPU &middot; 1T</code></td>
+                <td data-label="Cold Start" class="bench-num">138.7 ms</td>
+                <td data-label="Warm p50" class="bench-num bench-highlight">0.34 ms</td>
+                <td data-label="Warm p95" class="bench-num">0.57 ms</td>
+                <td data-label="Peak RSS" class="bench-num">183 MB</td>
+                <td data-label="Raw JSON"><a href="https://github.com/Jaykay73/aetherml/blob/main/benchmarks/results/house_price/google-pixel-9-cpu-1t.json">JSON &#8599;</a></td>
+              </tr>
+              <tr>
+                <td data-label="Device"><strong>Google Pixel 9</strong></td>
+                <td data-label="SoC / Cores / RAM">Google Tensor G4 &middot; 8 cores &middot; 11.2 GB &middot; Android 17</td>
+                <td data-label="Threads"><code>CPU &middot; 4T</code></td>
+                <td data-label="Cold Start" class="bench-num">23.2 ms</td>
+                <td data-label="Warm p50" class="bench-num bench-highlight">0.22 ms</td>
+                <td data-label="Warm p95" class="bench-num">0.32 ms</td>
+                <td data-label="Peak RSS" class="bench-num">205 MB</td>
+                <td data-label="Raw JSON"><a href="https://github.com/Jaykay73/aetherml/blob/main/benchmarks/results/house_price/google-pixel-9-cpu-4t.json">JSON &#8599;</a></td>
+              </tr>
+              <tr>
+                <td data-label="Device"><strong>TECNO KM4k</strong></td>
+                <td data-label="SoC / Cores / RAM">MediaTek MT6769 (Helio) &middot; 8 cores &middot; 3.7 GB &middot; Android 15</td>
+                <td data-label="Threads"><code>CPU &middot; 1T</code></td>
                 <td data-label="Cold Start" class="bench-num">94.2 ms</td>
-                <td data-label="Warm Median (3 runs)" class="bench-num bench-highlight">2.5 ms</td>
+                <td data-label="Warm p50" class="bench-num bench-highlight">0.76 ms</td>
+                <td data-label="Warm p95" class="bench-num">1.98 ms</td>
+                <td data-label="Peak RSS" class="bench-num">160 MB</td>
+                <td data-label="Raw JSON"><a href="https://github.com/Jaykay73/aetherml/blob/main/benchmarks/results/house_price/tecno-km4k-cpu-1t.json">JSON &#8599;</a></td>
               </tr>
               <tr>
-                <td data-label="Example App Spec"><code>customer_tier</code></td>
-                <td data-label="Framework &amp; Artifact">ColumnTransformer + RandomForestClassifier &rarr; <code>.onnx</code></td>
-                <td data-label="Runtime"><code>onnx 1.20.0</code></td>
-                <td data-label="Cold Start" class="bench-num">108.0 ms</td>
-                <td data-label="Warm Median (3 runs)" class="bench-num bench-highlight">3.9 ms</td>
-              </tr>
-              <tr>
-                <td data-label="Example App Spec"><code>shapes_onnx</code></td>
-                <td data-label="Framework &amp; Artifact">PyTorch 32&times;32 CNN + NCHW ImagePreprocess &rarr; <code>.onnx</code></td>
-                <td data-label="Runtime"><code>onnx 1.20.0</code></td>
-                <td data-label="Cold Start" class="bench-num">103.3 ms</td>
-                <td data-label="Warm Median (3 runs)" class="bench-num bench-highlight">10.5 ms</td>
-              </tr>
-              <tr>
-                <td data-label="Example App Spec"><code>shapes_litert</code></td>
-                <td data-label="Framework &amp; Artifact">Keras 32&times;32 CNN + NHWC ImagePreprocess &rarr; <code>.tflite</code></td>
-                <td data-label="Runtime"><code>litert 1.4.2</code></td>
-                <td data-label="Cold Start" class="bench-num">72.1 ms</td>
-                <td data-label="Warm Median (3 runs)" class="bench-num bench-highlight">7.6 ms</td>
+                <td data-label="Device"><strong>TECNO KM4k</strong></td>
+                <td data-label="SoC / Cores / RAM">MediaTek MT6769 (Helio) &middot; 8 cores &middot; 3.7 GB &middot; Android 15</td>
+                <td data-label="Threads"><code>CPU &middot; 4T</code></td>
+                <td data-label="Cold Start" class="bench-num">47.7 ms</td>
+                <td data-label="Warm p50" class="bench-num bench-highlight">0.36 ms</td>
+                <td data-label="Warm p95" class="bench-num">0.71 ms</td>
+                <td data-label="Peak RSS" class="bench-num">160 MB</td>
+                <td data-label="Raw JSON"><a href="https://github.com/Jaykay73/aetherml/blob/main/benchmarks/results/house_price/tecno-km4k-cpu-4t.json">JSON &#8599;</a></td>
               </tr>
             </tbody>
           </table>
         </div>
         <p class="bench-note">
-          Table shows 3 warm runs measured via <code>tests/verify_phone.py</code>. Use the in-app <strong>Benchmark (20&times;)</strong> button for interactive 20-run p50/p95 profiling.
+          Measured with the in-app <strong>Benchmark (20&times;)</strong> button; AetherML bundles both <code>ONNX Runtime 1.20.0</code> and <code>LiteRT 1.4.2</code>.
+          <a href="https://github.com/Jaykay73/aetherml/tree/main/benchmarks"><strong>Benchmark your phone &#8599;</strong></a>
         </p>
       </div>
     </section>
