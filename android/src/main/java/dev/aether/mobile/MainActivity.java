@@ -69,6 +69,7 @@ public final class MainActivity extends Activity {
     private static final int EXPORT_APK = 8;
     private static final int EXPORT_APK_ICON = 9;
     private static final int CAMERA_PERMISSION = 10;
+    private static final int IMPORT_BUNDLE = 11;
     private static final int BENCHMARK_WARM_RUNS = 20;
     static final int HOME = 0;
     static final int PROJECTS = 1;
@@ -234,9 +235,17 @@ public final class MainActivity extends Activity {
     private void handleDeepLinkIntent(Intent intent) {
         if (standaloneConfig != null && standaloneConfig.standalone) return;
         if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
+        Uri uri = intent.getData();
         String data = intent.getDataString();
         intent.setData(null);
-        if (data == null || data.isEmpty()) return;
+        if (uri == null || data == null || data.isEmpty()) return;
+        String scheme = uri.getScheme();
+        if ("content".equalsIgnoreCase(scheme) || "file".equalsIgnoreCase(scheme)) {
+            if (!openingLibrary && !busy) {
+                importBundleFromUri(uri);
+            }
+            return;
+        }
         if (openingLibrary) {
             session.pendingDeepLink = data;
         } else if (!busy) {
@@ -436,19 +445,23 @@ public final class MainActivity extends Activity {
                     status.setText("The saved input form could not be opened.");
                 }
             }
-            LinearLayout benchRow = new LinearLayout(this);
-            benchRow.setOrientation(LinearLayout.HORIZONTAL);
             if (project.examples.length() > 0) {
-                button(benchRow, "Try an example", false, this::chooseExample);
+                button(test, "Try an example", false, this::chooseExample);
+            }
+            if (showDevTools || !isStandalone) {
+                View divider = new View(this);
+                divider.setBackgroundColor(AppTheme.BORDER);
+                LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(-1, dp(1));
+                divLp.setMargins(0, dp(14), 0, dp(6));
+                test.addView(divider, divLp);
+                test.addView(AppTheme.mono(this, "BENCHMARK & EXPORT", 11, MUTED, true));
             }
             if (showDevTools) {
-                button(benchRow, "Benchmark (" + BENCHMARK_WARM_RUNS + "\u00d7)", false, this::startBenchmark);
-            }
-            if (benchRow.getChildCount() > 0) {
-                test.addView(benchRow);
-            }
-            if (showDevTools) {
-                button(test, "Evaluate test set", false, () -> session.evaluationController.start(this, project));
+                LinearLayout toolsRow = new LinearLayout(this);
+                toolsRow.setOrientation(LinearLayout.HORIZONTAL);
+                button(toolsRow, "Benchmark (" + BENCHMARK_WARM_RUNS + "\u00d7)", false, this::startBenchmark);
+                button(toolsRow, "Evaluate test set", false, () -> session.evaluationController.start(this, project));
+                test.addView(toolsRow);
             }
             if (!isStandalone) {
                 button(test, "Export standalone APK", false, () -> showExportApkDialog(project));
@@ -571,31 +584,86 @@ public final class MainActivity extends Activity {
 
     void connectControls(LinearLayout page) {
         if (project == null) {
+            LinearLayout demoCard = card(page);
+            demoCard.addView(text("Try AetherML right now", 19, INK, true));
+            TextView demoSub = text(
+                    "Load the built-in House Price ONNX demo model offline — no laptop or QR needed.",
+                    13, MUTED, false);
+            demoSub.setPadding(0, dp(4), 0, dp(4));
+            demoCard.addView(demoSub);
+            button(demoCard, "Try built-in demo model", true, this::loadDemoProject);
+        }
+        LinearLayout connect = card(page);
+        connect.addView(text(project == null ? "Import your own model" : "Import a project", 19, INK, true));
+        TextView sub = text("Scan the QR code from aether serve, import a .aether file, or open a saved QR image.",
+                13, MUTED, false);
+        sub.setPadding(0, dp(4), 0, dp(4));
+        connect.addView(sub);
+        button(connect, "Scan project QR", false,
+                () -> startActivityForResult(new Intent(this, ScanActivity.class), SCAN));
+        button(connect, "Import .aether file", false, this::openBundleFile);
+        button(connect, "Open QR image", false, () -> openImage(QR_IMAGE));
+        if (project != null) {
+            button(connect, "Load built-in demo model", false, this::loadDemoProject);
+        }
+        if (project == null) {
             LinearLayout guide = column();
             guide.setBackground(AppTheme.rounded(this, AppTheme.NAVY, 18));
             guide.setPadding(dp(18), dp(16), dp(18), dp(16));
             LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(-1, -2);
-            gLp.setMargins(0, dp(16), 0, dp(4));
+            gLp.setMargins(0, dp(12), 0, dp(4));
             guide.addView(AppTheme.mono(this, "LAPTOP QUICKSTART", 11, 0xFF93A7C3, true));
-            TextView heading = text("Package and serve a model offline", 18, 0xFFF8FAFC, true);
+            TextView heading = text("Try the demo from your terminal in 15s", 16, 0xFFF8FAFC, true);
             heading.setPadding(0, dp(6), 0, dp(8));
             guide.addView(heading);
-            TextView cmd = AppTheme.mono(this, "$ pip install aether-mobile\n$ aether serve app.py",
+            TextView cmd = AppTheme.mono(this, "$ pip install aether-mobile\n$ aether demo",
                     13, 0xFFFCEEE8, false);
             cmd.setBackground(AppTheme.bordered(this, 0xFF0B1C34, 0xFF1F3656, 1, 10));
             cmd.setPadding(dp(12), dp(10), dp(12), dp(10));
             guide.addView(cmd);
             page.addView(guide, gLp);
         }
-        LinearLayout connect = card(page);
-        connect.addView(text("Import a project", 19, INK, true));
-        TextView sub = text("Scan the QR code printed by aether serve or select a saved QR PNG.",
-                13, MUTED, false);
-        sub.setPadding(0, dp(4), 0, dp(4));
-        connect.addView(sub);
-        button(connect, "Scan project QR", project == null,
-                () -> startActivityForResult(new Intent(this, ScanActivity.class), SCAN));
-        button(connect, "Open QR image", false, () -> openImage(QR_IMAGE));
+    }
+
+    private void loadDemoProject() {
+        if (busy || store == null) return;
+        setBusy(true, "Loading built-in demo model");
+        executor.submit(() -> {
+            try {
+                ProjectStore.ImportResult imported = store.importFromAsset(ProjectStore.DEMO_ASSET);
+                changeRunner(imported.project);
+                update(() -> showProject(
+                        imported.project,
+                        "Demo model ready \u2014 tap Run prediction or Try an example."));
+            } catch (Exception | LinkageError error) {
+                update(() -> setBusy(false, "Could not load the built-in demo model."));
+            }
+        });
+    }
+
+    private void openBundleFile() {
+        if (busy) return;
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        picker.setType("*/*");
+        picker.addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(picker, IMPORT_BUNDLE);
+    }
+
+    private void importBundleFromUri(Uri uri) {
+        if (busy || store == null || uri == null) return;
+        setBusy(true, "Checking and importing .aether bundle");
+        executor.submit(() -> {
+            try (InputStream stream = getContentResolver().openInputStream(uri)) {
+                if (stream == null) {
+                    throw new IOException("Could not read the selected file.");
+                }
+                ProjectStore.ImportResult imported = store.importFromStream(stream);
+                changeRunner(imported.project);
+                update(() -> showProject(imported.project, "Project ready for offline testing."));
+            } catch (Exception | LinkageError error) {
+                update(() -> setBusy(false, importError(error)));
+            }
+        });
     }
 
     private void changeRunner(Project selected) {
@@ -883,6 +951,8 @@ public final class MainActivity extends Activity {
             confirm(data.getStringExtra("pairing"));
         } else if (request == QR_IMAGE && data.getData() != null) {
             readQr(data.getData());
+        } else if (request == IMPORT_BUNDLE && data.getData() != null) {
+            importBundleFromUri(data.getData());
         } else if (request == TEST_IMAGE && data.getData() != null) {
             if (project != null && project.folder.getName().equals(pickerProject)) {
                 run(data.getData(), null, -1);
@@ -995,7 +1065,7 @@ public final class MainActivity extends Activity {
             return "Could not verify the computer. Generate a fresh project QR.";
         }
         if (error instanceof java.net.SocketException || error instanceof java.net.SocketTimeoutException) {
-            return "Could not reach the computer. Use the same network and a fresh QR.";
+            return "Could not reach the computer. Check same Wi-Fi and firewall (port 8765), or tap Import .aether file.";
         }
         if (error.getClass() == IOException.class) {
             return error.getMessage();

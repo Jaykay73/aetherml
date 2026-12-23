@@ -42,7 +42,9 @@ def installed_sklearn():
     try:
         return version("scikit-learn")
     except PackageNotFoundError as error:
-        raise PipelineError("Install scikit-learn to work with this model on the desktop.") from error
+        raise PipelineError(
+            'Install scikit-learn to work with this model on the desktop: pip install "aether-mobile[sklearn]"'
+        ) from error
 
 
 def _normalize_bindings(single, mapping_or_seq, direction):
@@ -270,7 +272,9 @@ class LiteRTModel:
             try:
                 import tensorflow as tf
             except ImportError as error:
-                raise PipelineError("Install ai-edge-litert or TensorFlow to run .tflite models.") from error
+                raise PipelineError(
+                    "Install ai-edge-litert or TensorFlow to run .tflite models: pip install ai-edge-litert"
+                ) from error
             Interpreter = tf.lite.Interpreter
         try:
             interpreter = Interpreter(model_path=str(path), num_threads=1)
@@ -372,7 +376,9 @@ class OnnxModel:
         try:
             from skl2onnx import convert_sklearn
         except ImportError as error:
-            raise PipelineError("Install skl2onnx to convert scikit-learn models to ONNX.") from error
+            raise PipelineError(
+                'Install skl2onnx to convert scikit-learn models to ONNX: pip install "aether-mobile[sklearn]"'
+            ) from error
         destination = Path(root) / path if root is not None else Path(path)
         destination.parent.mkdir(parents=True, exist_ok=True)
         options = {"zipmap": False} if hasattr(estimator, "predict_proba") else None
@@ -398,7 +404,9 @@ class OnnxModel:
         try:
             import onnxruntime as ort
         except ImportError as error:
-            raise PipelineError("Install onnxruntime to inspect and run .onnx models on the desktop.") from error
+            raise PipelineError(
+                'Install onnxruntime to inspect and run .onnx models on the desktop: pip install "aether-mobile[onnx]"'
+            ) from error
         try:
             session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
         except Exception as error:

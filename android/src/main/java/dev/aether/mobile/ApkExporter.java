@@ -379,7 +379,7 @@ final class ApkExporter {
                 return true;
             }
         }
-        if (name.startsWith("assets/standalone/")) {
+        if (name.startsWith("assets/standalone/") || name.startsWith("assets/demo/")) {
             return true;
         }
         if (name.startsWith("lib/") && name.endsWith(".so")) {

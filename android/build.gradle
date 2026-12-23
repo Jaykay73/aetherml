@@ -3,12 +3,18 @@ plugins {
 }
 
 def contractFile = file("../aether/android_compatibility.json")
+def demoBundleFile = file("../benchmarks/bundles/house_price.aether")
 def compatibility = new groovy.json.JsonSlurper().parse(contractFile)
 def generatedAssetsDir = layout.buildDirectory.dir("generated/aetherAssets")
 
 def syncCompatibilityContract = tasks.register("syncCompatibilityContract", Copy) {
     from(contractFile)
     into(generatedAssetsDir)
+}
+
+def syncDemoBundle = tasks.register("syncDemoBundle", Copy) {
+    from(demoBundleFile)
+    into(generatedAssetsDir.map { it.dir("demo") })
 }
 
 def requestedAbis = providers.gradleProperty("aetherAbis").orNull
@@ -62,7 +68,7 @@ android {
 }
 
 tasks.named("preBuild") {
-    dependsOn(syncCompatibilityContract)
+    dependsOn(syncCompatibilityContract, syncDemoBundle)
 }
 
 dependencies {

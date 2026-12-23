@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 220" width="960" height="220" role="img" aria-labelledby="title desc">
+  <title id="title">AetherML 3-step workflow</title>
+  <desc id="desc">1. Run aether demo or aether init --from-model on laptop. 2. Scan QR with phone camera or import .aether file. 3. Run offline predictions, 20x benchmark, and export standalone APK on Android.</desc>
+  <defs>
+    <style>
+      .card { fill: #0B1C34; stroke: #1F3656; stroke-width: 1.5; rx: 14; }
+      .badge { fill: #132C4E; }
+      .badge-text { font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace; font-size: 11px; font-weight: 700; fill: #7EB3FF; letter-spacing: 0.08em; }
+      .title { font-family: "Space Grotesk", "Segoe UI", system-ui, sans-serif; font-size: 18px; font-weight: 700; fill: #F8FAFC; }
+      .body { font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; font-size: 12.5px; fill: #B6C6DC; }
+      .code-bg { fill: #051120; stroke: #1F3656; stroke-width: 1; }
+      .code { font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace; font-size: 11.5px; fill: #FCEEE8; }
+      .accent { fill: #EA580C; }
+      .arrow { stroke: #4E76A8; stroke-width: 2.2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+    </style>
+  </defs>
+
+  <rect width="960" height="220" rx="18" fill="#051120"/>
+
+  <!-- Step 1 -->
+  <rect x="24" y="24" width="280" height="172" rx="14" class="card"/>
+  <rect x="44" y="42" width="84" height="22" rx="6" class="badge"/>
+  <text x="54" y="57" class="badge-text">STEP 01</text>
+  <circle cx="278" cy="53" r="5" class="accent"/>
+  <text x="44" y="90" class="title">Run or wrap in Python</text>
+  <text x="44" y="112" class="body">Zero-setup demo or auto-wrap any</text>
+  <text x="44" y="129" class="body">.onnx / .tflite model in one command.</text>
+  <rect x="44" y="144" width="240" height="36" rx="8" class="code-bg"/>
+  <text x="54" y="160" class="code">$ aether demo</text>
+  <text x="54" y="174" class="code">$ aether init --from-model m.onnx</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <path d="M 314 110 L 330 110 M 324 104 L 330 110 L 324 116" class="arrow"/>
+
+  <!-- Step 2 -->
+  <rect x="340" y="24" width="280" height="172" rx="14" class="card"/>
+  <rect x="360" y="42" width="84" height="22" rx="6" class="badge"/>
+  <text x="370" y="57" class="badge-text">STEP 02</text>
+  <circle cx="594" cy="53" r="5" fill="#3B82F6"/>
+  <text x="360" y="90" class="title">Scan QR or import file</text>
+  <text x="360" y="112" class="body">Stock phone camera opens via handoff,</text>
+  <text x="360" y="129" class="body">or skip Wi-Fi with a .aether file.</text>
+  <rect x="360" y="144" width="240" height="36" rx="8" class="code-bg"/>
+  <text x="370" y="160" class="code">QR -&gt; pinned HTTPS download</text>
+  <text x="370" y="174" class="code">Fallback -&gt; Import .aether file</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <path d="M 630 110 L 646 110 M 640 104 L 646 110 L 640 116" class="arrow"/>
+
+  <!-- Step 3 -->
+  <rect x="656" y="24" width="280" height="172" rx="14" class="card"/>
+  <rect x="676" y="42" width="84" height="22" rx="6" class="badge"/>
+  <text x="686" y="57" class="badge-text">STEP 03</text>
+  <circle cx="910" cy="53" r="5" fill="#10B981"/>
+  <text x="676" y="90" class="title">Test offline on Android</text>
+  <text x="676" y="112" class="body">Built-in demo, 20x latency percentiles,</text>
+  <text x="676" y="129" class="body">overlays, eval &amp; standalone APK export.</text>
+  <rect x="676" y="144" width="240" height="36" rx="8" class="code-bg"/>
+  <text x="686" y="160" class="code">0 KB Python · 100% offline</text>
+  <text x="686" y="174" class="code">ONNX 1.20.0 · LiteRT 1.4.2</text>
+</svg>

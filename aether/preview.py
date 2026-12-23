@@ -22,9 +22,25 @@ from .schema import PipelineError
 from .targets import preflight
 
 
+DEFAULT_APP_URL = "https://jaykay73.github.io/aetherml/open.html"
+
 LOCAL_NETWORKS = [ipaddress.ip_network(network) for network in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8",
 )]
+
+_CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
+_LINK_LOCAL_NETWORK = ipaddress.ip_network("169.254.0.0/16")
+_PRIVATE_B_NETWORK = ipaddress.ip_network("172.16.0.0/12")
+
+
+def _looks_virtual_ipv4(address):
+    if address.is_loopback:
+        return False
+    return (
+        address in _PRIVATE_B_NETWORK
+        or address in _LINK_LOCAL_NETWORK
+        or address in _CGNAT_NETWORK
+    )
 
 
 def local_address(host):
@@ -287,7 +303,21 @@ def serve(
                     flush=True,
                 )
                 print(render_terminal_qr(qr_payload), flush=True)
-                print("Scan with your phone camera or AetherML -> Projects -> Scan project QR.", flush=True)
+                if app_url:
+                    print("Scan with your phone camera (or AetherML -> Scan project QR).", flush=True)
+                else:
+                    print("Raw LAN QR: scan with AetherML -> Scan project QR.", flush=True)
+                if _looks_virtual_ipv4(address):
+                    print(
+                        f"Note: {address} looks like a virtual/VPN adapter (Docker, WSL, or Tailscale). "
+                        f"If your phone cannot connect, pass --host <your-wifi-ip>.",
+                        flush=True,
+                    )
+                print(
+                    f"Can't connect? Confirm same Wi-Fi & allow port {server.server_port} in your firewall, "
+                    "or run 'aether package' and tap 'Import .aether file' in AetherML.",
+                    flush=True,
+                )
             while not completed.is_set() and (stop_event is None or not stop_event.is_set()) and monotonic() < expires:
                 server.handle_request()
         if stop_event is not None and stop_event.is_set():

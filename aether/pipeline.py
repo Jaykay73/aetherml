@@ -383,11 +383,16 @@ class AppSpec:
             self._validate_expected(example)
             result = self.run(self._example_inputs(example))
             rel_tol, abs_tol = example.resolved_tolerances()
-            results.append({
+            passed = _match(result["outputs"], example.expected, example.tolerance, rel_tol=rel_tol, abs_tol=abs_tol)
+            entry = {
                 "name": example.name,
-                "passed": _match(result["outputs"], example.expected, example.tolerance, rel_tol=rel_tol, abs_tol=abs_tol),
+                "passed": passed,
                 "elapsed_ms": result["elapsed_ms"],
-            })
+            }
+            if not passed:
+                entry["expected"] = dict(example.expected)
+                entry["actual"] = dict(result["outputs"])
+            results.append(entry)
         if not results:
             raise PipelineError("Add an example with expected outputs before running checks.")
         return results

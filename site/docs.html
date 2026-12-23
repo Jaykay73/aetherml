@@ -104,7 +104,7 @@
 
             <div class="docs-toc-label">Command Line &amp; SDK</div>
             <nav class="docs-toc">
-              <a href="#cli">CLI Reference (12 commands)</a>
+              <a href="#cli">CLI Reference (14 commands)</a>
               <a href="#sdk-core">AppSpec, Input, Output, Example</a>
               <a href="#sdk-models">OnnxModel &amp; LiteRTModel</a>
               <a href="#native-ops">Native Pre/Post Ops (18 ops)</a>
@@ -183,13 +183,15 @@
 
             <div class="code-panel">
               <div class="code-chrome"><span>Terminal &mdash; Install &amp; First Serve</span><span>bash / powershell</span></div>
-              <pre class="code-body" tabindex="0"><code># Install from PyPI (add [onnx,sklearn] or [litert] extras as needed)
-python -m pip install "aether-mobile[onnx,sklearn]"
+              <pre class="code-body" tabindex="0"><code># Zero-setup 15-second demo (no extra ML packages required)
+pip install aether-mobile
+aether demo
 
-# Or scaffold a starter project right away
-aether init my_project --runtime onnx --kind tabular
+# Or wrap an existing .onnx / .tflite model automatically
+python -m pip install "aether-mobile[onnx]"
+aether init my_project --from-model my_model.onnx
 cd my_project
-python train.py
+aether check app.py
 aether serve app.py</code></pre>
               <div class="code-footer">
                 <span>$ pip install aether-mobile</span>
@@ -268,12 +270,20 @@ step = OnnxModel.from_sklearn(
             <h2>All <code>aether</code> CLI Commands &amp; Arguments</h2>
             <p>Entry point: <code>aether &lt;subcommand&gt; ...</code> (or <code>python -m aether &lt;subcommand&gt; ...</code>). Exit code is <code>0</code> on success, <code>1</code> on runtime/compatibility error (printing structured JSON to <code>stderr</code>), <code>2</code> on invalid CLI argument syntax (from <code>argparse</code>), or <code>130</code> on interrupt.</p>
 
-            <h3><code>aether init</code> &mdash; Scaffold a starter app spec project</h3>
-            <div class="api-sig">aether init [DIRECTORY] [--runtime onnx|litert] [--kind tabular|image] [--force]</div>
-            <p>Creates runnable <code>train.py</code>, <code>app.py</code>, and <code>README.md</code> templates in <code>DIRECTORY</code> (defaults to current working directory). Pass <code>--force</code> to overwrite existing template files.</p>
+            <h3><code>aether demo</code> &mdash; Serve the built-in House Price demo (zero extra installs)</h3>
+            <div class="api-sig">aether demo [--target android-0.8] [--host HOST] [--port 8765] [--seconds 300] [--qr-dir DIR] [--app-url URL] [--raw-qr] [--no-terminal-qr]</div>
+            <p>Serves the bundled <code>house_price.aether</code> ONNX demo over pinned TLS and prints a terminal QR code right after bare <code>pip install aether-mobile</code>.</p>
+
+            <h3><code>aether doctor</code> &mdash; Check environment, dependencies &amp; networking</h3>
+            <div class="api-sig">aether doctor [--json]</div>
+            <p>Verifies Python version, core and optional ML packages (<code>onnxruntime</code>, <code>scikit-learn</code>, <code>skl2onnx</code>, <code>torch</code>, <code>litert</code>), demo bundle availability, detected LAN IPv4 (flagging virtual/VPN adapters), and whether port <code>8765</code> is free.</p>
+
+            <h3><code>aether init</code> &mdash; Scaffold a starter project or auto-wrap an existing model</h3>
+            <div class="api-sig">aether init [DIRECTORY] [--from-model MODEL] [--runtime onnx|litert] [--kind tabular|image] [--force]</div>
+            <p>Creates runnable <code>train.py</code>, <code>app.py</code>, and <code>README.md</code> templates in <code>DIRECTORY</code> (defaults to current directory), prints missing optional dependency install commands, and lists next steps. Pass <code>--from-model model.onnx</code> (or <code>.tflite</code>) to inspect tensor shapes automatically, generate <code>app.py</code> with a verified <code>Example</code>, and skip manual boilerplate. Pass <code>--force</code> to overwrite existing files.</p>
 
             <h3><code>aether serve</code> &mdash; Check, package, serve over pinned TLS, and print terminal QR</h3>
-            <div class="api-sig">aether serve PROJECT [--target android-0.8] [--host HOST] [--port 8765] [--seconds 300] [--qr-dir DIR] [--app-url URL] [--install-url URL] [--no-terminal-qr] [--watch]</div>
+            <div class="api-sig">aether serve PROJECT [--target android-0.8] [--host HOST] [--port 8765] [--seconds 300] [--qr-dir DIR] [--app-url URL] [--raw-qr] [--install-url URL] [--no-terminal-qr] [--watch]</div>
             <div class="table-wrap" tabindex="0">
               <table class="param-table">
                 <thead><tr><th>Argument</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
@@ -284,7 +294,8 @@ step = OnnxModel.from_sklearn(
                   <tr><td><code>--port</code></td><td><code>int</code></td><td><code>8765</code></td><td>HTTPS port (<code>0</code> chooses an ephemeral open port, valid <code>0..65535</code>).</td></tr>
                   <tr><td><code>--seconds</code></td><td><code>int</code></td><td><code>300</code></td><td>How long the one-time server stays alive waiting for the phone download (<code>1..1800</code> seconds).</td></tr>
                   <tr><td><code>--qr-dir</code></td><td><code>Path | None</code></td><td><code>None</code></td><td>Optional directory to also write <code>project-qr.png</code> (and <code>install-qr.png</code> if <code>--install-url</code> is given).</td></tr>
-                  <tr><td><code>--app-url</code></td><td><code>str | None</code></td><td><code>$AETHER_APP_URL</code></td><td>Optional HTTPS handoff page URL (no credentials or <code>#fragment</code>). Wraps payload as <code>&lt;app-url&gt;#aether://import?...</code> so first-time users can download the APK before opening the project.</td></tr>
+                  <tr><td><code>--app-url</code></td><td><code>str | None</code></td><td><code>open.html</code> (or <code>$AETHER_APP_URL</code>)</td><td>HTTPS handoff page URL so stock phone cameras can open the pairing link (no credentials or <code>#fragment</code>). Pass <code>--raw-qr</code> (or <code>--app-url ""</code>) for a raw LAN-only <code>aether://import?...</code> QR.</td></tr>
+                  <tr><td><code>--raw-qr</code></td><td>flag</td><td><code>False</code></td><td>Emit a raw <code>aether://import?...</code> QR code without the <code>open.html</code> browser handoff URL.</td></tr>
                   <tr><td><code>--install-url</code></td><td><code>str | None</code></td><td><code>None</code></td><td>Optional HTTPS APK download page URL written as a separate <code>install-qr.png</code> when <code>--qr-dir</code> is set.</td></tr>
                   <tr><td><code>--no-terminal-qr</code></td><td>flag</td><td><code>False</code></td><td>Suppress printing the QR matrix to stdout (still prints listening address).</td></tr>
                   <tr><td><code>--watch</code></td><td>flag</td><td><code>False</code></td><td>Poll the <code>.py</code> definition and referenced model/example assets; rebuild and reprint a fresh QR whenever files change.</td></tr>
@@ -513,7 +524,8 @@ Dequantize(input, output='dequantized', *, scale, zero_point=0, name='dequantize
             <h2>Companion App Behavior, Deep-Links &amp; Building</h2>
             <ul>
               <li><strong>Home Screen Hardware Strip:</strong> Reads and displays device SoC chip (via Android 12+ <code>Build.SOC_MANUFACTURER</code> / <code>Build.SOC_MODEL</code> or <code>/proc/cpuinfo</code> fallback), core count, total RAM (via <code>ActivityManager.MemoryInfo</code>), and ABI right below the <strong>AetherML</strong> title.</li>
-              <li><strong>Importing Projects:</strong> Use the <code>Camera2</code>-backed <strong>Scan project QR</strong> scanner, <strong>Open QR image</strong>, or open an <code>aether://import?...</code> deep-link directly. Wrapped URLs (<code>https://.../open.html#aether://import?...</code>) are automatically unwrapped both in browser JS and in <code>Pairing.java</code>.</li>
+              <li><strong>Built-In Demo &amp; Offline File Import:</strong> First-time users can tap <strong>Try built-in demo model</strong> on the empty Home screen to load the bundled House Price ONNX demo immediately without a laptop. When Wi-Fi/firewalls block LAN QR downloads, tap <strong>Import .aether file</strong> (or open a <code>.aether</code> bundle via <code>ACTION_VIEW</code>) to load any archive directly from Downloads/USB.</li>
+              <li><strong>Importing Projects:</strong> Use the <code>Camera2</code>-backed <strong>Scan project QR</strong> scanner, <strong>Import .aether file</strong>, <strong>Open QR image</strong>, or open an <code>aether://import?...</code> deep-link directly. Wrapped URLs (<code>https://.../open.html#aether://import?...</code>) are automatically unwrapped both in browser JS and in <code>Pairing.java</code>.</li>
               <li><strong>Multi-Model Chaining, Live Photo Capture &amp; Rich Overlays:</strong> Pipelines can chain multiple ONNX models or multiple LiteRT models sequentially. Image pipelines include both a gallery chooser and <strong>Take photo</strong> (<code>FileProvider</code> camera capture), and Android renders labeled bounding boxes (<code>view="boxes"</code>), translucent segmentation masks with class coverage bars (<code>view="mask"</code>), pose keypoint skeletons (<code>view="keypoints"</code>), and NER entity token labels (<code>view="tokens"</code>).</li>
               <li><strong>Batch Test-Set Evaluation &amp; Cancel:</strong> Tap <strong>Evaluate test set</strong> on Home to run your bundled CSV or pick a CSV / media <code>.zip</code> (<code>manifest.csv</code> + images/audio) on-device. If the CSV's label column name differs from the output name, an interactive radio dialog lets you confirm the column with sample values, and an in-flight <strong>Cancel evaluation</strong> button (or hardware Back) stops long runs safely.</li>
               <li><strong>Standalone Single-Model APK Export:</strong> Tap <strong>Export standalone APK</strong> on Home (or inside <strong>Projects</strong>), customize the app title, accent color, and optional app icon, optionally include Benchmark &amp; Evaluation tools, and <strong>Save APK</strong> or <strong>Share APK</strong> directly from your phone&mdash;or build from your laptop with <code>aether export-apk --icon icon.png --accent-color "#0F766E"</code>. Without <code>--dev-tools</code>, exported apps show a clean consumer result screen (prediction and confidence bars only, with timings/memory tucked inside a collapsed <strong>Technical details</strong> drawer). Each standalone APK gets its own isolated package ID (<code>dev.aether.app.*</code>) so it installs side-by-side without QR setup and automatically strips the unused runtime (~4.5 MB saved for ONNX, ~18.5 MB saved for LiteRT).</li>
