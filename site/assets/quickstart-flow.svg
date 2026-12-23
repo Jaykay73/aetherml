@@ -5,11 +5,11 @@
     <style>
       .card { fill: #0B1C34; stroke: #1F3656; stroke-width: 1.5; rx: 14; }
       .badge { fill: #132C4E; }
-      .badge-text { font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace; font-size: 11px; font-weight: 700; fill: #7EB3FF; letter-spacing: 0.08em; }
-      .title { font-family: "Space Grotesk", "Segoe UI", system-ui, sans-serif; font-size: 18px; font-weight: 700; fill: #F8FAFC; }
-      .body { font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; font-size: 12.5px; fill: #B6C6DC; }
+      .badge-text { font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 11px; font-weight: 700; fill: #7EB3FF; letter-spacing: 0.08em; }
+      .title { font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 18px; font-weight: 700; fill: #F8FAFC; }
+      .body { font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 12.5px; fill: #B6C6DC; }
       .code-bg { fill: #051120; stroke: #1F3656; stroke-width: 1; }
-      .code { font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace; font-size: 11.5px; fill: #FCEEE8; }
+      .code { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-size: 11.5px; fill: #FCEEE8; }
       .accent { fill: #EA580C; }
       .arrow { stroke: #4E76A8; stroke-width: 2.2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
     </style>
