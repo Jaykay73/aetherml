@@ -58,11 +58,11 @@
         <div class="hero-actions">
           <div class="cmd-bar">
             <span class="cmd-prompt mono">$</span>
-            <code class="cmd-text">pip install aether-mobile</code>
-            <button type="button" class="copy-btn" data-copy="pip install aether-mobile">Copy</button>
+            <code class="cmd-text">pip install aether-mobile &amp;&amp; aether demo</code>
+            <button type="button" class="copy-btn" data-copy="pip install aether-mobile && aether demo">Copy</button>
           </div>
           <a id="hero-apk-btn" class="btn btn-primary" href="https://github.com/Jaykay73/aetherml/releases/latest/download/AetherML.apk">
-            Download Android APK (25.0 MB)
+            Download Android APK (~25 MB)
           </a>
         </div>
         <div class="hero-sublinks">
@@ -77,7 +77,7 @@
         <div class="telemetry-grid">
           <div class="telemetry-cell">
             <span class="telemetry-label">Companion APK</span>
-            <span class="telemetry-value">25.0 MB signed ARM64</span>
+            <span class="telemetry-value">~25 MB signed ARM64 (API 24+)</span>
           </div>
           <div class="telemetry-cell">
             <span class="telemetry-label">On-Device Python</span>
@@ -106,6 +106,8 @@
           </div>
         </div>
 
+        <img src="assets/quickstart-flow.svg" width="960" height="220" alt="AetherML 3-step workflow: run aether demo or wrap an existing model in Python, scan the QR code or import a .aether file, then run offline predictions, 20x benchmarks, and standalone APK export on Android." style="width: 100%; height: auto; display: block; border-radius: 14px; margin-bottom: 28px;" />
+
         <div class="tabs-bar" role="tablist" aria-label="Example app specs">
           <button type="button" id="tab-delivery" class="tab-btn" role="tab" aria-selected="true" aria-controls="walkthrough-panel" tabindex="0" data-tab="delivery">
             Delivery estimator <span class="mono-sub">sklearn &rarr; .onnx</span>
@@ -127,7 +129,9 @@
                 <button type="button" id="code-copy" class="copy-btn">Copy</button>
               </div>
             </div>
-            <pre class="code-body" tabindex="0"><code id="code-source">app = AppSpec(
+            <pre class="code-body" tabindex="0"><code id="code-source">from aether import AppSpec, AffineValues, ExtractScalar, Input, OnnxModel, Output, TabularFeatures
+
+app = AppSpec(
     AffineValues("prep", {
         "distance_km": ("distance_m", 0.001, 0.0),
         "rush_flag": ("rush_hour", 1.0, 0.0),
@@ -273,7 +277,7 @@
         <div class="section-head">
           <span class="section-num">03 / ARCHITECTURE</span>
           <div>
-            <h2 class="section-title">No remote servers. No pickle execution. No drift.</h2>
+            <h2 class="section-title">No remote servers. No Python on Android. Verified parity.</h2>
             <p class="section-desc">
               Bundles contain declarative JSON manifests, binary <code>.onnx</code> / <code>.tflite</code> graphs, and reference PNGs&mdash;validated identically before packaging and before activation.
             </p>
@@ -283,7 +287,7 @@
         <div class="arch-list">
           <div class="arch-row">
             <span class="arch-idx">01</span>
-            <h3 class="arch-title">Symmetric Laptop &amp; Phone Contract</h3>
+            <h3 class="arch-title">Catch mobile bugs before sending to your phone</h3>
             <p class="arch-copy">
               <code>aether check</code> on Python and <code>CompatibilityChecker</code> in pure Java enforce the exact same schema version,
               capability registry, runtime version, and tensor shape/dtype rules&mdash;rejecting unsupported features like ONNX <code>ZipMap</code> before transfer.
@@ -291,7 +295,7 @@
           </div>
           <div class="arch-row">
             <span class="arch-idx">02</span>
-            <h3 class="arch-title">Pinned Local Transfer, Private by Default</h3>
+            <h3 class="arch-title">Your models and inputs stay off the cloud</h3>
             <p class="arch-copy">
               <code>aether serve</code> binds a temporary self-signed TLS server whose certificate SHA-256 and bundle SHA-256 are pinned inside the QR URI.
               Handoff uses URL <code>#fragments</code> purely client-side, raw test inputs are omitted from SQLite history and JSON exports, and Android cloud backup is disabled.
@@ -299,7 +303,7 @@
           </div>
           <div class="arch-row">
             <span class="arch-idx">03</span>
-            <h3 class="arch-title">Atomic Install With Reference Parity</h3>
+            <h3 class="arch-title">Bad updates never break working models</h3>
             <p class="arch-copy">
               Before swapping an installed project version, the phone runs every bundled reference example through <code>NativeOps</code> and the native inference session.
               Failing reference checks or missing capabilities leave existing saved projects and run history intact.
@@ -316,7 +320,7 @@
           <div>
             <h2 class="section-title">Supported runtimes &amp; deterministic native ops.</h2>
             <p class="section-desc">
-              All pre- and post-processing executes identically in NumPy on desktop and in pure Java on Android&mdash;including exact half-pixel bilinear resize parity.
+              All pre- and post-processing runs deterministically in NumPy on desktop and pure Java on Android&mdash;verified within <code>1e-4</code> numerical parity by cross-language JVM tests.
             </p>
           </div>
         </div>
@@ -334,7 +338,8 @@
               <li><code>CombineValues</code><span>Elementwise add, sub, mul, div, min, max</span></li>
               <li><code>OneHotEncode</code><span>Full or drop-first categorical encoding</span></li>
               <li><code>OrdinalEncode</code><span>Category string &rarr; integer index with unknown fallback</span></li>
-              <li><code>Quantize / Dequantize</code><span>Affine int8 / uint8 &harr; float32 conversion</span></li>
+              <li><code>Quantize</code><span>Affine float32 &rarr; int8 / uint8 conversion</span></li>
+              <li><code>Dequantize</code><span>Affine int8 / uint8 &rarr; float32 conversion</span></li>
               <li><code>Classify</code><span>Softmax, sigmoid binary, multi-label &amp; top-k scores</span></li>
               <li><code>DetectBoxes</code><span>Per-class NMS with optional un-letterbox meta</span></li>
               <li><code>SegmentMask</code><span>NCHW / NHWC argmax &amp; binary masks with RLE coverage</span></li>
@@ -351,7 +356,7 @@
               <li><code>OnnxModel</code><span>Multi-tensor ONNX Runtime 1.20.0 + sklearn converter</span></li>
               <li><code>LiteRTModel</code><span>Multi-tensor LiteRT 1.4.2 (.tflite) + direct ByteBuffers</span></li>
               <li><code>Input</code><span>image (EXIF/preserve), audio (WAV), float, int, choice, bool, text</span></li>
-              <li><code>Output</code><span>label, scores, boxes, mask, keypoints, tokens, scalar, text, json</span></li>
+              <li><code>Output</code><span>label, scores, boxes, mask, keypoints, tokens, score, text, json</span></li>
               <li><code>aether serve</code><span>Check + bundle + pinned HTTPS + terminal QR (<code>--watch</code>)</span></li>
               <li><code>aether eval &amp; diff</code><span>Batch CSV / ZIP test-set metrics + desktop-vs-phone drift</span></li>
               <li><code>aether export-apk</code><span>Standalone offline APK with custom <code>--icon</code> &amp; <code>--accent-color</code></span></li>
@@ -474,6 +479,8 @@
           cold: "Cold: 94.2 ms",
           warm: "Warm median: 2.5 ms",
           lines: [
+            "from aether import AppSpec, AffineValues, ExtractScalar, Input, OnnxModel, Output, TabularFeatures",
+            "",
             "app = AppSpec(",
             "    AffineValues(\"prep\", {",
             "        \"distance_km\": (\"distance_m\", 0.001, 0.0),",
@@ -510,6 +517,8 @@
           cold: "Cold: 108.0 ms",
           warm: "Warm median: 3.9 ms",
           lines: [
+            "from aether import AppSpec, Classify, Input, OnnxModel, Output",
+            "",
             "# sklearn ColumnTransformer baked into customer_tier_rf.onnx (zipmap=False)",
             "model = OnnxModel(",
             "    \"customer_tier_rf.onnx\",",
@@ -529,7 +538,7 @@
           runtime: "litert@1.4.2 / onnx@1.20.0",
           serve: "aether serve examples/shapes_litert.py",
           project: "Shape classifier (LiteRT / ONNX)",
-          meta: "Version 1 · 32x32 CNN · Byte-exact half-pixel resize",
+          meta: "Version 1 · 32x32 CNN · Deterministic half-pixel resize (1e-4 parity)",
           fields: [
             ["Shape photo", "green_circle.png (orientation: preserve)"],
             ["Layout / dtype", "NHWC (LiteRT) or NCHW (ONNX) · float32"]
@@ -544,6 +553,8 @@
           cold: "Cold: 72.1 ms / 103.3 ms",
           warm: "Warm: 7.6 ms / 10.5 ms",
           lines: [
+            "from aether import AppSpec, Classify, ImagePreprocess, Input, LiteRTModel, Output",
+            "",
             "app = AppSpec(",
             "    ImagePreprocess(",
             "        \"image\", \"pixels\",",
