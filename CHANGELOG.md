@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-24
+
+### Added
+- **First-Time User Experience (FTUE) Overhaul (#79):**
+  - **`aether demo` & Built-In Android Demo Model:** Bundled `house_price.aether` inside both the Python wheel (`aether/demo/house_price.aether`) and Android APK assets (`syncDemoBundle`), letting newcomers run an offline ONNX prediction in ~15 seconds without extra ML installs or laptop setup (`Try built-in demo model` on Android). Automatically stripped from standalone exported APKs.
+  - **`aether init --from-model`:** Inspects existing `.onnx` / `.tflite` tensor signatures (4D `NCHW`/`NHWC` images, 2D tabular tensors, multi-input scalars, and 2D int text sequences), generates a ready-to-run `app.py` with a verified `Example`, and prints exact `pip install` hints for any missing optional packages.
+  - **Offline `.aether` File Import:** Added **Import `.aether` file** (SAF document picker + `content://`/`file://` `ACTION_VIEW` support) in Android so restricted Wi-Fi/firewalls are never a dead end.
+  - **`aether doctor [--json]`:** Diagnoses Python version, core/optional deps, demo bundle availability, LAN IPv4 (flagging virtual/VPN adapters), and port `8765`.
+- **Cross-Device Benchmark Suite Expansion (#80, #81):** Added authentic **TECNO KM4k (MediaTek MT6769 / Helio, Android 15)** 1T/4T benchmarks and 908-row hold-out evaluations (closing #73) and replaced the landing-page synthetic table with the live **Google Pixel 9 vs. TECNO KM4k** comparison.
+
+### Changed
+- **Stock-Camera QR Handoff by Default (#79):** `aether serve` and `aether demo` now default `--app-url` to `https://jaykay73.github.io/aetherml/open.html` (pass `--raw-qr` for strictly offline LAN QRs), warn on virtual/VPN IPv4 adapters, and print a firewall/file-import fallback hint.
+- **Human-Readable CLI & Calmer Android UI (#79):** Grouped `aether --help` into core vs. advanced sections, printed clean `Error:` / `Hint:` lines on `stderr` (JSON only with `--json`), exposed exact `Example` mismatch diffs in `aether check`, and separated secondary Android actions under `BENCHMARK & EXPORT`.
+- **Website & Docs Accuracy Polish (#78, #81):** Added `site/assets/quickstart-flow.svg` to `README.md` and `site/index.html`, fixed `Output` view typo (`scalar` → `score`), tightened parity wording (`1e-4` numerical parity), added imports to walkthrough snippets, used relative paths in `site/404.html`, and synced `site/docs.html` and `site/open.html`.
+
 ## [0.9.0] - 2026-12-22
 
 ### Added
