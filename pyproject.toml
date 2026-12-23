@@ -51,4 +51,4 @@ aether = "aether.cli:main"
 include = ["aether"]
 
 [tool.setuptools.package-data]
-aether = ["android_compatibility.json"]
+aether = ["android_compatibility.json", "demo/*.aether"]

@@ -3,10 +3,12 @@
 import argparse
 from contextlib import contextmanager, redirect_stdout
 import importlib.util
+from importlib.util import find_spec
 from itertools import count
 import json
 import os
 from pathlib import Path
+import socket
 import sys
 from tempfile import TemporaryDirectory
 
@@ -17,11 +19,35 @@ from .compatibility import TARGET, finding, load_contract
 from .diff import compare_reports, format_diff_report, load_report_json
 from .eval import format_eval_report, load_bundle_spec
 from .pipeline import AppSpec
+from .preview import DEFAULT_APP_URL, _looks_virtual_ipv4, local_address
 from .schema import SpecError
 from .targets import check_bundle, check_spec, definition_error, failure_report, preflight
 
 _SPEC_COUNTER = count(1)
 _LOADED_SPEC_MODULES: dict[Path, str] = {}
+_DEMO_BUNDLE = Path(__file__).resolve().parent / "demo" / "house_price.aether"
+
+_HELP_EPILOG = """\
+Start in 15 seconds:
+  aether demo                          Serve the built-in house price demo (zero extra installs)
+
+Core workflow:
+  aether init [DIR]                    Create a starter train.py + app.py template
+  aether init [DIR] --from-model FILE  Auto-wrap an existing .onnx or .tflite model
+  aether serve PROJECT                 Check, package, serve over HTTPS, and print a QR code
+  aether check PROJECT                 Validate Android compatibility and reference examples
+  aether export-apk PROJECT            Build a standalone single-model Android APK
+  aether doctor                        Check Python deps, LAN IP, port 8765, and demo bundle
+
+Evaluation & advanced:
+  aether eval PROJECT [DATA]           Evaluate against a CSV or media ZIP/folder test set
+  aether diff BASE CAND                Compare desktop vs phone evaluation/benchmark JSON
+  aether package DEFINITION            Write a portable .aether archive
+  aether run DEFINITION --input JSON   Execute an app spec locally on desktop
+  aether inspect BUNDLE                Verify checksums and print manifest.json
+  aether capabilities                  Print the bundled android_compatibility.json contract
+  aether preview / preflight           Legacy PNG-QR and preflight helpers
+"""
 
 
 def _load_spec(definition):
@@ -72,6 +98,11 @@ def _project_bundle(path, target):
         raise SpecError("Supply a .py app spec or a .aether bundle.")
 
 
+def _compact_value(value, limit=120):
+    text = json.dumps(value, ensure_ascii=False, sort_keys=True) if isinstance(value, (dict, list)) else repr(value)
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
 def _check(args):
     if (args.device_api is None) != (not args.device_abi):
         return failure_report(args.target, "device.incomplete", "device", "Supply both Android API and ABI.",
@@ -86,17 +117,32 @@ def _check(args):
     report = check_spec(app_spec, args.target, device=device)
     if args.static_only or not report["compatible"] or not any(example.expected is not None for example in app_spec.examples):
         return report
+    failure_details = []
     try:
         examples = app_spec.check()
         report["examples"] = [{"index": index, "passed": result["passed"], "elapsed_ms": result["elapsed_ms"]}
                               for index, result in enumerate(examples, start=1)]
+        for result in examples:
+            if not result["passed"]:
+                exp = _compact_value(result.get("expected"))
+                act = _compact_value(result.get("actual"))
+                failure_details.append(f"Example '{result['name']}' mismatch: expected {exp}, got {act}")
         passed = all(result["passed"] for result in examples)
-    except (SpecError, OSError, ImportError, ValueError):
+    except (SpecError, OSError, ImportError, ValueError) as error:
         passed = False
+        failure_details.append(f"{type(error).__name__}: {error}")
     if not passed:
         report["compatible"] = False
-        report["findings"].append(finding("example.desktop_failed", "unsupported", "examples",
-                                           "A desktop reference example failed.", "Run the example locally and correct the expected result or model."))
+        item = finding(
+            "example.desktop_failed",
+            "unsupported",
+            "examples",
+            "A desktop reference example failed.",
+            "Run the example locally and correct the expected result, tolerance, or model.",
+        )
+        if failure_details:
+            item["detail"] = " | ".join(failure_details)
+        report["findings"].append(item)
     return report
 
 
@@ -121,10 +167,134 @@ def _print_check(report, as_json):
     print("Compatibility result is " + ("supported." if report["compatible"] else "unsupported."))
 
 
+def _run_doctor():
+    checks = []
+    py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+    checks.append({"name": "python", "status": "ok" if sys.version_info >= (3, 11) else "fail", "detail": py_ver})
+    checks.append({"name": "aether-mobile", "status": "ok", "detail": __version__})
+
+    for label, mod, hint in (
+        ("numpy", "numpy", "pip install aether-mobile"),
+        ("qrcode", "qrcode", "pip install aether-mobile"),
+        ("cryptography", "cryptography", "pip install aether-mobile"),
+    ):
+        ok = find_spec(mod) is not None
+        checks.append({"name": label, "status": "ok" if ok else "fail", "detail": "installed" if ok else f"missing ({hint})"})
+
+    for label, mod, hint in (
+        ("onnxruntime", "onnxruntime", 'pip install "aether-mobile[onnx]"'),
+        ("scikit-learn", "sklearn", 'pip install "aether-mobile[sklearn]"'),
+        ("skl2onnx", "skl2onnx", 'pip install "aether-mobile[sklearn]"'),
+        ("torch", "torch", "pip install torch"),
+    ):
+        ok = find_spec(mod) is not None
+        checks.append({"name": label, "status": "ok" if ok else "optional", "detail": "installed" if ok else f"not installed ({hint})"})
+
+    has_litert = find_spec("ai_edge_litert") is not None
+    has_tf = find_spec("tensorflow") is not None
+    litert_detail = "ai-edge-litert" if has_litert else ("tensorflow" if has_tf else "not installed (pip install ai-edge-litert)")
+    checks.append({"name": "litert", "status": "ok" if (has_litert or has_tf) else "optional", "detail": litert_detail})
+
+    demo_ok = _DEMO_BUNDLE.is_file()
+    checks.append({
+        "name": "demo_bundle",
+        "status": "ok" if demo_ok else "warn",
+        "detail": f"{_DEMO_BUNDLE.name} ({_DEMO_BUNDLE.stat().st_size} bytes)" if demo_ok else "missing built-in demo bundle",
+    })
+
+    lan_ip = None
+    lan_warn = None
+    try:
+        ip = local_address(None)
+        lan_ip = str(ip)
+        if _looks_virtual_ipv4(ip):
+            lan_warn = "looks like a virtual/VPN adapter; pass --host <wifi-ip> if your phone cannot reach it"
+        checks.append({
+            "name": "lan_ip",
+            "status": "warn" if lan_warn else "ok",
+            "detail": f"{lan_ip} ({lan_warn})" if lan_warn else lan_ip,
+        })
+    except (OSError, SpecError) as error:
+        checks.append({"name": "lan_ip", "status": "warn", "detail": f"unavailable ({error})"})
+
+    port = 8765
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            probe.bind(("0.0.0.0", port))
+        checks.append({"name": "port_8765", "status": "ok", "detail": "available"})
+    except OSError as error:
+        checks.append({"name": "port_8765", "status": "warn", "detail": f"busy ({error}); pass --port 0 to auto-pick"})
+
+    ok_overall = not any(c["status"] == "fail" for c in checks)
+    return {
+        "ok": ok_overall,
+        "python": py_ver,
+        "version": __version__,
+        "lan_ip": lan_ip,
+        "demo_available": demo_ok,
+        "checks": checks,
+    }
+
+
+def _print_doctor(report):
+    print(f"AetherML Doctor (v{report['version']})")
+    tag_map = {"ok": "[ok]", "optional": "[--]", "warn": "[!!]", "fail": "[XX]"}
+    for item in report["checks"]:
+        print(f"  {tag_map.get(item['status'], '[??]')} {item['name']:<14} {item['detail']}")
+    print("\nTry: aether demo   (zero extra installs)")
+
+
+def _resolve_app_url(args):
+    if getattr(args, "raw_qr", False):
+        return None
+    val = getattr(args, "app_url", None)
+    return val if val else None
+
+
+def _print_human_error(error):
+    print(f"Error: {error}", file=sys.stderr)
+    if isinstance(error, SpecError) and error.report:
+        unsupported = [f for f in error.report.get("findings", []) if f.get("status") == "unsupported"]
+        for item in unsupported[:3]:
+            if item.get("detail"):
+                print(f"  Detail: {item['detail']}", file=sys.stderr)
+            if item.get("suggestion"):
+                print(f"  Hint: {item['suggestion']}", file=sys.stderr)
+    msg = str(error).lower()
+    if "onnxruntime" in msg and "pip install" not in msg:
+        print('  Hint: pip install "aether-mobile[onnx]"', file=sys.stderr)
+    elif "skl2onnx" in msg and "pip install" not in msg:
+        print('  Hint: pip install "aether-mobile[sklearn]"', file=sys.stderr)
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="aether", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="aether",
+        description=__doc__,
+        epilog=_HELP_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
-    subcommands = parser.add_subparsers(dest="command", required=True)
+    subcommands = parser.add_subparsers(dest="command", required=False)
+
+    demo_cmd = subcommands.add_parser("demo", help="Serve the built-in house price demo model over QR (zero extra installs).")
+    demo_cmd.add_argument("--target", default=TARGET, help=f"Installed app target. Defaults to {TARGET}.")
+    demo_cmd.add_argument("--host", help="Laptop IPv4 address. Defaults to the active private interface.")
+    demo_cmd.add_argument("--port", type=int, default=8765)
+    demo_cmd.add_argument("--seconds", type=int, default=300)
+    demo_cmd.add_argument("--qr-dir", type=Path, default=None, help="Optional directory to save PNG QR files.")
+    demo_cmd.add_argument(
+        "--app-url",
+        default=os.environ.get("AETHER_APP_URL", DEFAULT_APP_URL),
+        help="HTTPS landing/handoff URL for phone cameras (defaults to open.html).",
+    )
+    demo_cmd.add_argument("--raw-qr", action="store_true", help="Emit a raw aether://import QR without the open.html handoff URL.")
+    demo_cmd.add_argument("--no-terminal-qr", action="store_true", help="Do not print the QR code to stdout.")
+
+    doctor_cmd = subcommands.add_parser("doctor", help="Check Python environment, optional ML packages, LAN IP, and port 8765.")
+    doctor_cmd.add_argument("--json", action="store_true", help="Print diagnostics as JSON.")
+
     package = subcommands.add_parser("package", help="Build a .aether bundle from an app spec.")
     package.add_argument("definition", type=Path)
     package.add_argument("-o", "--output", type=Path)
@@ -157,6 +327,7 @@ def main(argv=None):
     preview.add_argument("--seconds", type=int, default=300)
     preview.add_argument("--install-url", help="HTTPS app installation page for the separate install QR.")
     preview.add_argument("--app-url", help="Optional HTTPS handoff page URL for first-time app download before opening AetherML.")
+    preview.add_argument("--raw-qr", action="store_true", help="Emit a raw aether://import QR without a handoff URL.")
     preview.add_argument("--terminal-qr", action="store_true", help="Render the QR code in the terminal as well.")
     serve_cmd = subcommands.add_parser("serve", help="Check, package, serve, and print the QR in the terminal.")
     serve_cmd.add_argument("project", type=Path)
@@ -167,16 +338,18 @@ def main(argv=None):
     serve_cmd.add_argument("--qr-dir", type=Path, default=None, help="Optional directory to save PNG QR files.")
     serve_cmd.add_argument(
         "--app-url",
-        default=os.environ.get("AETHER_APP_URL") or None,
-        help="Optional HTTPS landing/handoff URL (or set AETHER_APP_URL).",
+        default=os.environ.get("AETHER_APP_URL", DEFAULT_APP_URL),
+        help="HTTPS landing/handoff URL for phone cameras (defaults to open.html; pass --raw-qr for offline LAN QR).",
     )
+    serve_cmd.add_argument("--raw-qr", action="store_true", help="Emit a raw aether://import QR without the open.html handoff URL.")
     serve_cmd.add_argument("--install-url", help="Optional HTTPS app installation page when --qr-dir is set.")
     serve_cmd.add_argument("--no-terminal-qr", action="store_true", help="Do not print the QR code to stdout.")
     serve_cmd.add_argument("--watch", action="store_true", help="Rebuild and reprint the QR when files change.")
-    init_cmd = subcommands.add_parser("init", help="Create a starter train.py and app.py project template.")
+    init_cmd = subcommands.add_parser("init", help="Create a starter project template or wrap an existing .onnx/.tflite model.")
     init_cmd.add_argument("directory", nargs="?", type=Path, default=Path("."), help="Target folder (defaults to current directory).")
     init_cmd.add_argument("--runtime", choices=("onnx", "litert"), default="onnx", help="Target mobile runtime.")
     init_cmd.add_argument("--kind", choices=("tabular", "image"), default="tabular", help="Starter app spec template kind.")
+    init_cmd.add_argument("--from-model", type=Path, default=None, help="Inspect an existing .onnx or .tflite model and auto-generate app.py.")
     init_cmd.add_argument("--force", action="store_true", help="Overwrite existing template files.")
     eval_cmd = subcommands.add_parser("eval", help="Evaluate an app spec or .aether bundle against a test dataset.")
     eval_cmd.add_argument("definition", type=Path, help="Python AppSpec (.py) or packaged .aether bundle.")
@@ -214,17 +387,72 @@ def main(argv=None):
     export_apk_cmd.add_argument("--key", type=Path, default=None, help="PEM EC signing private key path.")
     export_apk_cmd.add_argument("--cert", type=Path, default=None, help="PEM signing X.509 certificate path.")
     export_apk_cmd.add_argument("--json", action="store_true", help="Print export metadata as JSON.")
+
     args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return 0
     try:
         if args.command == "capabilities":
             print(json.dumps(load_contract(), indent=2))
             return 0
-        if args.command == "init":
-            from .scaffold import init_project
+        if args.command == "doctor":
+            report = _run_doctor()
+            if args.json:
+                print(json.dumps(report, indent=2))
+            else:
+                _print_doctor(report)
+            return 0 if report["ok"] else 1
+        if args.command == "demo":
+            if not _DEMO_BUNDLE.is_file():
+                raise SpecError("Built-in demo bundle is missing from this installation.")
+            from .preview import serve
 
+            print("AetherML Demo: serving built-in house_price.aether (ONNX, 14 inputs, offline-ready).")
+            serve(
+                _DEMO_BUNDLE,
+                args.host,
+                args.port,
+                args.qr_dir,
+                args.seconds,
+                None,
+                args.target,
+                terminal_qr=not args.no_terminal_qr,
+                app_url=_resolve_app_url(args),
+            )
+            return 0
+        if args.command == "init":
+            from .scaffold import check_template_dependencies, init_from_model, init_project
+
+            if args.from_model is not None:
+                result = init_from_model(args.directory, args.from_model, force=args.force)
+                for path in result["created"]:
+                    print(path)
+                print(f"\nDetected: {result['runtime']} ({result['summary']})")
+                if result["example_verified"]:
+                    print("Added a verified Example('sample', ...) to app.py.")
+                target_str = str(args.directory)
+                print("\nNext steps:")
+                if target_str != ".":
+                    print(f"  cd {target_str}")
+                print("  aether check app.py")
+                print("  aether serve app.py")
+                return 0
             created = init_project(args.directory, runtime=args.runtime, kind=args.kind, force=args.force)
             for path in created:
                 print(path)
+            missing = check_template_dependencies(runtime=args.runtime, kind=args.kind)
+            if missing:
+                print("\nMissing optional packages for this template:")
+                for pkg, cmd in missing:
+                    print(f"  - {pkg}: {cmd}")
+            target_str = str(args.directory)
+            print("\nNext steps:")
+            if target_str != ".":
+                print(f"  cd {target_str}")
+            print("  python train.py")
+            print("  aether check app.py")
+            print("  aether serve app.py")
             return 0
         if args.command == "check":
             if args.json:
@@ -250,7 +478,7 @@ def main(argv=None):
                 args.install_url,
                 args.target,
                 terminal_qr=not args.no_terminal_qr,
-                app_url=args.app_url,
+                app_url=_resolve_app_url(args),
             )
             return 0
         if args.command in ("preflight", "preview", "serve"):
@@ -270,7 +498,7 @@ def main(argv=None):
                         args.install_url,
                         args.target,
                         terminal_qr=args.terminal_qr,
-                        app_url=args.app_url,
+                        app_url=_resolve_app_url(args),
                     )
                 else:
                     from .preview import serve
@@ -284,7 +512,7 @@ def main(argv=None):
                         args.install_url,
                         args.target,
                         terminal_qr=not args.no_terminal_qr,
-                        app_url=args.app_url,
+                        app_url=_resolve_app_url(args),
                     )
             return 0
         if args.command == "diff" or args.command == "compare":
@@ -370,12 +598,15 @@ def main(argv=None):
     except BrokenPipeError:
         return 0
     except (SpecError, OSError, ImportError, json.JSONDecodeError, SyntaxError) as error:
-        response = {"error": str(error)}
-        if isinstance(error, SpecError) and error.events:
-            response["events"] = error.events
-        if isinstance(error, SpecError) and error.report:
-            response["compatibility"] = error.report
-        print(json.dumps(response), file=sys.stderr)
+        if getattr(args, "json", False):
+            response = {"error": str(error)}
+            if isinstance(error, SpecError) and error.events:
+                response["events"] = error.events
+            if isinstance(error, SpecError) and error.report:
+                response["compatibility"] = error.report
+            print(json.dumps(response), file=sys.stderr)
+        else:
+            _print_human_error(error)
         return 1
     except KeyboardInterrupt:
         return 130

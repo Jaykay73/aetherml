@@ -96,7 +96,9 @@ final class LibraryScreens {
                     activity.setBusy(false, "");
                     if (saved.isEmpty()) {
                         LinearLayout empty = activity.card(page);
-                        empty.addView(activity.text("No projects saved on this phone.", 16, AppTheme.MUTED, false));
+                        empty.addView(activity.text(
+                                "No projects saved yet. Load the built-in demo or import a project below.",
+                                15, AppTheme.MUTED, false));
                     } else {
                         for (ProjectStore.Entry candidate : saved) {
                             String id = candidate.id;

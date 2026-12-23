@@ -649,7 +649,7 @@ def _should_skip_entry(name: str, keep_runtime: str) -> bool:
         upper = name.upper()
         if upper == "META-INF/MANIFEST.MF" or upper.endswith((".SF", ".RSA", ".DSA", ".EC")):
             return True
-    if name.startswith("assets/standalone/"):
+    if name.startswith("assets/standalone/") or name.startswith("assets/demo/"):
         return True
     if name.startswith("lib/") and name.endswith(".so"):
         if keep_runtime == "onnx" and name.endswith("/libtensorflowlite_jni.so"):

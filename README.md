@@ -12,44 +12,45 @@ Export your model to **ONNX (`.onnx`)** or **LiteRT (`.tflite`)**, declare your 
 
 AetherML bundles **ONNX Runtime (`1.20.0`)** and **LiteRT (`1.4.2`)** inside one lightweight Android companion app (~25.0 MB) — no Chaquopy, no embedded Python, and no APK rebuilds when iterating on models.
 
-## Quickstart
+![AetherML 3-step workflow: run aether demo or wrap a model, scan QR or import a .aether file, then test offline on Android](site/assets/quickstart-flow.svg)
+
+## Quickstart (15 seconds)
 
 Requires Python 3.11+ and an ARM64 Android phone running Android 7.0+ (API 24+).
 
+**On your phone (no laptop needed):** Install `AetherML.apk` from [GitHub Releases](https://github.com/Jaykay73/aetherml/releases/latest) and tap **Try built-in demo model** to run the offline House Price ONNX demo right away.
+
+**From your laptop (zero extra ML installs):**
+
 ```bash
 pip install aether-mobile
-# Optional desktop extras for ONNX / scikit-learn conversion:
-pip install "aether-mobile[onnx,sklearn]"
+aether demo
 ```
 
-From a clean folder or checkout:
+Scan the QR code with your phone camera (opens the browser handoff page and launches AetherML cleanly), or tap **Import `.aether` file** in the app if you are on a restricted Wi-Fi / firewall.
+
+**Bring your own `.onnx` or `.tflite` model:**
 
 ```bash
-# Scaffold a starter project (train.py + app.py)
-aether init my_project --runtime onnx --kind tabular
-
-# Or run the bundled examples
-python -m examples.train_models
-aether serve examples/delivery_time.py --watch
+pip install "aether-mobile[onnx]"      # or ai-edge-litert for .tflite
+aether init my_app --from-model my_model.onnx
+cd my_app
+aether check app.py
+aether serve app.py --watch
 ```
 
-`aether serve` checks mobile compatibility, verifies desktop reference examples, packages a temporary `.aether` bundle, starts a pinned local HTTPS server, and prints the QR code in your terminal (add `--watch` to auto-reload on code or model edits).
+**Other useful commands:**
 
-- **With an install/handoff web link for first-time phone users:**
-  ```bash
-  aether serve examples/delivery_time.py --app-url https://jaykay73.github.io/aetherml/open.html
-  ```
-- **Check, package, evaluate, or compare:**
-  ```bash
-  aether --version
-  aether check examples/delivery_time.py
-  aether package examples/delivery_time.py -o .work/delivery.aether
-  aether eval examples/delivery_time.py test.csv --target price -o desktop_eval.json
-  aether diff desktop_eval.json phone_eval.json
-  aether export-apk examples/delivery_time.py -o delivery-estimator.apk --icon icon.png --accent-color "#0F766E"
-  ```
+```bash
+aether doctor                          # Check Python deps, LAN IP, port 8765, and demo bundle
+aether init my_project --runtime onnx --kind tabular
+aether package app.py -o project.aether
+aether eval app.py test.csv --target price -o desktop_eval.json
+aether diff desktop_eval.json phone_eval.json
+aether export-apk app.py -o my-app.apk --icon icon.png --accent-color "#0F766E"
+```
 
-In **AetherML** on Android, scan the Camera2 QR scanner (or open a saved `project-qr.png`) and confirm the download. Once installed, the project runs 100% offline with all 18 deterministic native pre/post-processing ops (including `CTCDecode`), compares reference examples against desktop expectations, supports configurable thread counts and CPU/NNAPI delegates, runs single-tap `Benchmark (20×)` percentiles (`cold`, `min`, `median p50`, `p95`, `max`) as well as batch **`Evaluate test set`** (CSV or media `.zip`, with live cancellation), captures live camera test photos or image/WAV inputs, renders object detection bounding boxes (`DetectBoxes` / `view="boxes"`), translucent segmentation masks with class coverage (`SegmentMask` / `view="mask"`), pose keypoint skeletons (`DetectKeypoints` / `view="keypoints"`), and NER token labels (`TokenClassify` / `view="tokens"`), records peak RSS memory & SoC telemetry, exports JSON run/evaluation reports directly from the result screen (`Export result as JSON`) or Run History, and can package any loaded model as its own **standalone shareable APK** (`Export standalone APK`) with custom icon & accent theme, a clean consumer result view (with telemetry collapsed under **Technical details**), and the unused runtime stripped (~20.5 MB ONNX / ~6.5 MB LiteRT + model).
+Once installed on **AetherML** for Android, the project runs 100% offline with all 18 deterministic native pre/post-processing ops (including `CTCDecode`), compares reference examples against desktop expectations, supports configurable thread counts and CPU/NNAPI delegates, runs single-tap `Benchmark (20×)` percentiles (`cold`, `min`, `median p50`, `p95`, `max`) as well as batch **`Evaluate test set`** (CSV or media `.zip`, with live cancellation), captures live camera test photos or image/WAV inputs, renders object detection bounding boxes (`DetectBoxes` / `view="boxes"`), translucent segmentation masks with class coverage (`SegmentMask` / `view="mask"`), pose keypoint skeletons (`DetectKeypoints` / `view="keypoints"`), and NER token labels (`TokenClassify` / `view="tokens"`), records peak RSS memory & SoC telemetry, exports JSON run/evaluation reports directly from the result screen (`Export result as JSON`) or Run History, and can package any loaded model as its own **standalone shareable APK** (`Export standalone APK`) with custom icon & accent theme, a clean consumer result view (with telemetry collapsed under **Technical details**), and the unused runtime stripped (~20.5 MB ONNX / ~6.5 MB LiteRT + model).
 
 ## Examples
 
@@ -62,7 +63,7 @@ In **AetherML** on Android, scan the Camera2 QR scanner (or open a saved `projec
 ## Repository Layout
 
 ```text
-aether/      Python SDK, native op specs, compatibility checker, and `aether` CLI
+aether/      Python SDK, native op specs, compatibility checker, demo bundle, and `aether` CLI
 android/     Native Android app (ONNX Runtime + LiteRT + pure-Java NativeOps)
 benchmarks/  Frozen `house_price.aether` bundle, guide, and device benchmark results
 examples/    Model training script and runnable Python app specs

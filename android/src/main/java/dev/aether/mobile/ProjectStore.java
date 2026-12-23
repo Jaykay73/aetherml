@@ -33,6 +33,7 @@ import org.json.JSONObject;
 final class ProjectStore {
     private static final Object INSTALL_LOCK = new Object();
     private static final Set<File> ACTIVE_DOWNLOADS = new HashSet<>();
+    static final String DEMO_ASSET = "demo/house_price.aether";
     private static final int MANIFEST_LIMIT = 1024 * 1024;
     private final Context context;
     private final File root;
@@ -245,6 +246,35 @@ final class ProjectStore {
             return new Project(directory, text, manifest, parsedManifest, RuntimeAdapter.fromSavedManifest(manifest));
         } catch (IllegalArgumentException error) {
             throw new IOException("The saved project manifest is invalid.", error);
+        }
+    }
+
+    ImportResult importFromStream(InputStream source) throws Exception {
+        File bundle;
+        synchronized (INSTALL_LOCK) {
+            bundle = File.createTempFile("download-", ".aether", root);
+            ACTIVE_DOWNLOADS.add(bundle);
+        }
+        try {
+            MessageDigest digest = Pairing.sha256();
+            try (FileOutputStream dst = new FileOutputStream(bundle)) {
+                Pairing.copy(source, dst, digest, Pairing.BUNDLE_LIMIT);
+                dst.getFD().sync();
+            }
+            synchronized (INSTALL_LOCK) {
+                return install(bundle, null);
+            }
+        } finally {
+            synchronized (INSTALL_LOCK) {
+                ACTIVE_DOWNLOADS.remove(bundle);
+                bundle.delete();
+            }
+        }
+    }
+
+    ImportResult importFromAsset(String assetPath) throws Exception {
+        try (InputStream source = context.getAssets().open(assetPath)) {
+            return importFromStream(source);
         }
     }
 
