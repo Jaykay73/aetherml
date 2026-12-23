@@ -1,0 +1,132 @@
+{
+  "schema_version": 2,
+  "run_id": "70edbd33-b5c8-4ddd-bbb2-a1b86376bd0e",
+  "timing_schema_version": 1,
+  "timing_state": "complete",
+  "total_pipeline_ms": 1021.724,
+  "attempt_elapsed_ms": 1022.327385,
+  "model_state": "warm",
+  "step_timings": [],
+  "model_loads": [],
+  "project": {
+    "id": "washington-house-price-onnx",
+    "name": "Washington House Price Predictor",
+    "version": "1.0",
+    "content_sha256": "2f453afb86e0e1e1045be2f39f78e3c22bd7245192c3f7eb9907f5063c7579d6"
+  },
+  "started_at_epoch_ms": 1798063850151,
+  "elapsed_ms": 1021.724,
+  "status": "success",
+  "outputs": null,
+  "log": [
+    {
+      "message": "Prediction complete",
+      "elapsed_ms": 1022.327385
+    }
+  ],
+  "device": {
+    "chip": "MediaTek MT6769",
+    "soc_manufacturer": "MediaTek",
+    "soc_model": "MT6769",
+    "hardware": "mt6768",
+    "cpu_cores": 8,
+    "ram_total_mb": 3743,
+    "ram_available_mb": 1249,
+    "low_memory": false,
+    "abi": "arm64-v8a",
+    "android_version": "15",
+    "android_api": 35,
+    "manufacturer": "TECNO",
+    "model": "TECNO KM4k",
+    "app_version": "0.9.0"
+  },
+  "memory": {
+    "rss_before_mb": 131,
+    "rss_after_mb": 135,
+    "rss_peak_mb": 160,
+    "rss_delta_mb": 4,
+    "native_heap_mb": 25
+  },
+  "runtime": {
+    "execution": "native-pipeline-v1",
+    "python": "3.11.0",
+    "id": "onnx",
+    "version": "1.20.0",
+    "threads": 1,
+    "accelerator_requested": "cpu",
+    "accelerator_used": "cpu"
+  },
+  "result_views": [
+    {
+      "name": "price",
+      "view": "score",
+      "label": "Estimated Market Value",
+      "unit": "USD"
+    }
+  ],
+  "evaluation": {
+    "source": "Bundled test.csv",
+    "rows_total": 908,
+    "rows_evaluated": 908,
+    "rows_failed": 0,
+    "errors": [],
+    "primary_output": "price",
+    "latency": {
+      "min_ms": 0.361231,
+      "median_ms": 0.7552305,
+      "p95_ms": 1.82677705,
+      "max_ms": 8.768616,
+      "mean_ms": 0.8881160528634356,
+      "total_ms": 806.4093759999996,
+      "throughput_rps": 1324.0990664439532
+    },
+    "metrics": {
+      "price": {
+        "task": "regression",
+        "count": 908,
+        "mae": 78544.57806954297,
+        "rmse": 133506.3482165215,
+        "r2": 0.8456487576284559,
+        "max_error": 1548007.75,
+        "mean_bias": -12576.65525300771,
+        "worst": [
+          {
+            "row": 461,
+            "expected": 3710000,
+            "predicted": 2161992.25,
+            "error": -1548007.75,
+            "abs_error": 1548007.75
+          },
+          {
+            "row": 152,
+            "expected": 2700000,
+            "predicted": 1496333.125,
+            "error": -1203666.875,
+            "abs_error": 1203666.875
+          },
+          {
+            "row": 202,
+            "expected": 1901000,
+            "predicted": 1082313.5,
+            "error": -818686.5,
+            "abs_error": 818686.5
+          },
+          {
+            "row": 66,
+            "expected": 2005000,
+            "predicted": 1349405.25,
+            "error": -655594.75,
+            "abs_error": 655594.75
+          },
+          {
+            "row": 575,
+            "expected": 1681000,
+            "predicted": 2268764.75,
+            "error": 587764.75,
+            "abs_error": 587764.75
+          }
+        ]
+      }
+    }
+  }
+}

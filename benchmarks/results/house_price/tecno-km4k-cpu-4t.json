@@ -1,0 +1,141 @@
+{
+  "schema_version": 2,
+  "run_id": "a01da3c0-2108-4c00-897e-b0993a1176e4",
+  "timing_schema_version": 1,
+  "timing_state": "complete",
+  "total_pipeline_ms": 47.666154,
+  "attempt_elapsed_ms": 51.608308,
+  "model_state": "cold",
+  "step_timings": [
+    {
+      "step_id": "onnx_model",
+      "display_name": "Run ONNX stacking regressor",
+      "operation": "onnx",
+      "start_ms": 0.021,
+      "end_ms": 47.569923,
+      "duration_ms": 47.548923,
+      "status": "success"
+    },
+    {
+      "step_id": "extract_scalar",
+      "display_name": "Extract USD prediction",
+      "operation": "extract_scalar",
+      "start_ms": 47.602538,
+      "end_ms": 47.652923,
+      "duration_ms": 0.05038499999999857,
+      "status": "success"
+    }
+  ],
+  "model_loads": [
+    {
+      "step_id": "model_load",
+      "display_name": "Loading model",
+      "operation": "model_load",
+      "start_ms": 0.083154,
+      "end_ms": 46.580692,
+      "duration_ms": 46.497538,
+      "status": "success"
+    }
+  ],
+  "project": {
+    "id": "washington-house-price-onnx",
+    "name": "Washington House Price Predictor",
+    "version": "1.0",
+    "content_sha256": "2f453afb86e0e1e1045be2f39f78e3c22bd7245192c3f7eb9907f5063c7579d6"
+  },
+  "started_at_epoch_ms": 1798063956268,
+  "elapsed_ms": 47.666154,
+  "status": "success",
+  "outputs": {
+    "price": 520123.875
+  },
+  "log": [
+    {
+      "message": "Validating input fields",
+      "elapsed_ms": 1.847461
+    },
+    {
+      "message": "Run ONNX stacking regressor started",
+      "elapsed_ms": 3.972384
+    },
+    {
+      "message": "Loading model",
+      "elapsed_ms": 3.993923
+    },
+    {
+      "message": "Running prediction",
+      "elapsed_ms": 50.529231
+    },
+    {
+      "message": "Run ONNX stacking regressor finished",
+      "elapsed_ms": 51.519384
+    },
+    {
+      "message": "Extract USD prediction started",
+      "elapsed_ms": 51.554846
+    },
+    {
+      "message": "Extract USD prediction",
+      "elapsed_ms": 51.576692
+    },
+    {
+      "message": "Extract USD prediction finished",
+      "elapsed_ms": 51.596384
+    },
+    {
+      "message": "Prediction complete",
+      "elapsed_ms": 51.608308
+    }
+  ],
+  "device": {
+    "chip": "MediaTek MT6769",
+    "soc_manufacturer": "MediaTek",
+    "soc_model": "MT6769",
+    "hardware": "mt6768",
+    "cpu_cores": 8,
+    "ram_total_mb": 3743,
+    "ram_available_mb": 1289,
+    "low_memory": false,
+    "abi": "arm64-v8a",
+    "android_version": "15",
+    "android_api": 35,
+    "manufacturer": "TECNO",
+    "model": "TECNO KM4k",
+    "app_version": "0.9.0"
+  },
+  "memory": {
+    "rss_before_mb": 133,
+    "rss_after_mb": 138,
+    "rss_peak_mb": 160,
+    "rss_delta_mb": 5,
+    "native_heap_mb": 29
+  },
+  "runtime": {
+    "execution": "native-pipeline-v1",
+    "python": "3.11.0",
+    "id": "onnx",
+    "version": "1.20.0",
+    "threads": 4,
+    "accelerator_requested": "cpu",
+    "accelerator_used": "cpu"
+  },
+  "result_views": [
+    {
+      "name": "price",
+      "view": "score",
+      "label": "Estimated Market Value",
+      "unit": "USD"
+    }
+  ],
+  "benchmark": {
+    "warm_runs": 20,
+    "first_run_was_warm": false,
+    "cold_ms": 47.66,
+    "min_ms": 0.314769,
+    "median_ms": 0.357346,
+    "p95_ms": 0.7064261500000001,
+    "max_ms": 0.768616,
+    "mean_ms": 0.4319383500000001,
+    "throughput_rps": 2798.4082653786527
+  }
+}
