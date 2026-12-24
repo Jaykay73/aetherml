@@ -12,7 +12,7 @@ Export your model to **ONNX (`.onnx`)** or **LiteRT (`.tflite`)**, declare your 
 
 AetherML bundles **ONNX Runtime (`1.20.0`)** and **LiteRT (`1.4.2`)** inside one lightweight Android companion app (~25.0 MB) — no Chaquopy, no embedded Python, and no APK rebuilds when iterating on models.
 
-![AetherML 3-step workflow: run aether demo or wrap a model, scan QR or import a .aether file, then test offline on Android](site/assets/quickstart-flow.svg)
+https://github.com/user-attachments/assets/e41532ab-d008-4ff6-a3db-39c0313c3df5
 
 ## Quickstart (15 seconds)
 
