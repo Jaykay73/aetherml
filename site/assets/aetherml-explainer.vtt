@@ -1,19 +1,19 @@
 WEBVTT
 
-00:00.000 --> 00:04.000
-AetherML v0.9.1 — Run ML models on Android. 100% offline. No embedded Python, no APK rebuilds.
+00:00.000 --> 00:04.200
+AetherML v0.9.1 — Your trained model. On Android. Offline. Export .onnx or .tflite, wrap in Python, and benchmark on real phones.
 
-00:04.000 --> 00:08.500
-Install aether-mobile and run aether demo, or wrap any .onnx or .tflite model with aether init --from-model.
+00:04.200 --> 00:09.800
+Wrap and serve your model in three commands: aether init my_app --from-model model.onnx, aether check my_app/app.py, and aether serve my_app/app.py --watch.
 
-00:08.500 --> 00:13.000
-Scan one QR code over local Wi-Fi or import a .aether bundle directly on your phone.
+00:09.800 --> 00:14.800
+Scan one QR code over local Wi-Fi for pinned HTTPS transfer, or tap Import .aether file on Android.
 
-00:13.000 --> 00:17.500
-Run 100% offline native inference with ONNX Runtime and LiteRT, plus 18 deterministic preprocessing ops.
+00:14.800 --> 00:19.600
+Run offline inference with 18 deterministic native ops, rich on-device overlays, and one-tap standalone APK export.
 
-00:17.500 --> 00:22.000
-Measure real on-device latency — 20x benchmarks and test-set evaluation on physical Android silicon.
+00:19.600 --> 00:23.000
+Compare real Android silicon on the same frozen 60 KB house_price.aether bundle: Pixel 9 (0.22 ms) vs TECNO KM4k (0.36 ms) at 4 threads.
 
-00:22.000 --> 00:26.000
-Export a standalone shareable APK and get started with pip install aether-mobile and aether demo.
+00:23.000 --> 00:26.000
+Get started with aether init my_app --from-model model.onnx and aether serve my_app/app.py --watch.
