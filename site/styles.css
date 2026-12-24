@@ -543,6 +543,51 @@ code, pre, .mono {
 
 /* ── Section 01: Interactive Walkthrough Split ─────────────────────────────── */
 
+.video-showcase {
+  margin: 0 0 32px;
+}
+
+.video-chrome {
+  background: var(--code-bg);
+  color: #C2D4E6;
+  border: 1px solid var(--code-line);
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  padding: 9px 16px;
+  font-family: var(--mono);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.video-meta {
+  color: #A8BCD2;
+}
+
+.video-frame {
+  background: #051120;
+  border: 1px solid var(--code-line);
+  border-radius: 0 0 4px 4px;
+  overflow: hidden;
+}
+
+.explainer-video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background: #051120;
+}
+
+.video-caption {
+  margin-top: 10px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
 .tabs-bar {
   display: flex;
   flex-wrap: wrap;

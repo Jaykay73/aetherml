@@ -22,6 +22,8 @@ const MIME_TYPES = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".ico": "image/x-icon",
+  ".mp4": "video/mp4",
+  ".vtt": "text/vtt; charset=utf-8",
   ".xml": "application/xml; charset=utf-8",
   ".txt": "text/plain; charset=utf-8",
 };
@@ -46,7 +48,38 @@ function startStaticServer() {
         return;
       }
       const ext = path.extname(filePath).toLowerCase();
-      res.setHeader("Content-Type", MIME_TYPES[ext] || "application/octet-stream");
+      const contentType = MIME_TYPES[ext] || "application/octet-stream";
+      const stat = fs.statSync(filePath);
+      const total = stat.size;
+      const range = req.headers.range;
+
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("Accept-Ranges", "bytes");
+
+      if (range) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+        if (!match) {
+          res.statusCode = 416;
+          res.setHeader("Content-Range", `bytes */${total}`);
+          res.end();
+          return;
+        }
+        const start = match[1] ? Number.parseInt(match[1], 10) : 0;
+        const end = match[2] ? Math.min(Number.parseInt(match[2], 10), total - 1) : total - 1;
+        if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= total) {
+          res.statusCode = 416;
+          res.setHeader("Content-Range", `bytes */${total}`);
+          res.end();
+          return;
+        }
+        res.statusCode = 206;
+        res.setHeader("Content-Range", `bytes ${start}-${end}/${total}`);
+        res.setHeader("Content-Length", end - start + 1);
+        fs.createReadStream(filePath, { start, end }).pipe(res);
+        return;
+      }
+
+      res.setHeader("Content-Length", total);
       fs.createReadStream(filePath).pipe(res);
     });
     server.listen(0, "127.0.0.1", () => {
@@ -120,6 +153,13 @@ async function run() {
         }
 
         if (pagePath === "index.html") {
+          const video = page.locator(".explainer-video");
+          assert.equal(await video.isVisible(), true, "index.html should show .explainer-video");
+          assert.equal(
+            await video.getAttribute("poster"),
+            "assets/explainer-poster.png",
+            "index.html .explainer-video should use assets/explainer-poster.png poster"
+          );
           assert.equal(await page.textContent("#code-filename"), "examples/delivery_time.py");
           await page.click('[data-tab="customer"]');
           assert.equal(await page.textContent("#code-filename"), "examples/customer_tier_onnx.py");
