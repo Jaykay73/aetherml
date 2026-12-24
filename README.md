@@ -1,12 +1,17 @@
 <p align="left">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="site/assets/logo-mark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="site/assets/logo-mark-light.svg" />
-    <img src="site/assets/logo-mark-light.svg" width="56" height="56" alt="AetherML logo" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Jaykay73/aetherml/main/site/assets/logo-mark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Jaykay73/aetherml/main/site/assets/logo-mark-light.svg" />
+    <img src="https://raw.githubusercontent.com/Jaykay73/aetherml/main/site/assets/logo-mark-light.svg" width="56" height="56" alt="AetherML logo" />
   </picture>
 </p>
 
 # AetherML
+
+[![PyPI](https://img.shields.io/pypi/v/aether-mobile?color=0D5EA8)](https://pypi.org/project/aether-mobile/)
+[![Python 3.11+](https://img.shields.io/pypi/pyversions/aether-mobile)](https://pypi.org/project/aether-mobile/)
+[![CI](https://github.com/Jaykay73/aetherml/actions/workflows/ci.yml/badge.svg)](https://github.com/Jaykay73/aetherml/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/Jaykay73/aetherml/blob/main/LICENSE)
 
 Export your model to **ONNX (`.onnx`)** or **LiteRT (`.tflite`)**, declare your screen & preprocessing in Python, scan a QR code, and benchmark real native mobile latency offline on Android.
 
