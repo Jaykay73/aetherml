@@ -1,7 +1,7 @@
 WEBVTT
 
 00:00.000 --> 00:04.200
-AetherML v0.9.1 — Your trained model. On Android. Offline. Export .onnx or .tflite, wrap in Python, and benchmark on real phones.
+AetherML — Your trained model. On Android. Offline. Export .onnx or .tflite, wrap in Python, and benchmark on real phones.
 
 00:04.200 --> 00:09.800
 Wrap and serve your model in three commands: aether init my_app --from-model model.onnx, aether check my_app/app.py, and aether serve my_app/app.py --watch.

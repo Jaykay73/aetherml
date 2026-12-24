@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-24
+
+### Added
+- **26-Second 1080p Explainer & Walkthrough Videos (#84, #85):** Embedded the `aether demo` quickstart video in `README.md` (via GitHub `user-attachments`) and a dedicated trained-model walkthrough (`aether init --from-model` → `aether check` → `aether serve --watch`) in `site/index.html` with full-resolution poster frame and WebVTT captions.
+- **Stable v1.0.0 Milestone:** Production/Stable release (`versionCode 14`) consolidating 18 Python/Android-Java parity native ops across tabular, vision, audio, NLP, and INT8 quantization, offline ONNX Runtime `1.20.0` + LiteRT `1.4.2` execution, `aether demo` + `aether init --from-model` + `aether doctor`, real-silicon cross-device benchmarks (Google Pixel 9 & TECNO KM4k), batch CSV/media evaluation + `aether diff`, and one-tap standalone APK export with custom icon and accent branding.
+
+### Changed
+- **PyPI & Release Polish:** Upgraded package classifier from `Development Status :: 4 - Beta` to `Development Status :: 5 - Production/Stable`, pointed `Homepage` to `https://aethermobile.pages.dev/`, added `Changelog` to `[project.urls]`, switched `README.md` logo URLs to absolute raw GitHub URLs for PyPI rendering, and added PyPI/Python/CI/License badges.
+- **Unified Website Typography (#83):** Standardized the landing page, docs, handoff page, and 404 page on `Inter` + `JetBrains Mono` (code/CLI/tabular metrics only).
+- **Compatibility Preserved:** Kept `"target": "android-0.8"` so existing `.aether` bundles (including `aether/demo/house_price.aether` and `benchmarks/bundles/house_price.aether`) remain 100% compatible.
+
 ## [0.9.1] - 2026-12-24
 
 ### Added

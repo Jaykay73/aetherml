@@ -5,7 +5,7 @@ from importlib.metadata import PackageNotFoundError, version as _package_version
 try:
     __version__ = _package_version("aether-mobile")
 except PackageNotFoundError:
-    __version__ = "0.9.1"
+    __version__ = "1.0.0"
 
 from .apk_export import export_standalone_apk
 from .bundle import read_manifest

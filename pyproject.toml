@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aether-mobile"
-version = "0.9.1"
+version = "1.0.0"
 description = "Package and serve ONNX and LiteRT app specs for offline Android testing"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -12,7 +12,7 @@ authors = [{ name = "Jaykay73" }]
 requires-python = ">=3.11"
 keywords = ["onnx", "tflite", "litert", "android", "mobile-ml", "benchmarking", "edge-ai"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
     "License :: OSI Approved :: Apache Software License",
@@ -32,9 +32,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Jaykay73/aetherml"
+Homepage = "https://aethermobile.pages.dev/"
 Documentation = "https://jaykay73.github.io/aetherml/docs.html"
 Repository = "https://github.com/Jaykay73/aetherml"
+Changelog = "https://github.com/Jaykay73/aetherml/blob/main/CHANGELOG.md"
 Issues = "https://github.com/Jaykay73/aetherml/issues"
 Funding = "https://myhappr.com/aether"
 
