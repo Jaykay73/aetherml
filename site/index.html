@@ -115,9 +115,11 @@
             <video
               class="explainer-video"
               controls
+              autoplay
+              loop
               muted
               playsinline
-              preload="metadata"
+              preload="auto"
               poster="assets/explainer-poster.png"
               width="1920"
               height="1080"
@@ -702,6 +704,43 @@ app = AppSpec(
       });
 
       renderDemo("delivery");
+
+      var reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      document.querySelectorAll("video[autoplay]").forEach(function (video) {
+        if (reducedMotion) {
+          video.removeAttribute("autoplay");
+          video.pause();
+          return;
+        }
+        var userPaused = false;
+        var autoPaused = false;
+        video.addEventListener("pause", function () {
+          if (autoPaused) {
+            autoPaused = false;
+          } else {
+            userPaused = true;
+          }
+        });
+        video.addEventListener("play", function () {
+          userPaused = false;
+        });
+        if ("IntersectionObserver" in window) {
+          var observer = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+              if (entry.isIntersecting) {
+                if (!userPaused && video.paused) {
+                  var p = video.play();
+                  if (p && typeof p.catch === "function") p.catch(function () {});
+                }
+              } else if (!video.paused) {
+                autoPaused = true;
+                video.pause();
+              }
+            });
+          }, { threshold: 0.25 });
+          observer.observe(video);
+        }
+      });
 
       var navToggle = document.querySelector(".nav-toggle");
       var navLinks = document.getElementById("primary-nav-links");

@@ -160,6 +160,13 @@ async function run() {
             "assets/explainer-poster.png",
             "index.html .explainer-video should use assets/explainer-poster.png poster"
           );
+          for (const attr of ["autoplay", "loop", "muted", "playsinline"]) {
+            assert.notEqual(
+              await video.getAttribute(attr),
+              null,
+              `index.html .explainer-video should include ${attr}`
+            );
+          }
           assert.equal(await page.textContent("#code-filename"), "examples/delivery_time.py");
           await page.click('[data-tab="customer"]');
           assert.equal(await page.textContent("#code-filename"), "examples/customer_tier_onnx.py");
