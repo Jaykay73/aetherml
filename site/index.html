@@ -106,7 +106,33 @@
           </div>
         </div>
 
-        <img src="assets/quickstart-flow.svg" width="960" height="220" alt="AetherML 3-step workflow: run aether demo or wrap an existing model in Python, scan the QR code or import a .aether file, then run offline predictions, 20x benchmarks, and standalone APK export on Android." style="width: 100%; height: auto; display: block; border-radius: 14px; margin-bottom: 28px;" />
+        <figure class="video-showcase">
+          <div class="video-chrome">
+            <span>aetherml-explainer.mp4</span>
+            <span class="video-meta">26s &middot; 1080p &middot; No audio</span>
+          </div>
+          <div class="video-frame">
+            <video
+              class="explainer-video"
+              controls
+              muted
+              playsinline
+              preload="metadata"
+              poster="assets/explainer-poster.png"
+              width="1920"
+              height="1080"
+              aria-label="26-second AetherML walkthrough: install, wrap a model, scan QR, benchmark offline on Android, and export a standalone APK"
+            >
+              <source src="assets/aetherml-explainer.mp4" type="video/mp4" />
+              <track kind="captions" src="assets/aetherml-explainer.vtt" srclang="en" label="English" />
+              Your browser does not support embedded MP4 video.
+              <a href="assets/aetherml-explainer.mp4">Download the 26-second walkthrough (MP4)</a>.
+            </video>
+          </div>
+          <figcaption class="video-caption">
+            26-second walkthrough &mdash; from <code>pip install aether-mobile</code> to offline Android inference, 20&times; benchmarks, and standalone APK export.
+          </figcaption>
+        </figure>
 
         <div class="tabs-bar" role="tablist" aria-label="Example app specs">
           <button type="button" id="tab-delivery" class="tab-btn" role="tab" aria-selected="true" aria-controls="walkthrough-panel" tabindex="0" data-tab="delivery">
